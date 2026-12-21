@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { DOMOutputSpec, Node, NodeSpec } from 'prosemirror-model';
+import { DOMOutputSpec, Node, NodeSpec } from '@tiptap/pm/model';
 
 const VALID_VERTICAL_ALIGNMENTS = new Set(['top', 'middle', 'bottom']);
 

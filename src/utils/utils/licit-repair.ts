@@ -4,7 +4,9 @@
  */
 
 import type { LicitNode, LicitDocument } from '../models/licit-document';
+import { createObjectId } from '../../plugins/object-id/create-object-id';
 import { blankNode, textNode } from './licit-gen-json';
+import { getDefaultStyleName } from '../../plugins/custom-styles/customStyle';
 
 /**
  * Node type names for the Enhanced Table-Figure (EIC) plugin. Used by
@@ -18,7 +20,13 @@ const EIC_IMAGE = 'enhanced_table_figure_image';
 const EIC_NOTES = 'enhanced_table_figure_notes';
 
 /**
- * Repairs simple errors in a licit document and migrate legacy licit documents.
+ * Repairs simple errors in a licit document and applies cheap 1:1
+ * legacy-snake → current node type renames plus sanity fixes.
+ *
+ * Structural format migration (legacy marks → `combinedStyle`,
+ * `overridden*` paragraph attrs, `citationnote` → `citation` mark, …)
+ * is NOT done here — legacy-format conversion is the consuming
+ * application's responsibility and must run BEFORE this function.
  * @param docJson document to repair/update.
  * @returns a valid version of the Licit document.
  */
@@ -30,7 +38,39 @@ export function repairDoc(docJson: LicitDocument): LicitDocument {
   // Migrate legacy EIC body structure. This must happen after
   // processNodeContent so node type names are already migrated.
   repairEicBodies(clonedJSON);
+  // Object ids are unique by convention — the object-id plugin keeps an
+  // existing id only on cut -> first-paste and in-document moves, so a
+  // document that already contains duplicates must be deduplicated
+  // here, before it is loaded.
+  dedupeObjectIds(clonedJSON);
   return clonedJSON;
+}
+
+/**
+ * Remints every duplicated `objectId` in the document so all ids are
+ * unique. The first occurrence of an id in document order keeps it —
+ * downstream consumers treat that one as the canonical node.
+ *
+ * @param doc the document to deduplicate (mutated in place)
+ */
+function dedupeObjectIds(doc: LicitDocument): void {
+  const seen = new Set<string>();
+  const visit = (node: LicitNode): void => {
+    const objectId = node.attrs?.objectId;
+    if (typeof objectId === 'string' && objectId) {
+      if (seen.has(objectId)) {
+        node.attrs.objectId = createObjectId();
+      } else {
+        seen.add(objectId);
+      }
+    }
+    for (const child of node.content ?? []) {
+      if (child) {
+        visit(child);
+      }
+    }
+  };
+  visit(doc);
 }
 
 function processNodeContent(this: void, node: LicitNode): void {
@@ -39,61 +79,41 @@ function processNodeContent(this: void, node: LicitNode): void {
       repairTextNode(node);
       break;
     case 'table_cell':
-      node.type = 'tableCell'; // czi to tiptap type
+      node.type = 'tableCell'; // legacy format to tiptap type
+      repairTableCellNode(node);
+      break;
+    case 'tableCell':
       repairTableCellNode(node);
       break;
     case 'table_header':
-      node.type = 'tableHeader'; // czi to tiptap type
+      node.type = 'tableHeader'; // legacy format to tiptap type
+      repairTableCellNode(node);
+      break;
+    case 'tableHeader':
       repairTableCellNode(node);
       break;
     case 'table_row':
-      node.type = 'tableRow'; // czi to tiptap type
+      node.type = 'tableRow'; // legacy format to tiptap type
+      repairTableRowNode(node);
+      break;
+    case 'tableRow':
+      repairTableRowNode(node);
+      break;
+    case 'table':
+      repairTableNode(node);
       break;
     case 'hard_break':
-      node.type = 'hardBreak'; // czi to tiptap type
+      node.type = 'hardBreak'; // legacy format to tiptap type
       break;
     case 'horizontal_rule':
-      node.type = 'horizontalRule'; // czi to tiptap type
+      node.type = 'horizontalRule'; // legacy format to tiptap type
       break;
-  }
-  // Convert legacy mark names to Tiptap/Licit schema names.
-  // Marks may be plain strings ('bold') or objects ({type: 'bold', ...}).
-  if (Array.isArray(node.marks)) {
-    node.marks = (node.marks as Array<string | { type: string }>).map(
-      migrateMark,
-    );
   }
   for (const child of node.content ?? []) {
     if (child) {
       processNodeContent(child);
     }
   }
-}
-
-/**
- * Maps legacy ProseMirror mark names to the names used by the
- * Licit-Tiptap schema.  Documents created with the original
- * `@modusoperandi/licit` package may use `bold` / `italic` marks
- * which the Tiptap-based schema expects as `strong` / `em`.
- */
-const MARK_MIGRATIONS: Record<string, string> = {
-  bold: 'strong',
-  italic: 'em',
-};
-
-/**
- * Migrates a single legacy mark name to the Licit-Tiptap schema name.
- * Handles both string marks ('bold') and object marks ({type: 'bold', ...}).
- *
- * @param mark - The mark to migrate, as a string or object with a `type`.
- * @returns The migrated mark in the same shape as the input.
- */
-function migrateMark(mark: string | { type: string }): string | { type: string } {
-  if (typeof mark === 'string') {
-    return MARK_MIGRATIONS[mark] ?? mark;
-  }
-  const migrated = MARK_MIGRATIONS[mark.type];
-  return migrated ? { ...mark, type: migrated } : mark;
 }
 
 /**
@@ -121,9 +141,19 @@ function migrateMark(mark: string | { type: string }): string | { type: string }
  * @param doc - The document JSON to repair (mutated in place).
  */
 function repairEicBodies(doc: LicitDocument): void {
-  for (const node of doc.content ?? []) {
+  const visit = (node: LicitNode): void => {
     if (node.type === EIC_FIGURE) {
       repairEicFigure(node);
+    }
+    for (const child of node.content ?? []) {
+      if (child) {
+        visit(child);
+      }
+    }
+  };
+  for (const node of doc.content ?? []) {
+    if (node) {
+      visit(node);
     }
   }
 }
@@ -143,14 +173,13 @@ function repairEicFigure(figure: LicitNode): void {
   const body = children[bodyIdx];
   if (!body.content?.length) return;
 
-  // Check if the body already has valid wrapper nodes.
-  const hasWrapper = body.content.some(
-    (c) => c?.type === EIC_TABLE || c?.type === EIC_IMAGE,
-  );
-  if (hasWrapper) return;
+  const isWrapper = (child: LicitNode | undefined): boolean =>
+    child?.type === EIC_TABLE || child?.type === EIC_IMAGE;
 
-  // Migrate legacy body content: wrap bare tables/images in payload
-  // wrappers and collect displaced paragraphs as notes.
+  // The body accepts exactly one payload wrapper. Wrap the first bare
+  // payload child when none exists; a body that still ends up with more
+  // than one child is left as-is so the schema reports the violation
+  // rather than silently dropping content.
   const newBodyContent: LicitNode[] = [];
   const recoveredNotes: LicitNode[] = [];
   let foundPayload = false;
@@ -158,7 +187,10 @@ function repairEicFigure(figure: LicitNode): void {
   for (const child of body.content) {
     if (!child) continue;
 
-    if (child.type === 'table') {
+    if (isWrapper(child)) {
+      newBodyContent.push(child);
+      foundPayload = true;
+    } else if (!foundPayload && child.type === 'table') {
       // Wrap bare table in enhanced_table_figure_table.
       newBodyContent.push({
         type: EIC_TABLE,
@@ -166,7 +198,7 @@ function repairEicFigure(figure: LicitNode): void {
         content: [child],
       });
       foundPayload = true;
-    } else if (child.type === 'image') {
+    } else if (!foundPayload && child.type === 'image') {
       // Wrap bare inline image in enhanced_table_figure_image.
       newBodyContent.push({
         type: EIC_IMAGE,
@@ -175,6 +207,7 @@ function repairEicFigure(figure: LicitNode): void {
       });
       foundPayload = true;
     } else if (
+      !foundPayload &&
       child.type === 'paragraph' &&
       child.content?.length === 1 &&
       child.content[0]?.type === 'image'
@@ -188,13 +221,12 @@ function repairEicFigure(figure: LicitNode): void {
       foundPayload = true;
     } else if (foundPayload && child.type === 'paragraph') {
       // Extra paragraph after the payload — treat as displaced notes.
-      // Skip empty paragraphs.
-      const text = (child.text ?? '').trim();
+      // paragraph(image) is also a valid notes paragraph.
       const hasContent =
         child.content?.some(
           (c) => c?.type === 'text' && (c.text ?? '').trim(),
         ) ?? false;
-      if (text || hasContent) {
+      if (hasContent || child.content?.some((c) => c?.type === 'image')) {
         recoveredNotes.push(child);
       }
     } else {
@@ -217,7 +249,7 @@ function repairEicFigure(figure: LicitNode): void {
       // Insert a notes node after the body.
       const notesNode: LicitNode = {
         type: EIC_NOTES,
-        attrs: { styleName: 'Normal' },
+        attrs: { styleName: getDefaultStyleName() },
         content: recoveredNotes,
       };
       children.splice(bodyIdx + 1, 0, notesNode);
@@ -248,5 +280,37 @@ function repairTableCellNode(content: LicitNode): void {
         content: [textNode()],
       },
     ];
+  }
+}
+
+/**
+ * The schema requires at least one cell per row — fill an empty row with a
+ * blank cell.
+ */
+function repairTableRowNode(row: LicitNode): void {
+  if (!row.content?.length) {
+    row.content = [
+      {
+        type: 'tableCell',
+        attrs: {},
+        content: [
+          {
+            ...blankNode('paragraph'),
+            content: [textNode()],
+          },
+        ],
+      },
+    ];
+  }
+}
+
+/**
+ * The schema requires at least one row per table — fill an empty table with
+ * a blank row.
+ */
+function repairTableNode(table: LicitNode): void {
+  if (!table.content?.length) {
+    table.content = [{ type: 'tableRow', attrs: {} }];
+    repairTableRowNode(table.content[0]);
   }
 }

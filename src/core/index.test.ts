@@ -4,9 +4,9 @@
  */
 
 import { SetDocAttrStep } from './index';
-import { AddMarkStep } from 'prosemirror-transform';
-import { em } from 'jest-prosemirror';
-import { Mark } from 'prosemirror-model';
+import { AddMarkStep } from '@tiptap/pm/transform';
+import { em } from '../test-utils/prosemirrorTestEnv';
+import { Mark } from '@tiptap/pm/model';
 
 describe('SetDocAttrStep', () => {
   const KEY = 'uniqueKey';
@@ -28,40 +28,46 @@ describe('SetDocAttrStep', () => {
       const result = sdaStep.merge(markStep as unknown as SetDocAttrStep);
       expect(result).toBeNull();
     });
- it('should handle apply', () => {
-  const key = 'exampleKey';
-  const value = 'newValue';
-  const defaultValue = 'defaultValue';
-  const sharedAttrs = {
-    [key]: defaultValue,
-  };
+    it('should handle apply', () => {
+      const key = 'exampleKey';
+      const value = 'newValue';
+      const defaultValue = 'defaultValue';
+      const sharedAttrs = {
+        [key]: defaultValue,
+      };
 
-  // Define a minimal type that matches what SetDocAttrStep.apply expects
-  type DocType = {
-    attrs: Record<string, unknown>;
-    type: {
-      create: (attrs: Record<string, unknown>, content: unknown, marks: unknown) => DocType;
-    };
-    content: unknown;
-    marks: unknown;
-  };
+      // Define a minimal type that matches what SetDocAttrStep.apply expects
+      type DocType = {
+        attrs: Record<string, unknown>;
+        type: {
+          create: (
+            attrs: Record<string, unknown>,
+            content: unknown,
+            marks: unknown
+          ) => DocType;
+        };
+        content: unknown;
+        marks: unknown;
+      };
 
-  const doc: DocType = {
-    attrs: { ...sharedAttrs },
-    type: {
-      create: (attrs, content, marks) => ({
-        attrs,
-        content,
-        marks,
-        type: doc.type, // safe reference
-      }),
-    },
-    content: null,
-    marks: [],
-  };
+      const doc: DocType = {
+        attrs: { ...sharedAttrs },
+        type: {
+          create: (attrs, content, marks) => ({
+            attrs,
+            content,
+            marks,
+            type: doc.type, // safe reference
+          }),
+        },
+        content: null,
+        marks: [],
+      };
 
       const sdaStep = new SetDocAttrStep(key, value);
-      const result = sdaStep.apply(doc as unknown as import('prosemirror-model').Node);
+      const result = sdaStep.apply(
+        doc as unknown as import('@tiptap/pm/model').Node
+      );
 
       expect(result.doc).toBeDefined();
 

@@ -3,10 +3,10 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { NodeSpec, Schema } from 'prosemirror-model';
-import { EditorState, Transaction } from 'prosemirror-state';
+import { NodeSpec, Schema } from '@tiptap/pm/model';
+import { EditorState, Transaction } from '@tiptap/pm/state';
 import buildInputRules, { orderedListRule } from './buildInputRules';
-import { EditorView } from 'prosemirror-view';
+import { EditorView } from '@tiptap/pm/view';
 
 describe('buildInputRules()', () => {
   let schema;
@@ -14,12 +14,12 @@ describe('buildInputRules()', () => {
 
   function createSchema(includeOrderedList = true) {
     const nodes: Record<string, NodeSpec> = {
-      doc: {content: 'block+'},
+      doc: { content: 'block+' },
       paragraph: {
         group: 'block',
         content: 'text*',
         toDOM: () => ['p', 0],
-        parseDOM: [{tag: 'p'}],
+        parseDOM: [{ tag: 'p' }],
       },
       text: { inline: true },
     };
@@ -28,14 +28,14 @@ describe('buildInputRules()', () => {
       nodes.ordered_list = {
         content: 'list_item+',
         group: 'block',
-        attrs: {order: {default: 1}},
+        attrs: { order: { default: 1 } },
         parseDOM: [
           {
             tag: 'ol',
-            getAttrs: (dom) => ({order: dom.getAttribute('start') || 1}),
+            getAttrs: (dom) => ({ order: dom.getAttribute('start') || 1 }),
           },
         ],
-        toDOM: (node) => ['ol', {start: node.attrs.order}, 0],
+        toDOM: (node) => ['ol', { start: node.attrs.order }, 0],
       };
       nodes.list_item = { content: 'paragraph*', toDOM: () => ['li', 0] };
     }
@@ -64,7 +64,7 @@ describe('buildInputRules()', () => {
     });
 
     // Create an EditorView mock
-    const dispatch = jest.fn();
+    const dispatch = vi.fn();
     const mockView = {
       state,
       dispatch,
@@ -76,7 +76,8 @@ describe('buildInputRules()', () => {
     const to = from;
 
     // Get the input rule and bind it to the plugin instance
-    const rule = inputRulePlugin.spec.props!.handleTextInput!.bind(inputRulePlugin);
+    const rule =
+      inputRulePlugin.spec.props!.handleTextInput!.bind(inputRulePlugin);
 
     // Apply the rule to simulate text insertion
     const applied = rule(mockView, from, to, text);
@@ -86,7 +87,6 @@ describe('buildInputRules()', () => {
     const firstNode = newState.doc.firstChild;
 
     expect(firstNode?.type.name).toBe('ordered_list');
-
   });
 
   it('should build input rules without an ordered list rule when the schema has no ordered_list node', () => {
@@ -102,7 +102,7 @@ describe('buildInputRules()', () => {
     });
     const mockView = {
       state,
-      dispatch: jest.fn(),
+      dispatch: vi.fn(),
     } as unknown as EditorView;
     const rule = plugin.spec.props.handleTextInput.bind(plugin);
 
@@ -122,7 +122,7 @@ describe('buildInputRules()', () => {
       ) => Transaction | null;
     };
     const continuedList = schema.nodes.ordered_list.create(
-      {order: 1},
+      { order: 1 },
       schema.nodes.list_item.create(null, schema.nodes.paragraph.create())
     );
     const paragraph = schema.nodes.paragraph.create(null, schema.text('2. '));
@@ -131,7 +131,12 @@ describe('buildInputRules()', () => {
       schema,
     });
 
-    const transaction = rule.handler(state, ['2. ', '2'] as unknown as RegExpMatchArray, 7, 10);
+    const transaction = rule.handler(
+      state,
+      ['2. ', '2'] as unknown as RegExpMatchArray,
+      7,
+      10
+    );
 
     expect(transaction?.doc.childCount).toBe(1);
     expect(transaction?.doc.firstChild?.type.name).toBe('ordered_list');

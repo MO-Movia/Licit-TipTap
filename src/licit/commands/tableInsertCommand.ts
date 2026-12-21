@@ -3,16 +3,18 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import * as React from 'react';
-import nullthrows from '../nullthrows';
-import { EditorState, TextSelection } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
-import { EditorView } from 'prosemirror-view';
-import { atAnchorRight, createPopUp } from '../../commands';
-import TableGridSizeEditor from '../ui/tableGridSizeEditor';
-import { UICommand } from '../../core';
-import type { TableGridSizeEditorState } from '../ui/tableGridSizeEditor';
-import { Editor } from '@tiptap/react';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { EditorView } from '@tiptap/pm/view';
+import { getUiHost } from '../uiHost';
+import { resolvePromptAnchor, UICommand } from '../../core';
+import { canNodeTypeReplaceBlockAt } from '../../utils/utils/canNodeTypeReplaceBlock';
+import { Editor } from '@tiptap/core';
+
+export interface TableGridSizeEditorState {
+  rows: number;
+  cols: number;
+}
 
 class TableInsertCommand extends UICommand {
   cancel(): void {
@@ -24,9 +26,9 @@ class TableInsertCommand extends UICommand {
   executeCustomStyleForTable(_state: EditorState, tr: Transform): Transform {
     return tr;
   }
-  _popUp = null;
+  _pending = false;
 
-  shouldRespondToUIEvent = (e: React.SyntheticEvent | MouseEvent): boolean => {
+  shouldRespondToUIEvent = (e: Event | MouseEvent): boolean => {
     return e.type === UICommand.EventType.MOUSEENTER;
   };
 
@@ -45,6 +47,15 @@ class TableInsertCommand extends UICommand {
             return false;
           }
         }
+        // Disable when the block containing the selection lives in a
+        // parent that cannot hold a table (e.g. enhanced_table_figure_notes).
+        const table = state.schema.nodes.table;
+        if (
+          table &&
+          !canNodeTypeReplaceBlockAt(state.doc, selection.from, table)
+        ) {
+          return false;
+        }
       }
       return bOK;
     }
@@ -52,32 +63,25 @@ class TableInsertCommand extends UICommand {
   };
 
   waitForUserInput = (
-    _state: EditorState,
+    state: EditorState,
     _dispatch?: (tr: Transform) => void,
-    _view?: EditorView,
-    event?: React.SyntheticEvent
-  ): Promise<PromiseConstructor> => {
-    // replaced any with PromiseConstructor seems to not cause any errors
-    if (this._popUp) {
+    view?: EditorView,
+    event?: Event
+  ): Promise<unknown> => {
+    if (this._pending) {
       return Promise.resolve(undefined);
     }
-    const target = nullthrows(event).currentTarget;
-    if (!(target instanceof HTMLElement)) {
+    const anchor = resolvePromptAnchor(event);
+    if (!anchor) {
       return Promise.resolve(undefined);
     }
-
-    const anchor = event ? event.currentTarget : null;
-    return new Promise((resolve) => {
-      this._popUp = createPopUp(TableGridSizeEditor, null, {
-        anchor,
-        position: atAnchorRight,
-        onClose: (val) => {
-          if (this._popUp) {
-            this._popUp = null;
-            resolve(val);
-          }
-        },
-      });
+    const ui = getUiHost(view?.state ?? state);
+    if (!ui?.promptTableGrid) {
+      return Promise.resolve(undefined);
+    }
+    this._pending = true;
+    return ui.promptTableGrid({ anchor }).finally(() => {
+      this._pending = false;
     });
   };
 

@@ -3,14 +3,13 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {DOMSerializer, Node} from 'prosemirror-model';
-import {Transaction} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
-import {EditorView} from 'prosemirror-view';
-import { createPopUp, PopUpHandle, atAnchorTopCenter } from '../../commands';
-import {InfoIconSubMenu} from './InfoIconSubMenu';
+import {DOMSerializer, Node} from '@tiptap/pm/model';
+import {Transaction} from '@tiptap/pm/state';
+import {Transform} from '@tiptap/pm/transform';
+import {EditorView} from '@tiptap/pm/view';
+import {getUiHost} from '../../licit/uiHost';
+import type {UiHandle} from '../../licit/uiHost';
 import {INFO_ICON} from './constants';
-import {InfoIconDialog} from './infoIconDialog';
 import {findParentNodeOfTypeClosestToPos} from 'prosemirror-utils';
 import {sanitizeURL} from './plugins/menu/sanitizeURL';
 import {sanitizeDescription} from './sanitizeDescription';
@@ -28,8 +27,7 @@ export class InfoIconView {
   node: Node = null;
   outerView: EditorView = null;
   getPos = null;
-  _popUp: PopUpHandle | null = null;
-  _popUp_subMenu: PopUpHandle | null = null;
+  _popUp_subMenu: UiHandle | null = null;
   dom: globalThis.Node = null;
   offsetLeft: Element;
   nodePosition = 0;
@@ -104,25 +102,16 @@ export class InfoIconView {
       return;
     }
     this.nodePosition = this.getNodePosition(e);
-    const popup = this._popUp_subMenu;
-    if (popup) {
-      popup.close('');
-    }
-    const viewPops = {
-      editorState: this.outerView.state,
-      editorView: this.outerView,
-
-      onCancel: this.onCancel,
-      onEdit: this.onEditInfo,
-      onRemove: this.onInfoRemove,
-      onMouseOut: this.onInfoSubMenuMouseOut,
-    };
-    this._popUp_subMenu = createPopUp(InfoIconSubMenu, viewPops, {
-      anchor: anchorEl,
-      autoDismiss: false,
-      onClose: this._onClose,
-      position: atAnchorTopCenter,
-    });
+    this._popUp_subMenu?.close();
+    const ui = getUiHost(this.outerView.state);
+    this._popUp_subMenu =
+      ui?.openInfoSubMenu?.({
+        anchor: anchorEl as HTMLElement,
+        editorView: this.outerView,
+        onEdit: () => this.onEditInfo(this.outerView),
+        onRemove: () => this.onInfoRemove(this.outerView),
+        onMouseOut: this.onInfoSubMenuMouseOut,
+      }) ?? null;
   }
   isPNodeNull(pNode) {
     return pNode === null;
@@ -176,19 +165,9 @@ export class InfoIconView {
   };
 
   destroyPopup(): void {
-    if (this._popUp) {
-      this._popUp.close('');
-    }
     if (this._popUp_subMenu) {
-      this._popUp_subMenu.close('');
-    }
-    if (this._popUp_subMenu === null) {
-      const subMenu = document.getElementsByClassName(
-        'molcit-infoicon-submenu'
-      );
-      if (subMenu.length > 0) {
-        subMenu[0].remove();
-      }
+      this._popUp_subMenu.close();
+      this._popUp_subMenu = null;
     }
   }
 
@@ -198,22 +177,26 @@ export class InfoIconView {
 
   onEditInfo = (view: EditorView): void => {
     if (this._popUp_subMenu) {
-      this._popUp_subMenu.close('');
+      this._popUp_subMenu.close();
+      this._popUp_subMenu = null;
     }
 
-    this._popUp = createPopUp(InfoIconDialog, this.createInfoObject(view, 2), {
-      modal: true,
-      IsChildDialog: false,
-      autoDismiss: false,
-      onClose: (val) => {
-        if (this._popUp) {
-          this._popUp = null;
-          if (undefined !== val) {
-            this.updateInfoIcon(view, val);
-          }
+    const ui = getUiHost(view.state);
+    if (!ui?.promptInfoIcon) {
+      return;
+    }
+    void ui
+      .promptInfoIcon({
+        editorView: view,
+        infoIcon: this.createInfoObject(view, 2),
+        mode: 'edit',
+        position: this.nodePosition,
+      })
+      .then((val) => {
+        if (undefined !== val) {
+          this.updateInfoIcon(view, val);
         }
-      },
-    });
+      });
   };
 
   createInfoObject(editorView: EditorView, mode: number) {
@@ -304,7 +287,7 @@ export class InfoIconView {
     );
     if (tooltipIsExisit.length === 0) {
       const parent = document.getElementsByClassName(
-        'ProseMirror czi-prosemirror-editor'
+        'ProseMirror ltt-prosemirror-editor'
       )[0];
 
       const tooltip = this.dom.appendChild(document.createElement('div'));

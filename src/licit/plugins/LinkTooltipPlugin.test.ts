@@ -3,47 +3,55 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {EditorState, TextSelection} from 'prosemirror-state';
-import {EditorView} from 'prosemirror-view';
-import {Schema, DOMParser} from 'prosemirror-model';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
+import { Schema, DOMParser } from '@tiptap/pm/model';
 import LinkTooltipPlugin from './linkTooltipPlugin';
-import {
-  findNodesWithSameMark,
-  MARK_LINK,
-  RuntimeService,
-  createPopUp,
-} from '../../commands';
+import { findNodesWithSameMark, MARK_LINK } from '../../commands';
+import { getEditorRuntime } from '../../commands/runtimePlugin';
+import { getUiHost } from '../uiHost';
 
-jest.mock('../../commands', () => {
-  const actual =
-    jest.requireActual<typeof import('../../commands')>('../../commands');
-  return {
-    ...actual,
-    findNodesWithSameMark: jest.fn(),
-    createPopUp: jest.fn(),
-    atAnchorTopCenter: jest.fn(),
-  };
-});
+vi.mock('../uiHost', () => mockModule(() => ({ getUiHost: vi.fn() })));
 
+vi.mock('../../commands', () =>
+  mockModule(async () => {
+    const actual = await vi.importActual('../../commands');
+    return {
+      ...actual,
+      findNodesWithSameMark: vi.fn(),
+    };
+  })
+);
 
-jest.mock('../lookUpElement', () => {
-  return {
-    __esModule: true,
-    default: jest.fn().mockReturnValue(document.createElement('a')),
-  };
-});
+vi.mock('../../commands/runtimePlugin', () =>
+  mockModule(() => ({
+    getEditorRuntime: vi.fn(),
+    createRuntimePlugin: vi.fn(() => ({})),
+    RUNTIME_PLUGIN_KEY: {},
+  }))
+);
+
+vi.mock('../lookUpElement', () =>
+  mockModule(() => {
+    return {
+      __esModule: true,
+      default: vi.fn().mockReturnValue(document.createElement('a')),
+    };
+  })
+);
 import lookUpElement from '../lookUpElement';
 
+import type { Mock, MockedFunction } from 'vitest';
 /** A single paragraph well over 40 characters. We can safely pick pos=5..9. */
 function createTestSchema() {
   return new Schema({
     nodes: {
-      doc: {content: 'block+'},
+      doc: { content: 'block+' },
       text: {},
       paragraph: {
         attrs: {
-          styleName: {default: null},
-          selectionId: {default: null},
+          styleName: { default: null },
+          selectionId: { default: null },
         },
         content: 'text*',
         group: 'block',
@@ -52,8 +60,8 @@ function createTestSchema() {
     },
     marks: {
       [MARK_LINK]: {
-        attrs: {href: {}, selectionId: {default: null}},
-        toDOM: (node) => ['a', {href: node.attrs.href}, 0],
+        attrs: { href: {}, selectionId: { default: null } },
+        toDOM: (node) => ['a', { href: node.attrs.href }, 0],
       },
     },
   });
@@ -64,7 +72,7 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
   let pluginView = null; // We'll call plugin methods directly
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
 
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -84,25 +92,25 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
       plugins: [new LinkTooltipPlugin()],
     });
 
-    editorView = new EditorView(container, {state});
+    editorView = new EditorView(container, { state });
 
     // Directly get the plugin's view:
     const plugin = editorView.state.plugins.find(
       (pl) => pl instanceof LinkTooltipPlugin
     );
     if (plugin) {
-      pluginView = (plugin).spec.view(editorView);
+      pluginView = plugin.spec.view(editorView);
     }
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
     if (editorView) {
       editorView.destroy();
       editorView = null;
     }
     pluginView = null;
-    RuntimeService.Runtime = null;
+    (getEditorRuntime as Mock).mockReturnValue(undefined);
   });
 
   it('instantiates plugin & pluginView without warning', () => {
@@ -112,7 +120,7 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
 
   it('calls update(), _onCancel, _onClose without warnings', () => {
     if (!editorView) return;
-    const focusSpy = jest.spyOn(editorView, 'focus').mockImplementation();
+    const focusSpy = vi.spyOn(editorView, 'focus').mockImplementation(() => {});
 
     pluginView.update(editorView, null);
     pluginView._onCancel?.(editorView);
@@ -124,7 +132,7 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
 
   it('insert link at pos=5, calls _onEditEnd with selection=5..9 => no warning', () => {
     if (!editorView) return;
-    const focusSpy = jest.spyOn(editorView, 'focus').mockImplementation();
+    const focusSpy = vi.spyOn(editorView, 'focus').mockImplementation(() => {});
     // Insert "Link" mark at position=5
     insertLinkAtPos(editorView, 5, 'https://example.com');
 
@@ -147,11 +155,11 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
 
     insertLinkedTextAtPos(editorView, from, oldHref, oldHref);
     (
-      findNodesWithSameMark as jest.MockedFunction<typeof findNodesWithSameMark>
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
     ).mockReturnValue({
-      mark: markType.create({href: oldHref}),
-      from: {node: null, pos: from},
-      to: {node: null, pos: from + oldHref.length - 1},
+      mark: markType.create({ href: oldHref }),
+      from: { node: null, pos: from },
+      to: { node: null, pos: from + oldHref.length - 1 },
     });
 
     pluginView._onEditEnd?.(
@@ -177,11 +185,11 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
 
     insertLinkedTextAtPos(editorView, from, oldText, oldHref);
     (
-      findNodesWithSameMark as jest.MockedFunction<typeof findNodesWithSameMark>
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
     ).mockReturnValue({
-      mark: markType.create({href: oldHref}),
-      from: {node: null, pos: from},
-      to: {node: null, pos: from + oldText.length - 1},
+      mark: markType.create({ href: oldHref }),
+      from: { node: null, pos: from },
+      to: { node: null, pos: from + oldText.length - 1 },
     });
 
     pluginView._onEditEnd?.(
@@ -208,11 +216,11 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
 
     insertLinkedTextAtPos(editorView, from, oldText, oldHref);
     (
-      findNodesWithSameMark as jest.MockedFunction<typeof findNodesWithSameMark>
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
     ).mockReturnValue({
-      mark: markType.create({href: oldHref}),
-      from: {node: null, pos: from},
-      to: {node: null, pos: from + oldText.length - 1},
+      mark: markType.create({ href: oldHref }),
+      from: { node: null, pos: from },
+      to: { node: null, pos: from + oldText.length - 1 },
     });
 
     pluginView._onEditEnd?.(
@@ -240,18 +248,18 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
   it('calls _onEdit through the angular link dialog callback with link items', async () => {
     const markType = editorView.state.schema.marks[MARK_LINK];
     (
-      findNodesWithSameMark as jest.MockedFunction<typeof findNodesWithSameMark>
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
     ).mockReturnValue({
-      mark: markType.create({href: 'https://example.com'}),
-      from: {node: null, pos: 5},
-      to: {node: null, pos: 9},
+      mark: markType.create({ href: 'https://example.com' }),
+      from: { node: null, pos: 5 },
+      to: { node: null, pos: 9 },
     });
     const runtime = {
-      openLinkDialog: jest.fn((_href, _text, applyLink) => {
+      openLinkDialog: vi.fn((_href, _text, applyLink) => {
         applyLink?.('https://edited.com');
       }),
     };
-    RuntimeService.Runtime = runtime;
+    (getEditorRuntime as Mock).mockReturnValue(runtime);
 
     pluginView._onEdit?.(editorView);
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -275,16 +283,20 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
   it('uses an inclusive end position when editing a stored link selection', () => {
     const markType = editorView.state.schema.marks[MARK_LINK];
     (
-      findNodesWithSameMark as jest.MockedFunction<typeof findNodesWithSameMark>
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
     ).mockReturnValue({
-      mark: markType.create({href: 'https://example.com'}),
-      from: {node: null, pos: 5},
-      to: {node: null, pos: 9},
+      mark: markType.create({ href: 'https://example.com' }),
+      from: { node: null, pos: 5 },
+      to: { node: null, pos: 9 },
     });
-    RuntimeService.Runtime = {
-      openLinkDialog: jest.fn(),
-    };
-    pluginView._linkSelection = TextSelection.create(editorView.state.doc, 5, 10);
+    (getEditorRuntime as Mock).mockReturnValue({
+      openLinkDialog: vi.fn(),
+    });
+    pluginView._linkSelection = TextSelection.create(
+      editorView.state.doc,
+      5,
+      10
+    );
 
     pluginView._onEdit?.(editorView);
 
@@ -302,7 +314,7 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
       schema.node('paragraph', null, [schema.text('Intro paragraph')]),
       schema.node(
         'paragraph',
-        {styleName: 'Table Caption', selectionId: 'target-selection'},
+        { styleName: 'Table Caption', selectionId: 'target-selection' },
         [schema.text('Target table')]
       ),
     ]);
@@ -324,7 +336,7 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
     const markType = editorView.state.schema.marks[MARK_LINK];
     const handled = pluginView._handleClick?.(
       editorView,
-      markType.create({href: '#target-selection'})
+      markType.create({ href: '#target-selection' })
     );
 
     expect(handled).toBe(true);
@@ -332,7 +344,7 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
   });
 
   it('handles view.readOnly mode by calling destroy()', () => {
-    const mockDestroy = jest.spyOn(pluginView, 'destroy');
+    const mockDestroy = vi.spyOn(pluginView, 'destroy');
 
     const mockView = {
       ...editorView,
@@ -344,10 +356,10 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
   });
 
   it('handles missing markType by returning early', () => {
-    const mockDestroy = jest.spyOn(pluginView, 'destroy');
+    const mockDestroy = vi.spyOn(pluginView, 'destroy');
     const mockView = {
       ...editorView,
-      state: {schema: {marks: {}}},
+      state: { schema: { marks: {} } },
     } as unknown as EditorView;
 
     pluginView.update(mockView, null);
@@ -357,16 +369,16 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
   });
 
   it('calls destroy() when domAtPos returns null (covers !domFound)', () => {
-    const mockDestroy = jest.spyOn(pluginView, 'destroy');
-    pluginView._popup = {close: jest.fn(), update: jest.fn()};
+    const mockDestroy = vi.spyOn(pluginView, 'destroy');
+    pluginView._popup = { close: vi.fn(), update: vi.fn() };
 
     // Get link mark type from schema
     const markType = editorView.state.schema.marks[MARK_LINK];
-    const validMark = markType.create({href: 'https://example.com'});
+    const validMark = markType.create({ href: 'https://example.com' });
 
     // Mock findNodesWithSameMark to return valid from/to positions
     (
-      findNodesWithSameMark as jest.MockedFunction<typeof findNodesWithSameMark>
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
     ).mockReturnValue({
       mark: validMark,
       from: {
@@ -380,8 +392,7 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
     });
 
     // Mock domAtPos to simulate no DOM element found
-    const mockDomAtPos: EditorView['domAtPos'] = () =>
-      null;
+    const mockDomAtPos: EditorView['domAtPos'] = () => null;
 
     // Mock view instance preserving EditorView prototype
     const mockView: EditorView = Object.assign(
@@ -400,13 +411,13 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
   });
 
   it('prevents duplicate editors by checking if this._editor exists', () => {
-    pluginView._editor = {close: jest.fn()};
+    pluginView._editor = { close: vi.fn() };
 
-    const mockPopup = {update: jest.fn()};
+    const mockPopup = { update: vi.fn() };
 
     // Extend pluginView with mock lookUpElement safely
     const testPluginView = Object.assign(pluginView, {
-      lookUpElement: jest.fn().mockReturnValue(true),
+      lookUpElement: vi.fn().mockReturnValue(true),
     });
 
     testPluginView.update(editorView, null);
@@ -415,164 +426,155 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
     expect(mockPopup.update).not.toHaveBeenCalled();
   });
 
-it('calls destroy() when lookUpElement returns null (covers !anchorEl)', () => {
-  const mockDestroy = jest.spyOn(pluginView, 'destroy');
-  pluginView._popup = {close: jest.fn(), update: jest.fn()};
+  it('calls destroy() when lookUpElement returns null (covers !anchorEl)', () => {
+    const mockDestroy = vi.spyOn(pluginView, 'destroy');
+    pluginView._popup = { close: vi.fn(), update: vi.fn() };
 
-  // Mock domAtPos to return a valid node so that lookUpElement is actually called
-  const mockDomAtPos: EditorView['domAtPos'] = () => ({
-    node: document.createElement('span'),
-    offset: 0,
+    // Mock domAtPos to return a valid node so that lookUpElement is actually called
+    const mockDomAtPos: EditorView['domAtPos'] = () => ({
+      node: document.createElement('span'),
+      offset: 0,
+    });
+
+    // Temporarily make lookUpElement return null
+    (lookUpElement as Mock).mockReturnValueOnce(null);
+
+    const markType = editorView.state.schema.marks[MARK_LINK];
+    (
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
+    ).mockReturnValue({
+      mark: markType.create({ href: 'https://example.com' }),
+      from: { node: null, pos: 5 },
+      to: { node: null, pos: 9 },
+    });
+
+    const mockView: EditorView = Object.assign(
+      Object.create(Object.getPrototypeOf(editorView)),
+      {
+        ...editorView,
+        domAtPos: mockDomAtPos,
+        readOnly: false,
+      }
+    );
+
+    // Run update → should hit `if (!anchorEl)`
+    pluginView.update(mockView, editorView.state);
+
+    expect(mockDestroy).toHaveBeenCalled();
   });
 
-  // Temporarily make lookUpElement return null
-  (lookUpElement as jest.Mock).mockReturnValueOnce(null);
+  it('returns early when anchorEl is the same as this._anchorEl (covers equality branch)', () => {
+    const mockDestroy = vi.spyOn(pluginView, 'destroy');
+    pluginView._popup = { close: vi.fn(), update: vi.fn() };
 
-  const markType = editorView.state.schema.marks[MARK_LINK];
-  (
-    findNodesWithSameMark as jest.MockedFunction<typeof findNodesWithSameMark>
-  ).mockReturnValue({
-    mark: markType.create({href: 'https://example.com'}),
-    from: { node: null, pos: 5 },
-    to: { node: null, pos: 9 },
+    // Create a shared anchor element
+    const sameAnchor = document.createElement('a');
+    sameAnchor.href = 'https://example.com';
+
+    // Assign it to the plugin’s cached anchor
+    pluginView._anchorEl = sameAnchor;
+
+    //Mock lookUpElement to return the SAME element
+    (lookUpElement as Mock).mockImplementationOnce(() => sameAnchor);
+
+    // Mock domAtPos to return something valid so lookUpElement is called
+    const mockDomAtPos: EditorView['domAtPos'] = () => ({
+      node: document.createElement('span'),
+      offset: 0,
+    });
+
+    // Mock findNodesWithSameMark to simulate a valid found mark
+    const markType = editorView.state.schema.marks[MARK_LINK];
+    (
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
+    ).mockReturnValue({
+      mark: markType.create({ href: 'https://example.com' }),
+      from: { node: null, pos: 5 },
+      to: { node: null, pos: 9 },
+    });
+
+    //Build a mock EditorView to pass to update()
+    const mockView: EditorView = Object.assign(
+      Object.create(Object.getPrototypeOf(editorView)),
+      {
+        ...editorView,
+        domAtPos: mockDomAtPos,
+        readOnly: false,
+        state: editorView.state,
+      }
+    );
+
+    // Clear any calls made by earlier plugin initialization
+    (lookUpElement as Mock).mockClear();
+
+    // Call update() — should hit (anchorEl === this._anchorEl)
+    pluginView.update(mockView, editorView.state);
+
+    // Verify branch behavior
+    expect(lookUpElement).toHaveBeenCalledTimes(1); // called exactly once in this run
+    expect(mockDestroy).not.toHaveBeenCalled(); // early return — no destroy()
+    expect(pluginView._anchorEl).toBe(sameAnchor); // cached anchor unchanged
   });
 
-  const mockView: EditorView = Object.assign(
-    Object.create(Object.getPrototypeOf(editorView)),
-    {
+  it('opens the link tooltip when linked text is hovered', () => {
+    const anchor = document.createElement('a');
+    const markType = editorView.state.schema.marks[MARK_LINK];
+    const popup = { close: vi.fn(), update: vi.fn() };
+    const openLinkTooltip = vi.fn().mockReturnValue(popup);
+    (getUiHost as Mock).mockReturnValue({ openLinkTooltip });
+    (
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
+    ).mockReturnValue({
+      mark: markType.create({ href: 'https://example.com' }),
+      from: { node: null, pos: 5 },
+      to: { node: null, pos: 8 },
+    });
+    const mockView = {
       ...editorView,
-      domAtPos: mockDomAtPos,
-      readOnly: false,
-    }
-  );
-
-  // Run update → should hit `if (!anchorEl)`
-  pluginView.update(mockView, editorView.state);
-
-  expect(mockDestroy).toHaveBeenCalled();
-});
-
-it('returns early when anchorEl is the same as this._anchorEl (covers equality branch)', () => {
-  const mockDestroy = jest.spyOn(pluginView, 'destroy');
-  pluginView._popup = {close: jest.fn(), update: jest.fn()};
-
-  // Create a shared anchor element
-  const sameAnchor = document.createElement('a');
-  sameAnchor.href = 'https://example.com';
-
-  // Assign it to the plugin’s cached anchor
-  pluginView._anchorEl = sameAnchor;
-
-  //Mock lookUpElement to return the SAME element
-  (lookUpElement as jest.Mock).mockImplementationOnce(() => sameAnchor);
-
-  // Mock domAtPos to return something valid so lookUpElement is called
-  const mockDomAtPos: EditorView['domAtPos'] = () => ({
-    node: document.createElement('span'),
-    offset: 0,
-  });
-
-  // Mock findNodesWithSameMark to simulate a valid found mark
-  const markType = editorView.state.schema.marks[MARK_LINK];
-  (
-    findNodesWithSameMark as jest.MockedFunction<typeof findNodesWithSameMark>
-  ).mockReturnValue({
-    mark: markType.create({ href: 'https://example.com' }),
-    from: { node: null, pos: 5 },
-    to: { node: null, pos: 9 },
-  });
-
-  //Build a mock EditorView to pass to update()
-  const mockView: EditorView = Object.assign(
-    Object.create(Object.getPrototypeOf(editorView)),
-    {
-      ...editorView,
-      domAtPos: mockDomAtPos,
-      readOnly: false,
+      posAtDOM: vi.fn().mockReturnValue(5),
       state: editorView.state,
-    }
-  );
+    } as unknown as EditorView;
 
-  // Clear any calls made by earlier plugin initialization
-  (lookUpElement as jest.Mock).mockClear();
+    pluginView._handleMouseOver(mockView, anchor);
 
-  // Call update() — should hit (anchorEl === this._anchorEl)
-  pluginView.update(mockView, editorView.state);
-
-  // Verify branch behavior
-  expect(lookUpElement).toHaveBeenCalledTimes(1); // called exactly once in this run
-  expect(mockDestroy).not.toHaveBeenCalled(); // early return — no destroy()
-  expect(pluginView._anchorEl).toBe(sameAnchor); // cached anchor unchanged
-});
-
-it('opens the link tooltip when linked text is hovered', () => {
-  const anchor = document.createElement('a');
-  const markType = editorView.state.schema.marks[MARK_LINK];
-  const popup = {close: jest.fn(), update: jest.fn()};
-  (createPopUp as jest.Mock).mockReturnValueOnce(popup);
-  (
-    findNodesWithSameMark as jest.MockedFunction<typeof findNodesWithSameMark>
-  ).mockReturnValue({
-    mark: markType.create({href: 'https://example.com'}),
-    from: {node: null, pos: 5},
-    to: {node: null, pos: 8},
+    expect(openLinkTooltip).toHaveBeenCalled();
+    expect(pluginView._anchorEl).toBe(anchor);
   });
-  const mockView = {
-    ...editorView,
-    posAtDOM: jest.fn().mockReturnValue(5),
-    state: editorView.state,
-  } as unknown as EditorView;
 
-  pluginView._handleMouseOver(mockView, anchor);
+  it('closes an open tooltip when linked text is clicked', () => {
+    const close = vi.fn();
+    pluginView._popup = { close, update: vi.fn() };
+    pluginView._handleClick(
+      editorView,
+      editorView.state.schema.marks[MARK_LINK].create({ href: '' })
+    );
 
-  expect(createPopUp).toHaveBeenCalled();
-  expect(pluginView._anchorEl).toBe(anchor);
-});
+    expect(close).toHaveBeenCalled();
+  });
 
-it('closes an open tooltip when linked text is clicked', () => {
-  const close = jest.fn();
-  pluginView._popup = {close, update: jest.fn()};
-  pluginView._handleClick(
-    editorView,
-    editorView.state.schema.marks[MARK_LINK].create({href: ''})
-  );
+  it('keeps the tooltip open when the host reports tooltip hover', () => {
+    vi.useFakeTimers();
+    const close = vi.fn();
+    pluginView._popup = { close, update: vi.fn() };
 
-  expect(close).toHaveBeenCalled();
-});
+    pluginView._scheduleClose();
+    pluginView._handleTooltipMouseEnter();
+    vi.advanceTimersByTime(1200);
 
-it('keeps the tooltip open when the pointer moves from the link into its actions', () => {
-  jest.useFakeTimers();
-  const tooltipBody = document.createElement('div');
-  tooltipBody.className = 'czi-link-tooltip-body';
-  document.body.appendChild(tooltipBody);
-  const close = jest.fn();
-  pluginView._popup = {close, update: jest.fn()};
+    expect(close).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
 
-  pluginView._bindTooltipHoverEvents();
-  pluginView._scheduleClose();
-  tooltipBody.dispatchEvent(new MouseEvent('mouseenter'));
-  jest.advanceTimersByTime(1200);
+  it('does not schedule close when leaving the link for a child element', () => {
+    const anchor = document.createElement('a');
+    const child = document.createElement('span');
+    anchor.appendChild(child);
+    const scheduleClose = vi.spyOn(pluginView, '_scheduleClose');
 
-  expect(close).not.toHaveBeenCalled();
-  tooltipBody.remove();
-  jest.useRealTimers();
-});
+    pluginView._handleLinkMouseOut(anchor, child);
 
-it('does not schedule close when leaving the link for the tooltip body', () => {
-  const anchor = document.createElement('a');
-  const tooltipBody = document.createElement('div');
-  tooltipBody.className = 'czi-link-tooltip-body';
-  document.body.appendChild(tooltipBody);
-  const scheduleClose = jest.spyOn(pluginView, '_scheduleClose');
-
-  pluginView._tooltipEl = tooltipBody;
-  pluginView._handleLinkMouseOut(anchor, tooltipBody);
-
-  expect(scheduleClose).not.toHaveBeenCalled();
-  tooltipBody.remove();
-});
-
-
+    expect(scheduleClose).not.toHaveBeenCalled();
+  });
 });
 
 /** Insert 'Link' text with a link mark at a known valid position (pos=5). */
@@ -586,13 +588,13 @@ function insertLinkedTextAtPos(
   text: string,
   href: string
 ) {
-  const {state, dispatch} = editorView;
+  const { state, dispatch } = editorView;
   const linkMark = state.schema.marks[MARK_LINK];
   if (!linkMark) return;
 
   const tr = state.tr.insert(
     pos,
-    state.schema.text(text).mark([linkMark.create({href})])
+    state.schema.text(text).mark([linkMark.create({ href })])
   );
   dispatch(tr);
 }

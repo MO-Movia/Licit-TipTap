@@ -3,9 +3,9 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState } from 'prosemirror-state';
+import { EditorState } from '@tiptap/pm/state';
 import MarkToggleCommandEx from './markToggleCommandEx';
-import { Schema } from 'prosemirror-model';
+import { Schema } from '@tiptap/pm/model';
 
 describe('MarkToggleCommandEx', () => {
   let state: EditorState;
@@ -78,7 +78,7 @@ describe('MarkToggleCommandEx', () => {
       schema: mySchema,
       selection: {},
       tr: {
-        setSelection: jest.fn().mockReturnThis(),
+        setSelection: vi.fn().mockReturnThis(),
       },
     } as unknown as EditorState;
 

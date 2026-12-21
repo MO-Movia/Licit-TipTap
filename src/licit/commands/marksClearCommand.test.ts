@@ -3,25 +3,28 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState, TextSelection } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
 import { clearMarks, clearHeading } from '../../commands';
 import MarksClearCommand from './marksClearCommand';
-import { Schema } from 'prosemirror-model';
+import { Schema } from '@tiptap/pm/model';
 
-jest.mock('../../commands', () => ({
-  clearMarks: jest.fn(),
-  clearHeading: jest.fn(),
-}));
+import type { Mock } from 'vitest';
+vi.mock('../../commands', () =>
+  mockModule(() => ({
+    clearMarks: vi.fn(),
+    clearHeading: vi.fn(),
+  }))
+);
 
 describe('MarksClearCommand', () => {
   let command: MarksClearCommand;
   let state: EditorState;
-  let dispatch: jest.Mock;
+  let dispatch: Mock;
 
   beforeEach(() => {
     command = new MarksClearCommand();
-    dispatch = jest.fn();
+    dispatch = vi.fn();
 
     // Mock state and selection
     const mySchema = new Schema({
@@ -89,7 +92,7 @@ describe('MarksClearCommand', () => {
       schema: mySchema,
       selection: {},
       tr: {
-        setSelection: jest.fn().mockReturnThis(),
+        setSelection: vi.fn().mockReturnThis(),
       },
     } as unknown as EditorState;
   });
@@ -121,14 +124,14 @@ describe('MarksClearCommand', () => {
         selection: TextSelection.create(state.doc, 0, 1), // AllSelection
       });
       expect(command.isEnabled(state)).toBe(true);
-    });    
+    });
   });
 
   describe('execute', () => {
     it('should call clearMarks and clearHeading and dispatch the transaction', () => {
       const tr = state.tr;
-      const clearMarksMock = clearMarks as jest.Mock;
-      const clearHeadingMock = clearHeading as jest.Mock;
+      const clearMarksMock = clearMarks as Mock;
+      const clearHeadingMock = clearHeading as Mock;
       clearMarksMock.mockReturnValue(tr); // Mock the transformation result
       clearHeadingMock.mockReturnValue(tr);
 
@@ -143,8 +146,8 @@ describe('MarksClearCommand', () => {
 
     it('should return true if there is dispatch the transaction', () => {
       const tr = { ...state.tr, docChanged: true };
-      const clearMarksMock = clearMarks as jest.Mock;
-      const clearHeadingMock = clearHeading as jest.Mock;
+      const clearMarksMock = clearMarks as Mock;
+      const clearHeadingMock = clearHeading as Mock;
       clearMarksMock.mockReturnValue(tr); // Mock the transformation result
       clearHeadingMock.mockReturnValue(tr);
 
@@ -158,8 +161,8 @@ describe('MarksClearCommand', () => {
 
     it('should not dispatch if doc is not changed', () => {
       const tr = state.tr;
-      const clearMarksMock = clearMarks as jest.Mock;
-      const clearHeadingMock = clearHeading as jest.Mock;
+      const clearMarksMock = clearMarks as Mock;
+      const clearHeadingMock = clearHeading as Mock;
       clearMarksMock.mockReturnValue(tr); // No doc change
       clearHeadingMock.mockReturnValue(tr);
 

@@ -3,50 +3,65 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {CellSelection} from 'prosemirror-tables';
-import type {EditorState} from 'prosemirror-state';
-import type {Node as PMNode} from 'prosemirror-model';
-import type {EditorView} from 'prosemirror-view';
-import type {TableView} from 'prosemirror-tables';
-import type {UICommand} from '../../core';
-import {VignetteView} from './VignetteMenuPlugin';
-import {TABLE} from './Constants';
+import { CellSelection } from '@tiptap/pm/tables';
+import type { EditorState } from '@tiptap/pm/state';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import type { EditorView } from '@tiptap/pm/view';
+import type { TableView } from '@tiptap/pm/tables';
+import type { UICommand } from '../../core';
+import { VignetteView } from './VignetteMenuPlugin';
+import { TABLE } from './Constants';
 
-jest.mock('prosemirror-tables', () => ({
-  CellSelection: class {
-    $anchorCell: { node: jest.Mock };
+import type { Mock } from 'vitest';
+vi.mock('@tiptap/pm/tables', () =>
+  mockModule(() => ({
+    CellSelection: class {
+      $anchorCell: { node: Mock };
 
-    constructor() {
-      this.$anchorCell = { node: jest.fn(() => ({ attrs: { vignette: true } })) };
-    }
-  },
-  deleteTable: jest.fn(),
-  TableView: class {
-    table: { style: { border?: string } };
-    update: jest.Mock<boolean, []>;
+      constructor() {
+        this.$anchorCell = {
+          node: vi.fn(() => ({ attrs: { vignette: true } })),
+        };
+      }
+    },
+    deleteTable: vi.fn(),
+    TableView: class {
+      table: { style: { border?: string } };
+      update: Mock<(...args: []) => boolean>;
 
-    constructor() {
-      this.table = { style: {} };
-      this.update = jest.fn(() => true);
-    }
-  },
-}));
+      constructor() {
+        this.table = { style: {} };
+        this.update = vi.fn(() => true);
+      }
+    },
+  }))
+);
 
-jest.mock('./TableBackgroundColorCommand', () => ({
-  TableBackgroundColorCommand: jest.fn(() => ({
-    name: 'bgCmd',
-    isEnabled: jest.fn(() => true),
-  })),
-}));
-jest.mock('./TableBorderColorCommand', () => ({
-  TableBorderColorCommand: jest.fn(() => ({
-    name: 'borderCmd',
-    isEnabled: jest.fn(() => true),
-  })),
-}));
-jest.mock('./CreateCommand', () => ({
-  createCommand: jest.fn(() => jest.fn()),
-}));
+vi.mock('./TableBackgroundColorCommand', () =>
+  mockModule(() => ({
+    TableBackgroundColorCommand: vi.fn(function (this: object) {
+      Object.assign(this, {
+        name: 'bgCmd',
+        isEnabled: vi.fn(() => true),
+      });
+    }),
+  }))
+);
+vi.mock('./TableBorderColorCommand', () =>
+  mockModule(() => ({
+    TableBorderColorCommand: vi.fn(function (this: object) {
+      Object.assign(this, {
+        name: 'borderCmd',
+        isEnabled: vi.fn(() => true),
+      });
+    }),
+  }))
+);
+vi.mock('./CreateCommand', () =>
+  mockModule(() => ({
+    createCommand: vi.fn(() => vi.fn()),
+  }))
+);
 
 describe('VignetteView', () => {
   type MockPluginView = {
@@ -55,14 +70,14 @@ describe('VignetteView', () => {
   };
   type MockPlugin = {
     spec: {
-      key?: {key?: string};
-      props?: {nodeViews: Record<string, unknown>};
+      key?: { key?: string };
+      props?: { nodeViews: Record<string, unknown> };
     };
   };
   type MockState = {
     selection: {
-      $anchor?: {node: jest.Mock};
-      $anchorCell?: {node: jest.Mock};
+      $anchor?: { node: Mock };
+      $anchorCell?: { node: Mock };
     };
     plugins: MockPlugin[];
     selectionType?: string;
@@ -80,7 +95,7 @@ describe('VignetteView', () => {
   let mockState: MockState;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
 
     mockPluginViews = [
       { _menu: true },
@@ -89,8 +104,8 @@ describe('VignetteView', () => {
     ];
 
     mockNodeViews = {
-      table: jest.fn(() => ({
-        update: jest.fn(() => true),
+      table: vi.fn(() => ({
+        update: vi.fn(() => true),
         table: { style: {} },
       })),
     };
@@ -98,13 +113,13 @@ describe('VignetteView', () => {
     plugin = {
       spec: {
         key: { key: 'tableColumnResizing$abc' },
-        props: { nodeViews: { [TABLE]: jest.fn() } },
+        props: { nodeViews: { [TABLE]: vi.fn() } },
       },
     };
 
     mockState = {
       selection: {
-        $anchor: {node: jest.fn(() => ({attrs: {vignette: false}}))},
+        $anchor: { node: vi.fn(() => ({ attrs: { vignette: false } })) },
       },
       plugins: [plugin],
     };
@@ -117,8 +132,11 @@ describe('VignetteView', () => {
   });
 
   test('constructor should call both setup methods', () => {
-    const spyMenu = jest.spyOn(VignetteView.prototype, 'setCustomMenu');
-    const spyUpdate = jest.spyOn(VignetteView.prototype, 'setCustomTableNodeViewUpdate');
+    const spyMenu = vi.spyOn(VignetteView.prototype, 'setCustomMenu');
+    const spyUpdate = vi.spyOn(
+      VignetteView.prototype,
+      'setCustomTableNodeViewUpdate'
+    );
     new VignetteView(editorView as unknown as EditorView);
     expect(spyMenu).toHaveBeenCalledWith(editorView);
     expect(spyUpdate).toHaveBeenCalledWith(editorView);
@@ -138,7 +156,7 @@ describe('VignetteView', () => {
   });
 
   test('setCustomTableNodeViewUpdate should handle missing plugin key safely', () => {
-    editorView.state.plugins = [{spec: {}}];
+    editorView.state.plugins = [{ spec: {} }];
     const view = new VignetteView(editorView as unknown as EditorView);
     view.setCustomTableNodeViewUpdate(editorView as unknown as EditorView);
     expect(typeof editorView.nodeViews[TABLE]).toBe('function');
@@ -146,9 +164,9 @@ describe('VignetteView', () => {
 
   test('tableNodeViewEx returns base view and calls updateBorder if vignette', () => {
     const view = new VignetteView(editorView as unknown as EditorView);
-    const node = {attrs: {vignette: true}};
-    const base = {update: jest.fn(), table: {style: {}}};
-    const spyUpdateBorder = jest.spyOn(view, 'updateBorder');
+    const node = { attrs: { vignette: true } };
+    const base = { update: vi.fn(), table: { style: {} } };
+    const spyUpdateBorder = vi.spyOn(view, 'updateBorder');
     const result = view.tableNodeViewEx(
       () => base as unknown as TableView,
       node as unknown as PMNode,
@@ -160,8 +178,8 @@ describe('VignetteView', () => {
 
   test('tableNodeViewEx returns base view without modification if not vignette', () => {
     const view = new VignetteView(editorView as unknown as EditorView);
-    const node = {attrs: {vignette: false}};
-    const base = {update: jest.fn()};
+    const node = { attrs: { vignette: false } };
+    const base = { update: vi.fn() };
     const result = view.tableNodeViewEx(
       () => base as unknown as TableView,
       node as unknown as PMNode,
@@ -172,15 +190,10 @@ describe('VignetteView', () => {
 
   test('updateEx calls inner update and triggers updateBorder if true', () => {
     const view = new VignetteView(editorView as unknown as EditorView);
-    const mockUpdate = jest.fn(() => true);
-    const mockSelf = {updateBorder: jest.fn()};
-    const tableView = {table: {style: {}}};
-    const result = view.updateEx.call(
-      tableView,
-      mockUpdate,
-      mockSelf,
-      {}
-    );
+    const mockUpdate = vi.fn(() => true);
+    const mockSelf = { updateBorder: vi.fn() };
+    const tableView = { table: { style: {} } };
+    const result = view.updateEx.call(tableView, mockUpdate, mockSelf, {});
     expect(mockUpdate).toHaveBeenCalled();
     expect(mockSelf.updateBorder).toHaveBeenCalled();
     expect(result).toBe(true);
@@ -188,21 +201,16 @@ describe('VignetteView', () => {
 
   test('updateEx does not trigger updateBorder if update returns false', () => {
     const view = new VignetteView(editorView as unknown as EditorView);
-    const mockUpdate = jest.fn(() => false);
-    const mockSelf = {updateBorder: jest.fn()};
-    const result = view.updateEx.call(
-      {},
-      mockUpdate,
-      mockSelf,
-      {}
-    );
+    const mockUpdate = vi.fn(() => false);
+    const mockSelf = { updateBorder: vi.fn() };
+    const result = view.updateEx.call({}, mockUpdate, mockSelf, {});
     expect(mockSelf.updateBorder).not.toHaveBeenCalled();
     expect(result).toBe(false);
   });
 
   test('updateBorder sets border to none if table exists', () => {
-    const tableView: {table: {style: {border?: string}}} = {
-      table: {style: {}},
+    const tableView: { table: { style: { border?: string } } } = {
+      table: { style: {} },
     };
     const view = new VignetteView(editorView as unknown as EditorView);
     view.updateBorder(tableView as unknown as TableView);
@@ -216,14 +224,14 @@ describe('VignetteView', () => {
 
   test('isVignette detects vignette in multiple locations', () => {
     const selection = new CellSelection({} as unknown as never);
-    const node = {attrs: {vignette: true}};
+    const node = { attrs: { vignette: true } };
     const state = {
       selection,
       selectionType: 'cell',
     };
     Object.defineProperty(selection, '$anchor', {
       value: {
-        node: jest.fn(() => ({
+        node: vi.fn(() => ({
           type: { name: 'paragraph' },
           attrs: { vignette: false },
         })),
@@ -239,28 +247,30 @@ describe('VignetteView', () => {
 
   test('isVignette returns true if $anchor node vignette', () => {
     const anchorNode = {
-      type: {name: 'paragraph'},
-      attrs: {vignette: true},
+      type: { name: 'paragraph' },
+      attrs: { vignette: true },
     };
     const state = {
-      selection: {$anchor: {node: jest.fn(() => anchorNode)}},
+      selection: { $anchor: { node: vi.fn(() => anchorNode) } },
     };
     expect(
       VignetteView.isVignette(
         state as unknown as EditorState,
-        {attrs: {}} as unknown as PMNode
+        { attrs: {} } as unknown as PMNode
       )
     ).toBe(true);
   });
 
   test('getMenu patches command isEnabled and returns vignette group if vignette', () => {
     const view = new VignetteView(editorView as unknown as EditorView);
-    jest.spyOn(VignetteView, 'isVignette').mockReturnValue(true);
-    const cmd = {isEnabled: jest.fn(() => true)};
-    const cmdGroups = [{cmdA: cmd}] as unknown as Array<Record<string, UICommand>>;
+    vi.spyOn(VignetteView, 'isVignette').mockReturnValue(true);
+    const cmd = { isEnabled: vi.fn(() => true) };
+    const cmdGroups = [{ cmdA: cmd }] as unknown as Array<
+      Record<string, UICommand>
+    >;
     const result = view.getMenu(
       mockState as unknown as EditorState,
-      {attrs: {vignette: true}} as unknown as PMNode,
+      { attrs: { vignette: true } } as unknown as PMNode,
       cmdGroups
     );
     expect(result).toBeInstanceOf(Array);
@@ -269,12 +279,14 @@ describe('VignetteView', () => {
 
   test('getMenu returns unmodified cmdGrps when not vignette', () => {
     const view = new VignetteView(editorView as unknown as EditorView);
-    jest.spyOn(VignetteView, 'isVignette').mockReturnValue(false);
-    const cmd = {isEnabled: jest.fn(() => true)};
-    const cmdGroups = [{cmdA: cmd}] as unknown as Array<Record<string, UICommand>>;
+    vi.spyOn(VignetteView, 'isVignette').mockReturnValue(false);
+    const cmd = { isEnabled: vi.fn(() => true) };
+    const cmdGroups = [{ cmdA: cmd }] as unknown as Array<
+      Record<string, UICommand>
+    >;
     const result = view.getMenu(
       mockState as unknown as EditorState,
-      {attrs: {}} as unknown as PMNode,
+      { attrs: {} } as unknown as PMNode,
       cmdGroups
     );
     expect(result).toBe(cmdGroups);
@@ -282,14 +294,14 @@ describe('VignetteView', () => {
 
   test('isEnabledEx disables command if vignette else calls original', () => {
     const view = new VignetteView(editorView as unknown as EditorView);
-    const isEnabled = jest.fn(() => true);
-    jest.spyOn(VignetteView, 'isVignette').mockReturnValueOnce(true);
+    const isEnabled = vi.fn(() => true);
+    vi.spyOn(VignetteView, 'isVignette').mockReturnValueOnce(true);
     const result1 = view.isEnabledEx(
       isEnabled,
       mockState as unknown as EditorState
     );
     expect(result1).toBe(false);
-    jest.spyOn(VignetteView, 'isVignette').mockReturnValueOnce(false);
+    vi.spyOn(VignetteView, 'isVignette').mockReturnValueOnce(false);
     const result2 = view.isEnabledEx(
       isEnabled,
       mockState as unknown as EditorState
@@ -302,5 +314,4 @@ describe('VignetteView', () => {
     const view = new VignetteView(editorView as unknown as EditorView);
     expect(view.destroy()).toBeUndefined();
   });
-
 });

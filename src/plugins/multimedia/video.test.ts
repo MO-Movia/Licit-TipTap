@@ -3,22 +3,39 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-jest.mock('./ui/Icon', () => ({
-  __esModule: true,
-  Icon: {
-    get: jest.fn(() => null),
-  },
-}));
+vi.mock('./ui/Icon', () =>
+  mockModule(() => ({
+    __esModule: true,
+    Icon: {
+      get: vi.fn(() => null),
+    },
+  }))
+);
 
-import {createEditor, doc, p} from 'jest-prosemirror';
-import {EditorState, Transaction} from 'prosemirror-state';
-import {MultimediaPlugin} from './index';
-import {
-  VideoEditor,
-  VideoEditorState,
-  VideoEditorProps,
-} from './ui/VideoEditor';
-import {VideoSourceCommand, insertIFrame} from './VideoSourceCommand';
+import { createEditor, doc, p } from '../../test-utils/prosemirrorTestEnv';
+import { EditorState } from '@tiptap/pm/state';
+import { createMultimediaPMPlugin } from './index';
+import { ImageNodeSpec } from './ImageNodeSpec';
+import { VideoNodeSpec } from './VideoNodeSpec';
+import { Schema, Node } from '@tiptap/pm/model';
+
+/**
+ * Builds a schema with the `image`/`video` node specs appended — mirrors
+ * the node contribution {@link MultimediaExtension} makes through the
+ * extension path.
+ */
+function multimediaSchema(base: Schema): Schema {
+  return new Schema({
+    nodes: base.spec.nodes.append({
+      video: VideoNodeSpec,
+      image: ImageNodeSpec,
+    }),
+    marks: base.spec.marks,
+  });
+}
+
+import type { VideoEditorState } from './Types';
+import { VideoSourceCommand } from './VideoSourceCommand';
 import {
   CursorPlaceholderPlugin,
   showCursorPlaceholder,
@@ -27,32 +44,23 @@ import {
   isPlugin,
   resetInstance,
 } from './CursorPlaceholderPlugin';
-import {resolveVideo} from './ui/resolveVideo';
-import axios from 'axios';
-import {VideoResizeBox} from './ui/VideoResizeBox';
-import {VideoNodeView, VideoViewBody} from './ui/VideoNodeView';
-import {EditorView} from 'prosemirror-view';
-import {Node} from 'prosemirror-model';
-import {EditorFocused} from './ui/CustomNodeView';
-
-jest.mock('axios');
-const mockedAxios = axios as jest.Mocked<typeof axios>;
-const srcevent = {
-  target: {value: 'https://www.youtube.com/embed/ru60J99ojJw'},
-} as React.ChangeEvent<HTMLInputElement>;
+import { resolveVideo } from './ui/resolveVideo';
+import { VideoNodeView, VideoViewBody } from './ui/VideoNodeView';
+import { EditorView } from '@tiptap/pm/view';
+import { EditorFocused } from './ui/CustomNodeView';
 
 describe('Video Plugin - Test', () => {
-  const plugin = new MultimediaPlugin();
+  const plugin = createMultimediaPMPlugin();
   const editor = createEditor(doc(p('<cursor>')), {
     plugins: [plugin],
   });
-  const view = editor.view as unknown as EditorView;
+  const view = editor.view;
 
-  const schema = plugin.getEffectiveSchema(editor.schema);
+  const schema = multimediaSchema(editor.schema);
   const state: EditorState = EditorState.create({
     schema: schema,
     selection: editor.selection,
-    plugins: [new MultimediaPlugin()],
+    plugins: [createMultimediaPMPlugin()],
   });
 
   const attrs = {
@@ -75,16 +83,6 @@ describe('Video Plugin - Test', () => {
     height: attrs.height,
     validValue: true,
   };
-  const properties: VideoEditorProps = {
-    initialValue: {},
-    close: () => undefined,
-  };
-
-  const newState = state.apply(
-    insertIFrame(state.tr, schema, veState) as Transaction
-  );
-
-  const VideoeditorIns = new VideoEditor(properties, newState);
 
   it('should Init VideoSourceCommand', () => {
     const cmd = new VideoSourceCommand().executeWithUserInput(
@@ -100,7 +98,7 @@ describe('Video Plugin - Test', () => {
     const dom = document.createElement('div');
 
     const editorView = new EditorView(
-      {mount: dom},
+      { mount: dom },
       {
         state: state1,
       }
@@ -111,8 +109,8 @@ describe('Video Plugin - Test', () => {
     expect(enabled).toBeTruthy();
   });
 
-  it('should call getEditor', () => {
-    expect(() => new VideoSourceCommand().getEditor()).toThrow(
+  it('should call promptUserInput', () => {
+    expect(() => new VideoSourceCommand().promptUserInput()).toThrow(
       'Not implemented'
     );
   });
@@ -125,7 +123,7 @@ describe('Video Plugin - Test', () => {
     const dom = document.createElement('div');
 
     const editorView = new EditorView(
-      {mount: dom},
+      { mount: dom },
       {
         state: state2,
       }
@@ -134,38 +132,8 @@ describe('Video Plugin - Test', () => {
       .waitForUserInput(state, () => undefined, editorView)
       .then(() => true)
       .catch(() => false);
-    expect(await wait).toBeFalsy();
-  });
-
-  it('should change on src Change Event - resolved', () => {
-    const spy = jest.spyOn(VideoeditorIns, 'getsrc');
-    VideoeditorIns._onSrcChange(srcevent);
-    expect(spy).toHaveBeenCalled();
-  });
-
-  it('should change on src Change Event - rejected', () => {
-    mockedAxios.get.mockRejectedValue(() => new Error('server error'));
-    expect(() => VideoeditorIns._onSrcChange(srcevent)).not.toThrow();
-  });
-
-  it('should change on Width Change Event', () => {
-    const width = 113;
-    const event = {
-      target: {value: width} as unknown as HTMLInputElement,
-    } as React.ChangeEvent<HTMLInputElement>;
-    const spy = jest.spyOn(VideoeditorIns, 'setState');
-    VideoeditorIns._onWidthChange(event);
-    expect(spy).toHaveBeenCalledWith({width, validValue: true});
-  });
-
-  it('should change on Height Change Event', () => {
-    const height = 202;
-    const event = {
-      target: {value: height} as unknown as HTMLInputElement,
-    } as React.ChangeEvent<HTMLInputElement>;
-    const spy = jest.spyOn(VideoeditorIns, 'setState');
-    VideoeditorIns._onHeightChange(event);
-    expect(spy).toHaveBeenCalledWith({height, validValue: true});
+    // Headless: with no host UI registered the prompt resolves immediately.
+    expect(await wait).toBeTruthy();
   });
 
   it('should showCursorPlaceholder', () => {
@@ -230,9 +198,14 @@ describe('Video Plugin - Test', () => {
         attrs: {
           crop: undefined,
         },
-      },
+      } as unknown as Node,
       getPos: () => 0,
-      editorView: createEditor(doc(p('Hello'))).view,
+      editorView: createEditor(doc(p('Hello')))
+        .view as unknown as import('./ui/CustomNodeView').EditorFocused,
+      decorations: [],
+      dom: document.createElement('div'),
+      selected: false,
+      focused: false,
     };
 
     const VdoViewBody = new VideoViewBody(ResizeProp);
@@ -240,24 +213,24 @@ describe('Video Plugin - Test', () => {
     VdoViewBody._renderInlineEditor();
     void VdoViewBody._resolveOriginalSize();
     VdoViewBody._onResizeEnd(250, 500);
-    VdoViewBody._onChange({align: 'right'});
+    VdoViewBody._onChange({ align: 'right' });
     expect(
       VdoViewBody.getClipStyle(
-      200,
-      500,
-      150,
-      {
-        width: 100,
-        height: 200,
-        left: 5,
-        top: 1,
-      },
-      2,
-      {
-        width: 100,
-        height: 200,
-        complete: true,
-      }
+        200,
+        500,
+        150,
+        {
+          width: 100,
+          height: 200,
+          left: 5,
+          top: 1,
+        },
+        2,
+        {
+          width: 100,
+          height: 200,
+          complete: true,
+        }
       )
     ).toBeDefined();
   });
@@ -288,17 +261,6 @@ describe('Video Plugin - Test', () => {
     const img = document.createElement('img');
     videoNodeView._updateDOM(img);
     expect(videoNodeView).toBeDefined();
-  });
-
-  it('Video Resize Box', () => {
-    const Resprops = {
-      height: 200,
-      onResizeEnd: () => undefined,
-      src: 'https://www.youtube.com/embed/ru60J99ojJw',
-      width: 400,
-    };
-    const VdoResizeBox = new VideoResizeBox(Resprops);
-    expect(VdoResizeBox.props).toEqual(Resprops);
   });
 
   it('should hideCursorPlaceholder', () => {
@@ -345,18 +307,18 @@ describe('Video Plugin - Test', () => {
       selection: editor.selection,
       plugins: [new CursorPlaceholderPlugin()],
     });
-    const tr = specFinder(state.schema as unknown as {id: {name: string}});
+    const tr = specFinder(state.schema as unknown as { id: { name: string } });
     expect(tr).toBeFalsy();
   });
 });
 
 describe('Video Plugin - non-satisfying condition', () => {
-  const plugin = new MultimediaPlugin();
+  const plugin = createMultimediaPMPlugin();
   const editor = createEditor(doc(p('<cursor>')), {
     plugins: [plugin],
   });
 
-  const schema = plugin.getEffectiveSchema(editor.schema);
+  const schema = multimediaSchema(editor.schema);
   const state: EditorState = EditorState.create({
     schema: schema,
     selection: undefined,

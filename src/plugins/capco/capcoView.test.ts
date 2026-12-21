@@ -2,14 +2,14 @@
  * @license MIT
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 import { CapcoView } from './capcoView';
 import { CapcoPlugin } from './index';
-import { EditorState } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
-import { Schema } from 'prosemirror-model';
+import { EditorState } from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
+import { Schema } from '@tiptap/pm/model';
 import { builders } from 'prosemirror-test-builder';
 import { effectiveSchema, CAPCOMODE } from './editorSchema';
 
@@ -116,7 +116,7 @@ describe('Glossary Plugin Extended', () => {
       getCapco: () => Promise.resolve([]),
     },
   });
-  const effSchema = plugin.getEffectiveSchema(mySchema);
+  const effSchema = effectiveSchema(mySchema);
 
   const { doc, p } = builders(mySchema, { p: { nodeType: 'paragraph' } });
   let gView: CapcoView;
@@ -142,10 +142,7 @@ describe('Glossary Plugin Extended', () => {
   });
 
   it('should ignore mutations', () => {
-    expect(
-      () =>
-        new CapcoView(null, null)
-    ).toThrow();
+    expect(() => new CapcoView(null, null)).toThrow();
   });
 
   it('update should return true', () => {
@@ -162,10 +159,7 @@ describe('Glossary Plugin Extended', () => {
         state: state,
       }
     );
-    const gView = new CapcoView(
-      view.state.doc.nodeAt(0),
-      view
-    );
+    const gView = new CapcoView(view.state.doc.nodeAt(0), view);
 
     gView['node'].sameMarkup(gView['node']);
     expect(gView.update(gView['node'])).toBe(true);
@@ -216,6 +210,6 @@ describe('Glossary Plugin Extended', () => {
   it('does not mutate schema when spec is missing', () => {
     const schemaWithoutSpec = {} as Schema;
     effectiveSchema(schemaWithoutSpec);
-    expect((schemaWithoutSpec).nodes).toBeUndefined();
+    expect(schemaWithoutSpec.nodes).toBeUndefined();
   });
 });

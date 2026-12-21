@@ -5,38 +5,62 @@
 
 import {
   Plugin,
-  PluginKey,
   EditorState,
-  Selection,
   TextSelection,
   Transaction,
-} from 'prosemirror-state';
-import { canJoin, Transform } from 'prosemirror-transform';
+} from '@tiptap/pm/state';
+import { canJoin } from '@tiptap/pm/transform';
 import {
   applyLatestStyle,
-  getMarkByStyleName,
-  applyLineStyle,
   applyStyleToEachNode,
 } from './CustomStyleCommand';
 import {
   getCustomStyleByName,
-  setStyleRuntime,
-  setHidenumberingFlag,
-  isStylesLoaded,
-  setView,
-  setCustomStylesOnLoad,
+  CUSTOMSTYLE_PLUGIN_KEY,
+  normalizeCustomStyles,
+  syncCustomStyleRenderState,
 } from './customStyle';
+import type { CustomStylePluginState } from './customStyle';
 import { RESERVED_STYLE_NONE } from './CustomStyleNodeSpec';
-import { getLineSpacingValue } from '../../commands';
+import { ensureNumberingStyleSheet } from './numberingStyleSheet';
 import { findParentNodeClosestToPos } from 'prosemirror-utils';
-import { Fragment, Mark, Node, Schema, Slice } from 'prosemirror-model';
-import { CustomstyleDropDownCommand } from './ui/CustomstyleDropDownCommand';
-import { applyEffectiveSchema } from './EditorSchema';
-import type { StyleRuntime } from './StyleRuntime';
+import { Node, Schema, Slice } from '@tiptap/pm/model';
+import { Extension } from '@tiptap/core';
+import type { Style } from './StyleRuntime';
 import {
   applyStoredTableStyleAtSelection,
 } from '../../licit/extensions/tableEx/tableStyle';
+import { CustomStyleMenuCommand } from './CustomStyleMenuCommand';
+import { createBoldRunInPlugin } from './boldRunIn';
+import type { CommandGroup } from '../../licit/ui/editorToolbarConfig';
+import {
+  createCustomStyleParagraphNodeViewFactory,
+  type CustomStyleParagraphNodeView,
+} from './customStyleNodeView';
+import type { SetCustomStylesMeta } from './SetCustomStylesCommand';
 export * from './StyleRuntime';
+export {
+  boldRunInLength,
+  createBoldRunInPlugin,
+  styleHasBoldRunIn,
+} from './boldRunIn';
+export { CustomStyleMenuCommand } from './CustomStyleMenuCommand';
+export { CustomstyleDropDownCommand } from './CustomstyleDropDownCommand';
+export {
+  createSetCustomStylesTransaction,
+  SetCustomStylesCommand,
+  SET_CUSTOM_STYLES_ACTION,
+} from './SetCustomStylesCommand';
+export type { SetCustomStylesMeta } from './SetCustomStylesCommand';
+export {
+  CUSTOMSTYLE_PLUGIN_KEY,
+  canEditCustomStyles,
+  getCustomStylePluginState,
+  getCustomStylesFromState,
+  isCustomStyleNumberingHidden,
+  normalizeCustomStyles,
+} from './customStyle';
+export type { CustomStylePluginState } from './customStyle';
 
 const ENTERKEYCODE = 13;
 const BACKSPACEKEYCODE = 8;
@@ -47,12 +71,19 @@ const DELETEKEY = 'Delete';
 const PARA_POSITION_DIFF = 4;
 const ATTR_STYLE_NAME = 'styleName';
 const TABLE_STYLE_NAME_ATTRIBUTE = 'tableStyleName';
-const ZERO_WIDTH_SPACE = '\u200B';
 const ENHANCED_TABLE_FIGURE_BODY = 'enhanced_table_figure_body';
 const DEFAULT_CHUNK_BUDGET_MS = 100;
 const DEFAULT_CHUNK_IDLE_MS = 50;
 
 export type CustomstylePluginOptions = {
+  /** Initial synchronous custom-style list owned by the plugin. */
+  styles?: Style[];
+  /** Whether style create/edit actions are enabled. */
+  canEditStyles?: boolean;
+  /** Whether numbering should be hidden. */
+  hideNumbering?: boolean;
+  /** Notified after a command transaction replaces the plugin-owned list. */
+  onStylesChange?: (styles: Style[]) => void;
   chunkBudgetMs?: number;
   chunkIdleMs?: number;
 };
@@ -62,7 +93,6 @@ type CustomStyleView = Plugin['spec']['view'] extends (view: infer T) => unknown
   : { state: EditorState; input?: { lastKeyCode?: number } };
 
 type TrLike = Transaction | null;
-type NodeWithPos = { node: Node; pos: number };
 type SliceLike = Slice | null;
 type SliceNodeInfo = {
   pos: number;
@@ -96,9 +126,24 @@ type LooseView = {
 };
 type CSView = CustomStyleView | LooseView | null;
 type KeyInput = string | number | null | undefined;
-let slice1: Slice | null = null;
-let styleChunkTimer: ReturnType<typeof setTimeout> | null = null;
-let styleChunkLastInteractionAt = 0;
+
+/**
+ * Returns `work` when it represents real document changes, otherwise
+ * `fallback` (the caller's original tr, or null). Real PM transactions
+ * expose a `steps` array — handing an empty appended transaction back
+ * re-triggers appendTransaction on every pass forever, so step-less
+ * results are suppressed. Transform mocks without a steps array are
+ * returned as-is.
+ */
+function trIfChanged(work: LooseTr, fallback: LooseTr): LooseTr {
+  if (!work) {
+    return fallback;
+  }
+  if (Array.isArray(work.steps) && work.steps.length === 0) {
+    return fallback;
+  }
+  return work;
+}
 
 function isBackspaceKey(key: KeyInput): boolean {
   return BACKSPACEKEY === key || BACKSPACEKEYCODE === key;
@@ -141,13 +186,6 @@ function isSelectionInEnhancedTableFigureImageParagraph(
   return isEnhancedTableFigureImageParagraph(paragraph, parentContainer);
 }
 
-function getSelectionCursor(
-  selection: Selection | null | undefined
-): { pos?: number } | null {
-  return (
-    (selection as Selection & { $cursor?: { pos?: number } })?.$cursor ?? null
-  );
-}
 
 const isNodeHasAttribute = (
   node: Node | null | undefined,
@@ -163,17 +201,24 @@ const requiredAddAttr = (node: Node | null | undefined): boolean => {
 };
 
 export class CustomstylePlugin extends Plugin {
-  constructor(
-    runtime: StyleRuntime,
-    hideNumbering?: boolean,
-    options?: CustomstylePluginOptions
-  ) {
+  constructor(options: CustomstylePluginOptions = {}) {
     let csview: CustomStyleView | null = null;
     let pendingKey: string | null = null;
     let firstTime = true;
     let loaded = false;
+    // Per-instance chunked style-load state. These used to be module-level
+    // globals, which made every editor instance share the same timer and
+    // pasted slice: a second editor could steal/clear another's pending
+    // batch and stall its chunked style load.
+    let slice1: Slice | null = null;
+    let styleChunkTimer: ReturnType<typeof setTimeout> | null = null;
+    let styleChunkLastInteractionAt = 0;
     const chunkBudgetMs = options?.chunkBudgetMs ?? DEFAULT_CHUNK_BUDGET_MS;
     const chunkIdleMs = options?.chunkIdleMs ?? DEFAULT_CHUNK_IDLE_MS;
+    const configuredStyles = normalizeCustomStyles(options.styles);
+    const canEditStyles = options.canEditStyles ?? false;
+    const hideNumbering = options.hideNumbering ?? false;
+    const paragraphNodeViews = new Set<CustomStyleParagraphNodeView>();
     // Internal continuation position for time-based batched style application.
     // When non-null, appendTransaction knows it should resume from this pos.
     let resumePos: number | null = null;
@@ -229,30 +274,66 @@ export class CustomstylePlugin extends Plugin {
     };
 
     super({
-      key: new PluginKey('CustomstylePlugin'),
+      key: CUSTOMSTYLE_PLUGIN_KEY,
       state: {
         init() {
           loaded = false;
           firstTime = true;
-          setStyleRuntime(runtime);
-          setCustomStylesOnLoad();
+          const initialState: CustomStylePluginState = {
+            styles: [...configuredStyles],
+            canEditStyles,
+            hideNumbering,
+          };
+          syncCustomStyleRenderState(initialState);
+          return initialState;
         },
-        apply(tr) {
-          remapCounterFlags(tr);
+        apply(
+          tr: Transaction,
+          prev: CustomStylePluginState | undefined
+        ) {
+          const meta = tr.getMeta(CUSTOMSTYLE_PLUGIN_KEY) as
+            | SetCustomStylesMeta
+            | undefined;
+          if (meta?.type !== 'set-custom-styles' || !prev) {
+            return prev;
+          }
+          const next: CustomStylePluginState = {
+            ...prev,
+            styles: [...meta.styles],
+          };
+          syncCustomStyleRenderState(next);
+          return next;
         },
       },
       view: (view) => {
         // dummy plugin view so that EditorView is accessible when refreshing the document
         // to apply styles after getting the styles.
         csview = view;
-        setView(csview);
-        setHidenumberingFlag(hideNumbering || false);
+        // Inject the configured numbering/negation stylesheet once.
+        ensureNumberingStyleSheet(view?.dom?.ownerDocument);
+        let lastStyleState = CUSTOMSTYLE_PLUGIN_KEY.getState(view.state);
         return {
-          update: () => {
-            /* This is intentional */
+          update: (updatedView) => {
+            const nextStyleState = CUSTOMSTYLE_PLUGIN_KEY.getState(
+              updatedView.state
+            );
+            if (nextStyleState !== lastStyleState) {
+              const previousStyles = lastStyleState?.styles;
+              lastStyleState = nextStyleState;
+              for (const nodeView of paragraphNodeViews) {
+                nodeView.refresh();
+              }
+              if (nextStyleState && nextStyleState.styles !== previousStyles) {
+                options.onStylesChange?.([...nextStyleState.styles]);
+              }
+            }
           },
           destroy: () => {
-            /* This is intentional */
+            if (styleChunkTimer !== null) {
+              clearTimeout(styleChunkTimer);
+              styleChunkTimer = null;
+            }
+            resumePos = null;
           },
         };
       },
@@ -289,7 +370,11 @@ export class CustomstylePlugin extends Plugin {
             pendingKey = null;
           },
         },
-        nodeViews: {},
+        nodeViews: {
+          paragraph: createCustomStyleParagraphNodeViewFactory(
+            paragraphNodeViews
+          ),
+        },
       },
       appendTransaction: (transactions, prevState, nextState) => {
         let tr: TrLike = null;
@@ -335,27 +420,86 @@ export class CustomstylePlugin extends Plugin {
     });
   }
 
-  initButtonCommands() {
-    return {
-      '[H1] Header 1': CustomstyleDropDownCommand,
-    };
-  }
-
   static setLevelCounter(styleCounter) {
     document.documentElement.style.counterSet = `C1 ${styleCounter - 1}`;
   }
 
-  getEffectiveSchema(schema: Schema) {
-    schema = applyEffectiveSchema(schema);
-    const nodes = schema.spec.nodes;
-    const marks = schema.spec.marks;
-
-    return new Schema({
-      nodes: nodes,
-      marks: marks,
-    });
+  /**
+   * Toolbar button contribution — the custom-styles selector, matching the
+   * legacy plugin contract consumed by the toolbar's `initButtonCommands`
+   * scan.
+   */
+  initButtonCommands(): CommandGroup {
+    return { Styles: STYLES_MENU_COMMAND };
   }
 }
+
+const STYLES_MENU_COMMAND = new CustomStyleMenuCommand();
+
+/**
+ * Options for {@link CustomstyleExtension}.
+ */
+export interface CustomstyleExtensionOptions {
+  /** Initial synchronous custom-style list owned by the plugin. */
+  styles?: Style[];
+  /** Whether style create/edit actions are enabled. */
+  canEditStyles?: boolean;
+  /** Whether numbering should be hidden. */
+  hideNumbering?: boolean;
+  /** Notified after a command transaction replaces the plugin-owned list. */
+  onStylesChange?: (styles: Style[]) => void;
+  /** Time budget per style-application chunk (ms). */
+  chunkBudgetMs?: number;
+  /** Idle delay between chunks once the user has interacted (ms). */
+  chunkIdleMs?: number;
+}
+
+/**
+ * Tiptap extension form of the custom-styles plugin.
+ *
+ * The underlying ProseMirror plugin is unchanged — this only converts
+ * registration to the Tiptap extension API (ADR-0001). Schema concerns
+ * (`styleName` attr, style DOM rendering) now live in the paragraph
+ * extension.
+ */
+export const CustomstyleExtension = Extension.create<CustomstyleExtensionOptions>(
+  {
+    name: 'customstyle',
+
+    addOptions() {
+      return {
+        styles: [],
+        canEditStyles: false,
+        hideNumbering: false,
+        chunkBudgetMs: DEFAULT_CHUNK_BUDGET_MS,
+        chunkIdleMs: DEFAULT_CHUNK_IDLE_MS,
+        onStylesChange: undefined,
+      };
+    },
+
+    addProseMirrorPlugins() {
+      const {
+        styles,
+        canEditStyles,
+        hideNumbering,
+        onStylesChange,
+        chunkBudgetMs,
+        chunkIdleMs,
+      } = this.options;
+      return [
+        new CustomstylePlugin({
+          styles,
+          canEditStyles,
+          hideNumbering,
+          onStylesChange,
+          chunkBudgetMs,
+          chunkIdleMs,
+        }),
+        createBoldRunInPlugin(),
+      ];
+    },
+  }
+);
 
 export function onInitAppendTransaction(
   ref: { loaded?: boolean; firstTime?: boolean },
@@ -365,7 +509,10 @@ export function onInitAppendTransaction(
   budgetMs: number = DEFAULT_CHUNK_BUDGET_MS,
   scheduleNext: ((nextPos: number) => void) | null = null
 ): LooseTr {
-  ref.loaded = isStylesLoaded();
+  // Styles are synchronous plugin configuration, so the first post-init
+  // transaction can always complete the initial normalization pass — even
+  // when the configured list is intentionally empty.
+  ref.loaded = true;
   if (ref.loaded) {
     const result = applyStylesTimeBatched(nextState, startPos, budgetMs);
     if (!result.done && scheduleNext) {
@@ -373,7 +520,9 @@ export function onInitAppendTransaction(
       // focus/update work does not break the appendTransaction chain.
       scheduleNext(result.lastPos);
     }
-    tr = result.tr;
+    // A step-less batch result still produces a transaction — returning
+    // it dispatches an empty transaction every appendTransaction pass.
+    tr = trIfChanged(result.tr, null);
   }
 
   return tr;
@@ -400,7 +549,6 @@ export function onUpdateAppendTransaction(
   );
 
   const isPaste = transactions.length && transactions[0].getMeta('paste');
-  tr = applyLineStyleForBoldPartial(nextState, tr, isPaste);
   tr = handlePasteUpdateStyling(
     isPaste,
     slice1,
@@ -413,7 +561,7 @@ export function onUpdateAppendTransaction(
     tr = applyStoredTableStyleAtSelection(
       nextState,
       tr ?? nextState.tr
-    ) as Transaction;
+    ) as unknown as Transaction;
   }
 
   return tr;
@@ -453,7 +601,13 @@ function handleUpdateKeyStyling(
     return tr;
   }
 
-  if (tr.selection.$from.start() === tr.selection.$from.end()) {
+  // `tr` may be null when earlier helpers made no changes — fall back to
+  // the state's own selection for the cursor check.
+  const selection = tr?.selection ?? nextState.selection;
+  if (
+    selection &&
+    selection.$from.start() === selection.$from.end()
+  ) {
     return applyStyleForNextParagraph(prevState, nextState, tr, csview, lastKey);
   }
   return tr;
@@ -470,7 +624,7 @@ function handleBackspaceStyleUpdate(
     return null;
   }
 
-  const selectionHead = tr.selection?.$head;
+  const selectionHead = tr?.selection?.$head ?? nextState.selection?.$head;
   if (!selectionHead) {
     return tr;
   }
@@ -542,6 +696,7 @@ function reapplyParagraphStyle(
   tr: LooseTr,
   para
 ): LooseTr {
+  tr ??= nextState.tr;
   let styleName = para.node.attrs.styleName;
   if (RESERVED_STYLE_NONE === styleName || undefined === styleName) {
     const newattrs = { ...para.node.attrs, styleName: RESERVED_STYLE_NONE };
@@ -586,7 +741,7 @@ function applyMinimalPasteStyling(
   slice1: SliceLike,
   prevState: LooseState,
   nextState: LooseState,
-  csview: CSView,
+  _csview: CSView,
   tr: LooseTr
 ): LooseTr {
   // Only set styleName attributes without calling expensive style functions
@@ -594,24 +749,32 @@ function applyMinimalPasteStyling(
   const parentNode = prevState.doc.resolve(demoPos).parent;
   const defaultStyle = parentNode.attrs?.styleName ?? RESERVED_STYLE_NONE;
 
-  let currentPos = csview.state.selection.$from.before(
-    csview.state.selection.$from.depth === 0
-      ? 1
-      : csview.state.selection.$from.depth
-  );
+  // The pasted top-level nodes occupy consecutive sibling slots in the
+  // updated document, starting at the block that held the paste selection
+  // (the first slice node merges into that block). Resolve each target
+  // position from the actual sibling chain — skipped (table/doc) slice
+  // nodes still consume a slot, so the previous `pos += nodeSize` walk
+  // drifted out of alignment and styled the wrong nodes.
+  const $from = prevState.selection?.$from;
+  const startPos = $from?.before($from.depth === 0 ? 1 : $from.depth);
+  const $pos =
+    startPos === undefined ? null : nextState.doc.resolve(startPos);
+  if (!$pos) {
+    return tr;
+  }
+  tr ??= nextState.tr;
+  const container = $pos.parent;
+  let index = $pos.index();
 
   // Just set attributes, skip applyLatestStyle and applyStyleToEachNode
-  forEachSliceNode(slice1, (sliceNode, index) => {
-    if (sliceNode.type.name === 'table' || sliceNode.type.name === 'doc') {
+  forEachSliceNode(slice1, (sliceNode) => {
+    if (index >= container.childCount) {
       return;
     }
-
-    if (index === 0) {
-      currentPos = csview.state.selection.from - 1;
-    }
-
-    const targetNode = nextState.tr.doc.nodeAt(currentPos);
-    if (!targetNode) {
+    const targetNode = container.child(index);
+    const targetPos = $pos.posAtIndex(index);
+    index++;
+    if (sliceNode.type.name === 'table' || sliceNode.type.name === 'doc') {
       return;
     }
 
@@ -619,9 +782,7 @@ function applyMinimalPasteStyling(
     const newattrs = { ...targetNode.attrs, styleName };
 
     // Only set markup, skip expensive style application
-    tr = tr.setNodeMarkup(currentPos, undefined, newattrs);
-
-    currentPos += targetNode.nodeSize;
+    tr = tr.setNodeMarkup(targetPos, undefined, newattrs);
   });
 
   return tr;
@@ -700,9 +861,9 @@ function collectNodeInfos(
 
     let styleName: string;
     if (hasParentAttrs) {
-      styleName = parentNode.attrs.styleName ?? 'Normal';
+      styleName = parentNode.attrs.styleName ?? RESERVED_STYLE_NONE;
     } else if (currentNode?.type?.name === 'table') {
-      styleName = sliceNode.attrs.styleName ?? 'Normal';
+      styleName = sliceNode.attrs.styleName ?? RESERVED_STYLE_NONE;
     } else {
       styleName =
         null === sliceNode?.attrs?.styleName
@@ -758,7 +919,10 @@ function applyGroupedStyles(
   for (const infos of styleGroups.values()) {
     const info = infos[0];
     if (info.hasParentAttrs) {
-      const styleProp = getCustomStyleByName(info.styleName);
+      const styleProp = getCustomStyleByName(
+        info.styleName,
+        nextState as EditorState
+      );
       for (const nodeInfo of infos) {
         tr = applyStyleToEachNode(
           nextState as EditorState,
@@ -829,7 +993,10 @@ export function applyStyleForPreviousEmptyParagraph(
     const previousNodeEndPos = selection.$anchor.pos - 1;
     const prevNode = nextState.doc.resolve(previousNodeEndPos).nodeBefore;
     if (prevNode) {
-      const style = getCustomStyleByName(prevNode.attrs.styleName);
+      const style = getCustomStyleByName(
+        prevNode.attrs.styleName,
+        nextState as EditorState
+      );
       const emptyParaStyleName =
         prevNode.attrs.styleName === style?.styles?.nextLineStyleName
           ? prevNode?.attrs?.styleName
@@ -856,73 +1023,6 @@ export function applyStyleForPreviousEmptyParagraph(
   return tr;
 }
 
-export function applyStoredMarksAfterHardBreak(
-  nextState: EditorState,
-  tr: Transform
-): Transform {
-  if (!tr) {
-    tr = nextState.tr;
-  }
-  const { selection, schema } = nextState;
-
-  // ? Cast to TextSelection to access $cursor
-  const textSelection = selection as TextSelection;
-  const currentPos = textSelection.$cursor
-    ? textSelection.$cursor.pos
-    : selection.$from.pos;
-
-  // Find the parent paragraph
-  const para = findParentNodeClosestToPos(
-    nextState.doc.resolve(currentPos),
-    (node) => node.type === schema.nodes.paragraph
-  );
-  if (!para) return tr;
-  const styleName = para.node.attrs?.styleName;
-  if (!styleName || styleName === RESERVED_STYLE_NONE) return tr;
-  // Get the marks defined by this custom style
-  const marks = getMarkByStyleName(styleName, schema);
-  if (!marks || marks.length === 0) return tr;
-  // Set them as storedMarks so next typed character inherits them
-  for (const mark of marks) {
-    tr = (tr as Transaction).addStoredMark(mark);
-  }
-  return tr;
-}
-
-export function remapCounterFlags(tr: LooseTr): void {
-  // Depending on the window variables,
-  // set counters for numbering.
-  const cFlags = tr.doc.attrs.counterFlags;
-  for (const key in cFlags) {
-    if (Object.hasOwn(cFlags, key)) {
-      window[key] = true;
-    }
-  }
-}
-
-export function applyStyles(state: LooseState, tr?: LooseTr): LooseTr {
-  tr ??= state.tr;
-  tr?.doc?.descendants((child, pos, parent) => {
-    const contentLen = child.content.size;
-    if (
-      !isEnhancedTableFigureImageParagraph(child, parent) &&
-      haveEligibleChildren(child, contentLen)
-    ) {
-      const docLen = tr.doc.content.size;
-      // Validate end position.
-      const end = Math.min(pos + contentLen, docLen);
-      // check if the loaded document's para have valid styleName
-      const styleName = child.attrs.styleName ?? RESERVED_STYLE_NONE;
-      tr = applyLatestStyle(styleName, state as EditorState, tr, {
-        node: child,
-        startPos: pos,
-        endPos: end,
-      }) as Transaction;
-    }
-  });
-  return tr;
-}
-
 // Apply styles using a time-based budget. Processes nodes from startPos until
 // the time budget (budgetMs) is exhausted, then returns the last processed
 // position so the caller can schedule the next batch.
@@ -932,7 +1032,7 @@ export function applyStylesTimeBatched(
   budgetMs: number = DEFAULT_CHUNK_BUDGET_MS
 ): { tr: Transaction; lastPos: number; done: boolean } {
   let tr = state.tr ?? null;
-  if (!tr) {
+  if (!tr?.doc?.content) {
     return { tr: null, lastPos: startPos, done: true };
   }
   const docSize = tr.doc.content.size;
@@ -981,73 +1081,18 @@ function validateStyleName(node: Node | null | undefined): boolean {
   return 'styleName' in (node?.attrs || {});
 }
 
-// get all the nodes having styleName attribute
-export function nodeAssignment(state: LooseState): NodeWithPos[] {
-  const nodes: NodeWithPos[] = [];
-  state.doc.descendants((node, pos) => {
-    if (requiredAddAttr(node)) {
-      nodes.push({
-        node,
-        pos,
-      });
-    }
-  });
-  return nodes;
-}
-
-// FIX: Style with First Word Bold and Continue is not showing properly when entering text in a new paragraph
-function applyLineStyleForBoldPartial(
-  nextState: LooseState,
-  tr: LooseTr,
-  isPaste: boolean
-): LooseTr {
-  const { selection, schema } = nextState;
-  const currentPos = getSelectionCursor(selection)?.pos ?? selection.$to.pos;
-  const para = findParentNodeClosestToPos(
-    nextState.doc.resolve(currentPos),
-    (node: Node) => {
-      return node.type === schema.nodes.paragraph;
-    }
-  );
-  if (para) {
-    const { pos, node } = para;
-    if (!tr) {
-      tr = nextState.tr;
-    }
-    // Check styleName is available for node
-    if (validateStyleName(node)) {
-      const style = getCustomStyleByName(node.attrs.styleName);
-      if (style?.styles?.boldPartial) {
-        tr = applyLineStyle(
-          nextState as EditorState,
-          tr,
-          node,
-          pos
-        ) as Transaction;
-      }
-      if (style?.styles?.indentPosition) {
-        tr = removeResolvedHangingIndentAnchors(tr, nextState, pos);
-        tr = applyHangingIndentTransform(
-          tr,
-          nextState as EditorState,
-          node,
-          pos,
-          isPaste
-        );
-      }
-    }
-  }
-  return tr;
-}
-
 export function applyStyleForEmptyParagraph(
   nextState: LooseState,
   tr: LooseTr
 ): LooseTr {
   const opt = 1;
-  tr ??= nextState.tr;
+  const inputTr = tr;
+  let work = tr ?? nextState.tr;
+  if (!work) {
+    return inputTr;
+  }
   if (isSelectionInEnhancedTableFigureImageParagraph(nextState.selection)) {
-    return tr;
+    return inputTr;
   }
   const startPos = nextState.selection?.$from.before(
     nextState.selection?.$from.depth === 0
@@ -1057,7 +1102,10 @@ export function applyStyleForEmptyParagraph(
   const endPos = nextState.selection?.$to?.end();
 
   const node = nextState.tr?.doc?.nodeAt(startPos);
-  const style = getCustomStyleByName(node?.attrs?.styleName);
+  const style = getCustomStyleByName(
+    node?.attrs?.styleName,
+    nextState as EditorState
+  );
   if (!style?.styles?.isList) {
     if (validateStyleName(node)) {
       if (
@@ -1065,10 +1113,10 @@ export function applyStyleForEmptyParagraph(
         0 < node.content.content.length &&
         0 === node.content.content[0].marks?.length
       ) {
-        tr = applyLatestStyle(
+        work = applyLatestStyle(
           node.attrs.styleName ?? RESERVED_STYLE_NONE,
           nextState as EditorState,
-          tr,
+          work,
           {
             node,
             startPos,
@@ -1080,7 +1128,10 @@ export function applyStyleForEmptyParagraph(
       }
     }
   }
-  return tr;
+  // Returning a transaction with no steps re-dispatches an empty
+  // transaction on every appendTransaction pass — only hand back a tr
+  // that actually changed the document (or the one the caller gave us).
+  return trIfChanged(work, inputTr);
 }
 
 export function applyStyleForNextParagraph(
@@ -1090,25 +1141,32 @@ export function applyStyleForNextParagraph(
   view: CSView,
   currentKey?: KeyInput
 ): LooseTr {
-  tr ??= nextState.tr;
   if (!nextState?.selection) {
     return tr;
   }
 
   const { $from } = nextState.selection;
   if (!view || !isNewParagraph(prevState, nextState, view, currentKey)) {
-    return null;
+    // Returning null here used to drop every step the earlier helpers had
+    // already recorded on `tr` — always propagate the incoming tr.
+    return tr;
   }
 
   const context = getNextParagraphStyleContext(prevState, nextState, $from);
   if (!context) {
-    return null;
+    return tr;
   }
   // Select style for next line not working continuously for more that 2 paragraphs
-  tr = tr.setNodeMarkup(context.nextNodePos, undefined, context.attrs);
-
-  const marks = getMarkByStyleName(context.styleName, nextState.schema);
-  return addStoredMarksForTextContent(tr, context.nextNode, marks);
+  const workingTr =
+    typeof tr?.setNodeMarkup === 'function' ? tr : nextState.tr;
+  if (typeof workingTr?.setNodeMarkup !== 'function') {
+    return tr;
+  }
+  return workingTr.setNodeMarkup(
+    context.nextNodePos,
+    undefined,
+    context.attrs
+  );
 }
 
 function getNextParagraphStyleContext(
@@ -1134,13 +1192,22 @@ function getNextParagraphStyleContext(
 
   const tableStyleName = getEnclosingTableStyleName($from);
   const style = tableStyleName
-    ? getTableContinuationStyle(tableStyleName)
-    : getCustomStyleByName(prevParagraph.attrs.styleName);
+    ? getTableContinuationStyle(tableStyleName, nextState as EditorState)
+    : getCustomStyleByName(
+      prevParagraph.attrs.styleName,
+      nextState as EditorState
+    );
   if (!style?.styles?.nextLineStyleName) {
     return null;
   }
 
-  const attrs = getNextParagraphAttrs(prevParagraph, style, prevState, $from);
+  const attrs = getNextParagraphAttrs(
+    prevParagraph,
+    style,
+    prevState,
+    nextState,
+    $from
+  );
   const styleName =
     tableStyleName ?? getNextParagraphStyleName(style, $from);
   if (tableStyleName) {
@@ -1171,8 +1238,11 @@ function getEnclosingTableStyleName(
   return null;
 }
 
-function getTableContinuationStyle(styleName: string): StyleWithNextLine {
-  const style = getCustomStyleByName(styleName) as StyleWithNextLine | null;
+function getTableContinuationStyle(
+  styleName: string,
+  state: EditorState
+): StyleWithNextLine {
+  const style = getCustomStyleByName(styleName, state) as StyleWithNextLine | null;
 
   return {
     ...style,
@@ -1201,6 +1271,7 @@ function getNextParagraphAttrs(
   prevParagraph: Node,
   style,
   prevState: LooseState,
+  nextState: LooseState,
   $from: EditorState['selection']['$from']
 ): Record<string, unknown> {
   let attrs: Record<string, unknown> = {
@@ -1212,7 +1283,8 @@ function getNextParagraphAttrs(
   if (!isInsideListItem($from)) {
     attrs = setNodeAttrs(
       resetTheDefaultStyleNameToNone(style.styles.nextLineStyleName),
-      attrs
+      attrs,
+      nextState as EditorState
     );
   }
 
@@ -1255,32 +1327,11 @@ function getNextParagraphStyleName(
 }
 
 function isInsideListItem($from: EditorState['selection']['$from']): boolean {
-  return $from.node(-1).type.name === 'list_item';
-}
-
-function addStoredMarksForTextContent(
-  tr: LooseTr,
-  nextNode: Node,
-  marks: Mark[]
-): LooseTr {
-  nextNode.descendants((child) => {
-    if (child.type.name === 'text') {
-      tr = addStoredMarks(tr, marks);
-    }
-  });
-
-  if (nextNode.content.size === 0) {
-    tr = addStoredMarks(tr, marks);
-  }
-
-  return tr;
-}
-
-function addStoredMarks(tr: LooseTr, marks: Mark[]): LooseTr {
-  for (const mark of marks) {
-    tr = tr.addStoredMark(mark);
-  }
-  return tr;
+  // `node(-1)` resolves to node(depth - 1); at depth 0 there is no such
+  // ancestor and PM throws, so guard before indexing.
+  return (
+    $from.depth > 0 && $from.node(-1)?.type?.name === 'list_item'
+  );
 }
 
 function findPreviousParagraph(
@@ -1337,13 +1388,14 @@ export function resetTheDefaultStyleNameToNone(styleName: string): string {
 // get the style object using the nextlineStyleName and set the attribute values to the node.
 export function setNodeAttrs(
   nextLineStyleName: string,
-  newattrs: Record<string, unknown>
+  newattrs: Record<string, unknown>,
+  state?: EditorState
 ): Record<string, unknown> {
   if (!nextLineStyleName) {
     return newattrs;
   }
 
-  const nextLineStyle = getCustomStyleByName(nextLineStyleName);
+  const nextLineStyle = getCustomStyleByName(nextLineStyleName, state);
   if (nextLineStyle?.styles) {
     return applyNextLineStyleAttrs(newattrs, nextLineStyleName, nextLineStyle);
   }
@@ -1358,30 +1410,15 @@ export function setNodeAttrs(
 function applyNextLineStyleAttrs(
   newattrs: Record<string, unknown>,
   nextLineStyleName: string,
-  nextLineStyle: StyleWithNextLine
+  _nextLineStyle: StyleWithNextLine
 ): Record<string, unknown> {
   newattrs.styleName = nextLineStyleName;
-  newattrs.indent = nextLineStyle.styles.indent;
-  newattrs.align = nextLineStyle.styles.align;
   if (newattrs.innerLink) {
     newattrs.innerLink = null;
   }
-  if (newattrs.reset === 'true') {
-    newattrs.reset = 'false';
-  }
-  newattrs.overriddenAlign = null;
-  newattrs.overriddenAlignValue = null;
-  newattrs.overriddenIndent = null;
-  newattrs.overriddenIndentValue = null;
-  newattrs.overriddenLineSpacing = null;
-  newattrs.overriddenLineSpacingValue = null;
-  newattrs.lineSpacing = getLineSpacingValue(
-    nextLineStyle.styles.lineHeight ? nextLineStyle.styles.lineHeight : ''
-  );
-  if (nextLineStyle.styles.indentPosition) {
-    newattrs.indentPosition = nextLineStyle.styles.indentPosition;
-    newattrs.hangingIndent = true;
-  }
+  // `align`/`lineSpacing`/`indent` are plain per-paragraph override attrs now
+  // (resolved from the style at render time) — do not copy style values into
+  // them, or they would stick as stale overrides.
   return newattrs;
 }
 
@@ -1464,348 +1501,3 @@ function haveEligibleChildren(node: Node, contentLen: number): boolean {
   );
 }
 
-type HangingIndentBuildState = {
-  emptyChild?: Node;
-  existingMarks: Mark[];
-  isParagraphStartsWithTab: boolean;
-  newContent: Node[];
-  prefix1AnchorInserted: boolean;
-  spacerRemoved: boolean;
-};
-
-type HangingIndentScan = {
-  foundHangingIndent: boolean;
-  foundSpacer: boolean;
-};
-
-// Hanging indent implementation
-export function applyHangingIndentTransform(
-  tr: Transaction,
-  state: EditorState,
-  node: Node | null | undefined,
-  pos: number,
-  isPaste: boolean
-): Transaction {
-  if (node?.type.name !== 'paragraph') return tr;
-  const mappedPos = tr.mapping.mapResult(pos, -1).pos;
-  const children = getFragmentChildren(node.content);
-  const scan = scanHangingIndentChildren(children, isPaste);
-
-  if (!scan.foundSpacer || scan.foundHangingIndent) return tr;
-
-  const contentState = buildHangingIndentContent(state, children);
-  for (let index = contentState.newContent.length - 1; index >= 0; index -= 1) {
-    if (contentState.newContent[index]?.text === ZERO_WIDTH_SPACE) {
-      contentState.newContent.splice(index, 1);
-    }
-  }
-  // Recreate updated paragraph
-  const newParagraph = node.type.create(node.attrs, contentState.newContent);
-  tr.replaceWith(mappedPos, mappedPos + node.nodeSize, newParagraph);
-  const prefix1Pos = getHangingIndentPrefixStartPos(
-    tr.doc.nodeAt(mappedPos),
-    mappedPos,
-    1
-  );
-  const selectionPos = prefix1Pos ?? tr.mapping.mapResult(state.selection?.from, -1).pos;
-  tr.setSelection(
-    TextSelection.create(tr.doc, Math.min(selectionPos, tr.doc.content.size))
-  );
-
-  return tr;
-}
-
-function scanHangingIndentChildren(
-  children: Node[],
-  isPaste: boolean
-): HangingIndentScan {
-  let foundSpacer = false;
-  let foundHangingIndent = false;
-  for (const child of children) {
-    foundSpacer ||= hasMark(child, 'spacer');
-    foundHangingIndent ||= !isPaste && hasHangingIndentPrefix(child, 1);
-  }
-  return { foundHangingIndent, foundSpacer };
-}
-
-function buildHangingIndentContent(
-  state: EditorState,
-  children: Node[]
-): HangingIndentBuildState {
-  const buildState: HangingIndentBuildState = {
-    existingMarks: [],
-    isParagraphStartsWithTab: false,
-    newContent: [],
-    prefix1AnchorInserted: false,
-    spacerRemoved: false,
-  };
-
-  for (const [index, child] of children.entries()) {
-    if (consumeSpacerChild(buildState, child, index)) {
-      continue;
-    }
-    appendHangingIndentChild(state, buildState, child);
-  }
-
-  appendOnlySpacerContent(state, buildState);
-  appendTrailingPrefixContent(state, buildState);
-  return buildState;
-}
-
-function consumeSpacerChild(
-  buildState: HangingIndentBuildState,
-  child: Node,
-  index: number
-): boolean {
-  if (buildState.spacerRemoved || !hasMark(child, 'spacer')) {
-    return false;
-  }
-  buildState.spacerRemoved = true;
-  buildState.isParagraphStartsWithTab = index === 0;
-  buildState.emptyChild = child;
-  if (child.text === ' ') {
-    buildState.existingMarks = getContentMarks(child);
-  }
-  return true;
-}
-
-function appendHangingIndentChild(
-  state: EditorState,
-  buildState: HangingIndentBuildState,
-  child: Node
-): void {
-  let updatedChild = child;
-  if (updatedChild.text !== ' ') {
-    buildState.existingMarks = getContentMarks(child);
-  }
-
-  const hangingIndentMark = state.schema.marks['mark-hanging-indent'].create({
-    prefix: buildState.spacerRemoved ? 1 : 0,
-  });
-
-  if (buildState.isParagraphStartsWithTab) {
-    appendLeadingTabContent(state, buildState, hangingIndentMark);
-    updatedChild = updatedChild.mark([
-      hangingIndentMark,
-      ...buildState.existingMarks,
-    ]);
-  } else {
-    updatedChild = applyHangingIndentMark(
-      state,
-      buildState,
-      updatedChild,
-      hangingIndentMark
-    );
-  }
-
-  buildState.newContent.push(updatedChild);
-}
-
-function appendLeadingTabContent(
-  state: EditorState,
-  buildState: HangingIndentBuildState,
-  hangingIndentMark: Mark
-): void {
-  const prefix0 = state.schema.marks['mark-hanging-indent'].create({
-    prefix: 0,
-    overridden: true
-  });
-  buildState.newContent.push(
-    state.schema.text(' ', [...buildState.existingMarks, prefix0]),
-    state.schema.text(ZERO_WIDTH_SPACE, [
-      hangingIndentMark,
-      ...buildState.existingMarks,
-    ])
-  );
-  buildState.prefix1AnchorInserted = true;
-  buildState.isParagraphStartsWithTab = false;
-}
-
-function applyHangingIndentMark(
-  state: EditorState,
-  buildState: HangingIndentBuildState,
-  child: Node,
-  hangingIndentMark: Mark
-): Node {
-  const nodeMarks = [hangingIndentMark, ...buildState.existingMarks];
-  if (buildState.spacerRemoved && !buildState.prefix1AnchorInserted) {
-    buildState.newContent.push(state.schema.text(ZERO_WIDTH_SPACE, nodeMarks));
-    buildState.prefix1AnchorInserted = true;
-  }
-  return child.mark(nodeMarks);
-}
-
-function appendOnlySpacerContent(
-  state: EditorState,
-  buildState: HangingIndentBuildState
-): void {
-  if (!buildState.isParagraphStartsWithTab || buildState.newContent.length) {
-    return;
-  }
-  const marks = getContentMarks(buildState.emptyChild);
-  const prefix0 = state.schema.marks['mark-hanging-indent'].create({
-    prefix: 0,
-    overridden: true
-  });
-  const prefix1 = state.schema.marks['mark-hanging-indent'].create({
-    prefix: 1,
-    overridden: true
-  });
-  buildState.newContent.push(
-    state.schema.text(ZERO_WIDTH_SPACE, [...marks, prefix0]),
-    state.schema.text(`${ZERO_WIDTH_SPACE}${ZERO_WIDTH_SPACE}`, [
-      ...marks,
-      prefix1,
-    ])
-  );
-}
-
-function appendTrailingPrefixContent(
-  state: EditorState,
-  buildState: HangingIndentBuildState
-): void {
-  if (buildState.newContent.length !== 1 || !buildState.spacerRemoved) {
-    return;
-  }
-  const marks =
-    buildState.emptyChild?.text?.trim() === ''
-      ? buildState.existingMarks
-      : getContentMarks(buildState.emptyChild);
-  const prefix1 = state.schema.marks['mark-hanging-indent'].create({
-    prefix: 1,
-    overridden: true
-  });
-  buildState.newContent.push(
-    state.schema.text(`${ZERO_WIDTH_SPACE}${ZERO_WIDTH_SPACE}`, [
-      ...marks,
-      prefix1,
-    ])
-  );
-}
-
-function getContentMarks(node: Node | undefined): Mark[] {
-  return (
-    node?.marks.filter(
-      (mark) => !['spacer', 'mark-hanging-indent'].includes(mark.type.name)
-    ) ?? []
-  );
-}
-
-function hasMark(node: Node, markName: string): boolean {
-  return node.marks.some((mark) => mark.type.name === markName);
-}
-
-function getHangingIndentPrefixStartPos(
-  node: Node | null | undefined,
-  pos: number,
-  prefix: number
-): number | null {
-  if (node?.type.name !== 'paragraph') {
-    return null;
-  }
-  let offset = 0;
-  let prefixPos: number | null = null;
-  for (const child of getChildNodes(node)) {
-    if (prefixPos !== null) {
-      break;
-    }
-    if (hasHangingIndentPrefix(child, prefix)) {
-      prefixPos =
-        child.text?.startsWith(ZERO_WIDTH_SPACE)
-          ? pos + 1 + offset + 1
-          : pos + 1 + offset;
-      break;
-    }
-    offset += child.nodeSize;
-  }
-  return prefixPos;
-}
-
-function getChildNodes(node: Node): Node[] {
-  return Array.from(
-    { length: node.childCount },
-    (_, index) => node.child(index)
-  );
-}
-
-function getFragmentChildren(content: Fragment): Node[] {
-  return Array.from(
-    { length: content.childCount },
-    (_, index) => content.child(index)
-  );
-}
-
-function hasHangingIndentPrefix(child: Node, prefix: number): boolean {
-  return child.marks.some(
-    (mark) =>
-      mark.type.name === 'mark-hanging-indent' &&
-      mark.attrs?.prefix === prefix
-  );
-}
-
-function getZeroWidthSpaceDeletePositions(
-  text: string,
-  startPos: number
-): number[] {
-  if (text.replaceAll(ZERO_WIDTH_SPACE, '').length === 0) {
-    return [];
-  }
-
-  const deletePositions: number[] = [];
-  for (let index = 0; index < text.length; index++) {
-    if (text[index] === ZERO_WIDTH_SPACE) {
-      deletePositions.push(startPos + index);
-    }
-  }
-  return deletePositions;
-}
-
-function getResolvedHangingIndentAnchorPositions(
-  node: Node,
-  mappedPos: number
-): number[] {
-  const deletePositions: number[] = [];
-  let offset = 0;
-  for (const child of getChildNodes(node)) {
-    if (hasHangingIndentPrefix(child, 1) && child.text?.includes(ZERO_WIDTH_SPACE)) {
-      deletePositions.push(
-        ...getZeroWidthSpaceDeletePositions(child.text, mappedPos + 1 + offset)
-      );
-    }
-    offset += child.nodeSize;
-  }
-  return deletePositions;
-}
-
-function removeResolvedHangingIndentAnchors(
-  tr: Transaction | null,
-  state: LooseState,
-  pos: number
-): Transaction {
-  if (!tr) {
-    tr = state.tr;
-  }
-  const mappedPos = tr.mapping.mapResult(pos, -1).pos;
-  const node = tr.doc.nodeAt(mappedPos);
-  if (node?.type.name !== 'paragraph') {
-    return tr;
-  }
-
-  const deletePositions = getResolvedHangingIndentAnchorPositions(node, mappedPos);
-
-  if (deletePositions.length === 0) {
-    return tr;
-  }
-
-  const selectionFrom = state.selection?.from ?? mappedPos;
-  deletePositions.sort((left, right) => right - left);
-  for (const deletePos of deletePositions) {
-    tr = tr.delete(deletePos, deletePos + 1);
-  }
-
-  const mappedSelection = Math.min(
-    tr.mapping.mapResult(selectionFrom, -1).pos,
-    tr.doc.content.size
-  );
-  return tr.setSelection(TextSelection.create(tr.doc, mappedSelection));
-}

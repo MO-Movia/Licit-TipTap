@@ -3,7 +3,7 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {GlossaryNodeSpec} from './glossaryNodeSpec';
+import { GlossaryNodeSpec } from './glossaryNodeSpec';
 
 const node = {
   attrs: {
@@ -25,7 +25,7 @@ describe('GlossaryNodeSpec', () => {
     dom.setAttribute('term', 'term');
     dom.setAttribute('id', '1');
 
-    const {from, to, description, id, term, type} = node.attrs;
+    const { from, to, description, id, term, type } = node.attrs;
 
     const attsOutput: Record<string, string | null> = {
       from,
@@ -67,7 +67,7 @@ describe('GlossaryNodeSpec', () => {
 
   it('parse dom attributes with null', () => {
     const dom = document.createElement('span');
-    const {from, to, description, id, term, type} = node.attrs;
+    const { from, to, description, id, term, type } = node.attrs;
 
     const attrs: Record<string, string | null> = {
       from,

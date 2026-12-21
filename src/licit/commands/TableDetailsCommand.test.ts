@@ -3,40 +3,34 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import * as React from 'react';
-import { EditorState, TextSelection } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
-import { EditorView } from 'prosemirror-view';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { EditorView } from '@tiptap/pm/view';
 import { UICommand } from '../../core';
 import TableInsertCommand from './tableInsertCommand';
-import { Node as ProseMirrorNode, Schema } from 'prosemirror-model';
-import { Editor } from '@tiptap/react';
-import { RuntimeService } from '../../commands';
 import TableDetailsCommand from './TableDetailsCommand';
+import { Node as ProseMirrorNode, Schema } from '@tiptap/pm/model';
+import { Editor } from '@tiptap/core';
+import { getEditorRuntime } from '../../commands/runtimePlugin';
 
-jest.mock('../ui/tableGridSizeEditor', () => {
-  return jest.fn(() => '<div>Mocked Table Grid Size Editor</div>');
-});
-
-jest.mock('nullthrows', () => jest.fn(<T>(val: T) => val), { virtual: true });
-
-jest.mock('../../commands', () => {
-  return {
-    RuntimeService: class RuntimeService {
-      static Runtime = null;
-    },
-    atAnchorRight: jest.fn(),
-    createPopUp: jest.fn((
-      _component,
-      _props,
-      options: { onClose?: (value?: unknown) => void } | undefined
-    ) => ({
-      close: jest.fn((value?: unknown) => {
-        options?.onClose?.(value);
-      }),
+import type { Mock } from 'vitest';
+vi.mock('../uiHost', () =>
+  mockModule(() => ({
+    getUiHost: vi.fn(() => ({
+      promptTableGrid: vi.fn(() => Promise.resolve('mocked value')),
     })),
-  };
-});
+  }))
+);
+
+vi.mock('nullthrows', () => mockModule(() => vi.fn(<T>(val: T) => val)));
+
+vi.mock('../../commands/runtimePlugin', () =>
+  mockModule(() => ({
+    getEditorRuntime: vi.fn(),
+    createRuntimePlugin: vi.fn(() => ({})),
+    RUNTIME_PLUGIN_KEY: {},
+  }))
+);
 
 describe('TableInsertCommand', () => {
   let command;
@@ -44,7 +38,6 @@ describe('TableInsertCommand', () => {
   let view;
   let dispatchMock;
   let viewMock;
-  let closeMock;
 
   // Mock state and selection
   const mySchema = new Schema({
@@ -90,10 +83,14 @@ describe('TableInsertCommand', () => {
     ]),
     mySchema.node('bullet_list', { marks: [] }, [
       mySchema.node('list_item', { marks: [] }, [
-        mySchema.node('paragraph', { marks: [] }, [mySchema.text('List item 1')]),
+        mySchema.node('paragraph', { marks: [] }, [
+          mySchema.text('List item 1'),
+        ]),
       ]),
       mySchema.node('list_item', { marks: [] }, [
-        mySchema.node('paragraph', { marks: [] }, [mySchema.text('List item 2')]),
+        mySchema.node('paragraph', { marks: [] }, [
+          mySchema.text('List item 2'),
+        ]),
       ]),
     ]),
     mySchema.node('blockquote', { marks: [] }, [
@@ -107,18 +104,18 @@ describe('TableInsertCommand', () => {
     command = new TableInsertCommand();
     editorState = {
       doc: dummyDoc,
+      schema: mySchema,
       selection: {
         from: 0,
         to: 0,
         $head: {
           depth: 1,
-          node: jest.fn(() => ({ type: { spec: { tableRole: '' } } })),
+          node: vi.fn(() => ({ type: { spec: { tableRole: '' } } })),
         },
       },
     };
     view = {};
     // Create a mock for close method
-    closeMock = jest.fn();
   });
 
   it('should enable the command when the selection is valid', () => {
@@ -131,7 +128,7 @@ describe('TableInsertCommand', () => {
   it('should disable the command if selection is inside a table', () => {
     editorState.selection = TextSelection.create(editorState.doc, 0, 0);
     editorState.selection.$head.depth = 1;
-    editorState.selection.$head.node = jest.fn().mockReturnValueOnce({
+    editorState.selection.$head.node = vi.fn().mockReturnValueOnce({
       type: { spec: { tableRole: 'row' } },
     });
     const result = command.isEnabled(editorState);
@@ -167,13 +164,13 @@ describe('TableInsertCommand', () => {
     // Mock DOM element to be returned by getElementById
     const mockElement = document.createElement('div');
     mockElement.id = 'parent-id';
-    document.getElementById = jest.fn().mockReturnValue(mockElement);
+    document.getElementById = vi.fn().mockReturnValue(mockElement);
     // Mock the offsetParent to simulate a parent element with an id
     Object.defineProperty(mockElement, 'offsetParent', {
       value: { id: 'parent-id' },
     });
 
-    const _dispatch = jest.fn();
+    const _dispatch = vi.fn();
     const event_ = {
       currentTarget: mockElement,
     } as unknown as Event;
@@ -187,22 +184,17 @@ describe('TableInsertCommand', () => {
       event_
     );
 
-    const onCloseCallback = command._popUp?.close;
-    if (onCloseCallback) {
-      onCloseCallback('mocked value');
-    }
-
     await expect(result).resolves.toBe('mocked value');
 
     expect(result).toBeDefined();
   });
 
-  it('waitForUserInput should resolve with undefined if _popUp is already set', async () => {
+  it('waitForUserInput should resolve with undefined if a prompt is pending', async () => {
     const eventMock = {
       currentTarget: document.createElement('div'),
       type: 'mouseenter',
-    } as unknown as React.SyntheticEvent;
-    command._popUp = { close: closeMock };
+    } as unknown as Event;
+    command._pending = true;
     const result = await command.waitForUserInput(
       editorState,
       dispatchMock,
@@ -216,9 +208,12 @@ describe('TableInsertCommand', () => {
     const eventMock = {
       currentTarget: document.createElement('div'),
       type: 'mouseenter',
-    } as unknown as React.SyntheticEvent;
+    } as unknown as Event;
     // Making the target null to simulate an invalid event
-    eventMock.currentTarget = null;
+    Object.defineProperty(eventMock, 'currentTarget', {
+      value: null,
+      writable: true,
+    });
     const result = await command.waitForUserInput(
       editorState,
       dispatchMock,
@@ -230,14 +225,14 @@ describe('TableInsertCommand', () => {
 
   it('should execute with user input', () => {
     const inputs = { rows: 3, cols: 3 };
-    const insertTableMock = jest.fn().mockReturnValue(true);
+    const insertTableMock = vi.fn().mockReturnValue(true);
 
     // Mock the getEditor function to return a mock editor
     UICommand.prototype.editor = {
-      view: { focus: () => { }, dispatch: () => { } },
+      view: { focus: () => {}, dispatch: () => {} },
       commands: {
-        redo: jest.fn(),
-        setCellAttribute: jest.fn(),
+        redo: vi.fn(),
+        setCellAttribute: vi.fn(),
         insertTable: insertTableMock,
       },
     } as unknown as Editor;
@@ -292,8 +287,8 @@ describe('TableInsertCommand', () => {
 });
 
 type MockEditorView = EditorView & {
-  dispatch: jest.Mock;
-  focus: jest.Mock;
+  dispatch: Mock;
+  focus: Mock;
 };
 
 type TableEditorResultInput = Parameters<
@@ -413,7 +408,10 @@ const schema = new Schema({
       },
       toDOM: (mark) => [
         'span',
-        { style: `font-size: ${mark.attrs.pt}pt`, overridden: mark.attrs.overridden },
+        {
+          style: `font-size: ${mark.attrs.pt}pt`,
+          overridden: mark.attrs.overridden,
+        },
         0,
       ],
     },
@@ -438,7 +436,10 @@ const schema = new Schema({
       },
       toDOM: (mark) => [
         'span',
-        { style: `color: ${mark.attrs.color}`, overridden: mark.attrs.overridden },
+        {
+          style: `color: ${mark.attrs.color}`,
+          overridden: mark.attrs.overridden,
+        },
         0,
       ],
     },
@@ -456,50 +457,56 @@ const schema = new Schema({
         0,
       ],
     },
+    combinedStyle: {
+      attrs: {
+        bold: { default: null },
+        italic: { default: null },
+        underline: { default: null },
+        strike: { default: null },
+      },
+      toDOM: () => ['span', 0],
+    },
   },
 });
 
 function createTableDoc(): ProseMirrorNode {
-  const p = (text: string) => schema.nodes.paragraph.create(null, schema.text(text));
-  const cell = (text: string) => schema.nodes.table_cell.create(null, [p(text)]);
+  const p = (text: string) =>
+    schema.nodes.paragraph.create(null, schema.text(text));
+  const cell = (text: string) =>
+    schema.nodes.table_cell.create(null, [p(text)]);
   const row = (first: string, second: string) =>
     schema.nodes.table_row.create(null, [cell(first), cell(second)]);
 
   return schema.nodes.doc.create(null, [
-    schema.nodes.table.create(
-      { noOfColumns: 2, tableHeight: '120px' },
-      [row('a', 'b'), row('c', 'd')]
-    ),
+    schema.nodes.table.create({ noOfColumns: 2, tableHeight: '120px' }, [
+      row('a', 'b'),
+      row('c', 'd'),
+    ]),
   ]);
 }
 
 function createMixedColspanTableDoc(): ProseMirrorNode {
-  const p = (text: string) => schema.nodes.paragraph.create(null, schema.text(text));
+  const p = (text: string) =>
+    schema.nodes.paragraph.create(null, schema.text(text));
   const cell = (
     text: string,
     colspan: number,
     colwidth: number[],
     cellWidth: string
   ) =>
-    schema.nodes.table_cell.create(
-      {colspan, colwidth, cellWidth},
-      [p(text)]
-    );
+    schema.nodes.table_cell.create({ colspan, colwidth, cellWidth }, [p(text)]);
 
   return schema.nodes.doc.create(null, [
-    schema.nodes.table.create(
-      {noOfColumns: 3},
-      [
-        schema.nodes.table_row.create(null, [
-          cell('spanning', 2, [40, 60], '100px'),
-          cell('right', 1, [70], '70px'),
-        ]),
-        schema.nodes.table_row.create(null, [
-          cell('left', 1, [40], '40px'),
-          cell('lower-spanning', 2, [60, 70], '130px'),
-        ]),
-      ]
-    ),
+    schema.nodes.table.create({ noOfColumns: 3 }, [
+      schema.nodes.table_row.create(null, [
+        cell('spanning', 2, [40, 60], '100px'),
+        cell('right', 1, [70], '70px'),
+      ]),
+      schema.nodes.table_row.create(null, [
+        cell('left', 1, [40], '40px'),
+        cell('lower-spanning', 2, [60, 70], '130px'),
+      ]),
+    ]),
   ]);
 }
 
@@ -515,7 +522,10 @@ function findTextPos(doc: ProseMirrorNode, text: string): number {
   return found;
 }
 
-function findFirstNode(doc: ProseMirrorNode, typeName: string): ProseMirrorNode | null {
+function findFirstNode(
+  doc: ProseMirrorNode,
+  typeName: string
+): ProseMirrorNode | null {
   let found: ProseMirrorNode | null = null;
   doc.descendants((node) => {
     if (found) {
@@ -569,10 +579,10 @@ function createTableDom(): {
   tr.appendChild(td);
   tbody.appendChild(tr);
   table.appendChild(tbody);
-  table.getBoundingClientRect = jest.fn(
+  table.getBoundingClientRect = vi.fn(
     () => ({ width: 222, height: 111 }) as DOMRect
   );
-  td.getBoundingClientRect = jest.fn(
+  td.getBoundingClientRect = vi.fn(
     () => ({ width: 55, height: 44 }) as DOMRect
   );
   return { table, td, text };
@@ -582,9 +592,9 @@ function createView(state = createState()): MockEditorView {
   const { table, text } = createTableDom();
   return {
     state,
-    dispatch: jest.fn(),
-    focus: jest.fn(),
-    domAtPos: jest.fn((pos: number) => {
+    dispatch: vi.fn(),
+    focus: vi.fn(),
+    domAtPos: vi.fn((pos: number) => {
       if (pos === state.selection.from) {
         return { node: text, offset: 0 };
       }
@@ -595,31 +605,31 @@ function createView(state = createState()): MockEditorView {
 
 describe('TableDetailsCommand', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    RuntimeService.Runtime = null;
+    vi.clearAllMocks();
+    (getEditorRuntime as Mock).mockReturnValue(undefined);
   });
 
   it('discovers regular and header cells from semantic table roles', () => {
     const command = new TableDetailsCommand();
     const semanticSchema = new Schema({
       nodes: {
-        doc: {content: 'grid'},
-        text: {group: 'inline'},
-        paragraph: {content: 'inline*'},
-        grid: {content: 'grid_row+', tableRole: 'table'},
+        doc: { content: 'grid' },
+        text: { group: 'inline' },
+        paragraph: { content: 'inline*' },
+        grid: { content: 'grid_row+', tableRole: 'table' },
         grid_row: {
           content: '(data_box | heading_box)+',
           tableRole: 'row',
         },
-        data_box: {content: 'paragraph+', tableRole: 'cell'},
-        heading_box: {content: 'paragraph+', tableRole: 'header_cell'},
+        data_box: { content: 'paragraph+', tableRole: 'cell' },
+        heading_box: { content: 'paragraph+', tableRole: 'header_cell' },
       },
     });
 
     expect(
       command
         .getNodeTypesByTableRole(semanticSchema, ['cell', 'header_cell'])
-        .map((nodeType) => nodeType.name)
+        .map((nodeType: { name: string }) => nodeType.name)
     ).toEqual(['data_box', 'heading_box']);
 
     const semanticDoc = semanticSchema.nodes.doc.create(null, [
@@ -634,9 +644,9 @@ describe('TableDetailsCommand', () => {
         ]),
       ]),
     ]);
-    expect(
-      command.isEnabled(EditorState.create({doc: semanticDoc}))
-    ).toBe(true);
+    expect(command.isEnabled(EditorState.create({ doc: semanticDoc }))).toBe(
+      true
+    );
   });
 
   it('ignores blank structural cells for text styles but includes their fill', () => {
@@ -654,10 +664,9 @@ describe('TableDetailsCommand', () => {
       [schema.nodes.paragraph.create(null, schema.text('Heading'))]
     );
     const doc = schema.nodes.doc.create(null, [
-      schema.nodes.table.create(
-        {noOfColumns: 2},
-        [schema.nodes.table_row.create(null, [blankCell, styledCell])]
-      ),
+      schema.nodes.table.create({ noOfColumns: 2 }, [
+        schema.nodes.table_row.create(null, [blankCell, styledCell]),
+      ]),
     ]);
     const cells = findNodeRefs(doc, 'table_cell');
 
@@ -669,7 +678,7 @@ describe('TableDetailsCommand', () => {
       bold: true,
       backgroundColor: '',
     });
-    expect(resolution.mixed).toEqual({backgroundColor: true});
+    expect(resolution.mixed).toEqual({ backgroundColor: true });
   });
 
   it('resolves object-valued cell colors used by the table fill command', () => {
@@ -677,8 +686,8 @@ describe('TableDetailsCommand', () => {
 
     const typography = command.getTypographyDialogData(
       {
-        textColor: {color: 'hsl(0, 100%, 50%)'},
-        backgroundColor: {color: '#bfebff'},
+        textColor: { color: 'hsl(0, 100%, 50%)' },
+        backgroundColor: { color: '#bfebff' },
       },
       null
     );
@@ -693,13 +702,14 @@ describe('TableDetailsCommand', () => {
     const command = new TableDetailsCommand();
     const state = createState();
     const view = createView(state);
-    const openTableEditorDialog = jest.fn();
-    RuntimeService.Runtime = { openTableEditorDialog };
+    const openTableEditorDialog = vi.fn();
+    (getEditorRuntime as Mock).mockReturnValue({ openTableEditorDialog });
 
-    expect(command.execute(state, jest.fn(), view)).toBe(true);
+    expect(command.execute(state, vi.fn(), view)).toBe(true);
 
     expect(openTableEditorDialog).toHaveBeenCalled();
-    const [data, applyResult, closeEditor] = openTableEditorDialog.mock.calls[0];
+    const [data, applyResult, closeEditor] =
+      openTableEditorDialog.mock.calls[0];
     expect(data.table).toMatchObject({
       tableWidth: '222',
       tableHeight: '111',
@@ -855,11 +865,7 @@ describe('TableDetailsCommand', () => {
     });
     expect(updatedParagraph?.attrs).toMatchObject({
       align: 'center',
-      overriddenAlign: true,
-      overriddenAlignValue: 'center',
       lineSpacing: '1.2',
-      overriddenLineSpacing: true,
-      overriddenLineSpacingValue: '1.2',
     });
     const updatedMarks = updatedText?.marks.map((mark) => ({
       type: mark.type.name,
@@ -867,16 +873,26 @@ describe('TableDetailsCommand', () => {
     }));
     expect(updatedMarks).toEqual(
       expect.arrayContaining([
-        { type: 'mark-font-size', attrs: { pt: 9, overridden: true } },
-        { type: 'mark-font-type', attrs: { name: 'Arial', overridden: true } },
-        { type: 'mark-text-color', attrs: { color: '#111111', overridden: true } },
+        {
+          type: 'mark-font-size',
+          attrs: { pt: 9, overridden: false },
+        },
+        {
+          type: 'mark-font-type',
+          attrs: { name: 'Arial', overridden: false },
+        },
+        {
+          type: 'mark-text-color',
+          attrs: { color: '#111111', overridden: false },
+        },
         {
           type: 'mark-letter-spacing',
-          attrs: { letterSpacing: '1px', overridden: true },
+          attrs: { letterSpacing: '1px', overridden: false },
         },
-        { type: 'strong', attrs: { overridden: true } },
-        { type: 'em', attrs: { overridden: true } },
-        { type: 'underline', attrs: { overridden: true } },
+        {
+          type: 'combinedStyle',
+          attrs: { bold: true, italic: true, underline: true, strike: null },
+        },
       ])
     );
     expect(view.focus).toHaveBeenCalledTimes(1);
@@ -886,10 +902,10 @@ describe('TableDetailsCommand', () => {
     const command = new TableDetailsCommand();
     const state = createState();
     const view = createView(state);
-    const openTableEditorDialog = jest.fn();
-    RuntimeService.Runtime = { openTableEditorDialog };
+    const openTableEditorDialog = vi.fn();
+    (getEditorRuntime as Mock).mockReturnValue({ openTableEditorDialog });
 
-    expect(command.execute(state, jest.fn(), view)).toBe(true);
+    expect(command.execute(state, vi.fn(), view)).toBe(true);
 
     const [data, applyResult] = openTableEditorDialog.mock.calls[0];
     applyResult({
@@ -943,40 +959,42 @@ describe('TableDetailsCommand', () => {
   it('initializes table typography from effective cell content and preserves decimals', () => {
     const command = new TableDetailsCommand();
     const marks = [
-      schema.marks['mark-font-type'].create({name: 'Tahoma', overridden: false}),
-      schema.marks['mark-font-size'].create({pt: 10.7, overridden: true}),
+      schema.marks['mark-font-type'].create({
+        name: 'Tahoma',
+        overridden: false,
+      }),
+      schema.marks['mark-font-size'].create({ pt: 10.7, overridden: true }),
       schema.marks['mark-text-color'].create({
         color: '#123456',
         overridden: false,
       }),
-      schema.marks.strong.create({overridden: false}),
+      schema.marks.strong.create({ overridden: false }),
     ];
     const paragraph = schema.nodes.paragraph.create(
-      {align: 'center', lineSpacing: '1.15'},
+      { align: 'center', lineSpacing: '1.15' },
       schema.text('formatted', marks)
     );
     const cell = schema.nodes.table_cell.create(
-      {backgroundColor: '#bfebff', backgroundColorOverridden: true},
+      { backgroundColor: '#bfebff', backgroundColorOverridden: true },
       [paragraph]
     );
     const doc = schema.nodes.doc.create(null, [
-      schema.nodes.table.create(
-        {noOfColumns: 1},
-        [schema.nodes.table_row.create(null, [cell])]
-      ),
+      schema.nodes.table.create({ noOfColumns: 1 }, [
+        schema.nodes.table_row.create(null, [cell]),
+      ]),
     ]);
     const state = createState(doc, 'formatted');
     const view = createView(state);
-    const openTableEditorDialog = jest.fn();
-    RuntimeService.Runtime = {openTableEditorDialog};
+    const openTableEditorDialog = vi.fn();
+    (getEditorRuntime as Mock).mockReturnValue({ openTableEditorDialog });
 
-    expect(command.execute(state, jest.fn(), view)).toBe(true);
+    expect(command.execute(state, vi.fn(), view)).toBe(true);
 
     const [data] = openTableEditorDialog.mock.calls[0];
     expect(data.typography).toMatchObject({
       fontFamily: 'Tahoma',
       fontSize: '10.7pt',
-      bold: true,
+      bold: false,
       textColor: '#123456',
       backgroundColor: '#bfebff',
       lineHeight: '1.15',
@@ -991,15 +1009,14 @@ describe('TableDetailsCommand', () => {
         schema.nodes.paragraph.create(
           null,
           schema.text('cell', [
-            schema.marks['mark-font-size'].create({pt: fontSize}),
+            schema.marks['mark-font-size'].create({ pt: fontSize }),
           ])
         ),
       ]);
     const doc = schema.nodes.doc.create(null, [
-      schema.nodes.table.create(
-        {noOfColumns: 2},
-        [schema.nodes.table_row.create(null, [makeCell(10.7), makeCell(12)])]
-      ),
+      schema.nodes.table.create({ noOfColumns: 2 }, [
+        schema.nodes.table_row.create(null, [makeCell(10.7), makeCell(12)]),
+      ]),
     ]);
     const tableRef = command.getParentNodeRef(
       createState(doc, 'cell').selection,
@@ -1011,8 +1028,8 @@ describe('TableDetailsCommand', () => {
     }
 
     const data = command.buildTableEditorDialogData(
-      {table: tableRef, row: null, cell: cells[0], cells},
-      {width: 100, height: 40} as DOMRect
+      { table: tableRef, row: null, cell: cells[0], cells },
+      { width: 100, height: 40 } as DOMRect
     );
 
     expect(data.typography?.fontSize).toBe('');
@@ -1021,22 +1038,20 @@ describe('TableDetailsCommand', () => {
 
   it('preserves unselected font size without adding an override mark', () => {
     const command = new TableDetailsCommand();
-    const staleCell = schema.nodes.table_cell.create(
-      { fontSize: '15px' },
-      [schema.nodes.paragraph.create(null, schema.text('stale'))]
-    );
+    const staleCell = schema.nodes.table_cell.create({ fontSize: '15px' }, [
+      schema.nodes.paragraph.create(null, schema.text('stale')),
+    ]);
     const doc = schema.nodes.doc.create(null, [
-      schema.nodes.table.create(
-        { noOfColumns: 1, tableHeight: '120px' },
-        [schema.nodes.table_row.create(null, [staleCell])]
-      ),
+      schema.nodes.table.create({ noOfColumns: 1, tableHeight: '120px' }, [
+        schema.nodes.table_row.create(null, [staleCell]),
+      ]),
     ]);
     const state = createState(doc, 'stale');
     const view = createView(state);
-    const openTableEditorDialog = jest.fn();
-    RuntimeService.Runtime = { openTableEditorDialog };
+    const openTableEditorDialog = vi.fn();
+    (getEditorRuntime as Mock).mockReturnValue({ openTableEditorDialog });
 
-    expect(command.execute(state, jest.fn(), view)).toBe(true);
+    expect(command.execute(state, vi.fn(), view)).toBe(true);
 
     const [data, applyResult] = openTableEditorDialog.mock.calls[0];
     applyResult({
@@ -1090,10 +1105,13 @@ describe('TableDetailsCommand', () => {
     ]);
     const state = createState(doc, 'outside');
     const view = createView(state);
-    view.domAtPos = jest.fn(() => ({ node: document.createTextNode('x'), offset: 0 }));
+    view.domAtPos = vi.fn(() => ({
+      node: document.createTextNode('x'),
+      offset: 0,
+    }));
 
-    expect(command.execute(state, jest.fn(), null)).toBe(false);
-    expect(command.execute(state, jest.fn(), view)).toBe(false);
+    expect(command.execute(state, vi.fn(), null)).toBe(false);
+    expect(command.execute(state, vi.fn(), view)).toBe(false);
   });
 
   it('covers lookup, DOM and normalization helper branches', async () => {
@@ -1103,16 +1121,21 @@ describe('TableDetailsCommand', () => {
 
     expect(command.isActive(state)).toBe(false);
     expect(command.isEnabled(state)).toBe(true);
-    await expect(command.waitForUserInput(state, jest.fn(), view, null)).resolves.toBe(
-      undefined
-    );
-    expect(command.executeWithUserInput(state, jest.fn(), view, 'x')).toBe(false);
+    await expect(
+      command.waitForUserInput(state, vi.fn(), view, null)
+    ).resolves.toBe(undefined);
+    expect(command.executeWithUserInput(state, vi.fn(), view, 'x')).toBe(false);
     const customTr = state.tr;
     const customStyleTr = state.tr;
-    expect(command.executeCustom(state, customTr, 0, 1)).toBe(customTr);
-    expect(command.executeCustomStyleForTable(state, customStyleTr)).toBe(
-      customStyleTr
-    );
+    expect(
+      command.executeCustom(state, customTr as unknown as Transform, 0, 1)
+    ).toBe(customTr);
+    expect(
+      command.executeCustomStyleForTable(
+        state,
+        customStyleTr as unknown as Transform
+      )
+    ).toBe(customStyleTr);
 
     // expect(command.getNodeTypesByTableRole(schema, ['missing', 'table'])).toBe(
     //   schema.nodes.table
@@ -1123,9 +1146,13 @@ describe('TableDetailsCommand', () => {
     // ]);
     expect(command.getParentNodeRef(state.selection, null)).toBeNull();
     expect(command.getParentNodeRefByTypes(state.selection, [])).toBeNull();
-    expect(command.getParentNodeRef(state.selection, schema.nodes.table)).not.toBeNull();
     expect(
-      command.getParentNodeRefByTypes(state.selection, [schema.nodes.table_cell])
+      command.getParentNodeRef(state.selection, schema.nodes.table)
+    ).not.toBeNull();
+    expect(
+      command.getParentNodeRefByTypes(state.selection, [
+        schema.nodes.table_cell,
+      ])
     ).not.toBeNull();
 
     expect(command.normalizeString('  value  ')).toBe('value');
@@ -1137,7 +1164,10 @@ describe('TableDetailsCommand', () => {
     expect(command.normalizeSizeAsNumber('bad')).toBeNull();
 
     expect(command.findTableDOM(view, 1)).not.toBeNull();
-    view.domAtPos = jest.fn(() => ({ node: document.createTextNode('x'), offset: 0 }));
+    view.domAtPos = vi.fn(() => ({
+      node: document.createTextNode('x'),
+      offset: 0,
+    }));
     expect(command.findTableDOM(view, 1)).toBeNull();
     expect(command.getSelectedCellDOM(view)).toBeNull();
   });
@@ -1147,7 +1177,7 @@ describe('TableDetailsCommand', () => {
     const state = createState();
     const view = createView(state);
     const td = document.createElement('td');
-    view.domAtPos = jest.fn(() => ({ node: td, offset: 0 }));
+    view.domAtPos = vi.fn(() => ({ node: td, offset: 0 }));
 
     expect(command.getSelectedCellDOM(view)).toBe(td);
 
@@ -1166,8 +1196,8 @@ describe('TableDetailsCommand', () => {
         ...state,
         selection: { $anchorCell: { pos: 2 } },
       },
-      nodeDOM: jest.fn(() => td),
-    } as unknown as MockEditorView & { nodeDOM: jest.Mock };
+      nodeDOM: vi.fn(() => td),
+    } as unknown as MockEditorView & { nodeDOM: Mock };
     expect(command.getSelectedCellDOM(anchorView)).toBe(td);
 
     anchorView.nodeDOM.mockReturnValue(document.createTextNode('not element'));
@@ -1194,9 +1224,9 @@ describe('TableDetailsCommand', () => {
 
     const missingTableTr = state.tr;
     const missingTableRef = { ...tableRef, pos: state.doc.content.size };
-    expect(command.applyColumnWidth(missingTableTr, missingTableRef, cellRef, 50)).toBe(
-      missingTableTr
-    );
+    expect(
+      command.applyColumnWidth(missingTableTr, missingTableRef, cellRef, 50)
+    ).toBe(missingTableTr);
 
     const notTableTr = state.tr;
     const notTableRef = { ...tableRef, pos: cellRef.pos, node: cellRef.node };
@@ -1206,9 +1236,9 @@ describe('TableDetailsCommand', () => {
 
     const missingCellTr = state.tr;
     const missingCellRef = { ...cellRef, pos: tableRef.pos };
-    expect(command.applyColumnWidth(missingCellTr, tableRef, missingCellRef, 50)).toBe(
-      missingCellTr
-    );
+    expect(
+      command.applyColumnWidth(missingCellTr, tableRef, missingCellRef, 50)
+    ).toBe(missingCellTr);
 
     const updated = command.applyColumnWidth(state.tr, tableRef, cellRef, 77);
     expect(updated.doc.nodeAt(cellRef.pos)?.attrs.colwidth).toEqual([77]);
@@ -1227,7 +1257,12 @@ describe('TableDetailsCommand', () => {
       throw new Error('Expected table ref for colspan width setup');
     }
 
-    const updated = command.applyColumnWidth(state.tr, tableRef, cellRefs[0], 120);
+    const updated = command.applyColumnWidth(
+      state.tr,
+      tableRef,
+      cellRefs[0],
+      120
+    );
 
     expect(updated.doc.nodeAt(cellRefs[0].pos)?.attrs).toMatchObject({
       colwidth: [48, 72],
@@ -1260,10 +1295,17 @@ describe('TableDetailsCommand', () => {
       throw new Error('Expected table ref for unchanged colspan width setup');
     }
 
-    const updated = command.applyColumnWidth(state.tr, tableRef, cellRefs[0], 100);
+    const updated = command.applyColumnWidth(
+      state.tr,
+      tableRef,
+      cellRefs[0],
+      100
+    );
 
     expect(updated.docChanged).toBe(false);
-    expect(updated.doc.nodeAt(cellRefs[0].pos)?.attrs.colwidth).toEqual([40, 60]);
+    expect(updated.doc.nodeAt(cellRefs[0].pos)?.attrs.colwidth).toEqual([
+      40, 60,
+    ]);
   });
 
   it('updates only the intersecting colwidth slot of spanning cells', () => {
@@ -1279,7 +1321,12 @@ describe('TableDetailsCommand', () => {
       throw new Error('Expected table ref for logical column setup');
     }
 
-    const updated = command.applyColumnWidth(state.tr, tableRef, cellRefs[2], 55);
+    const updated = command.applyColumnWidth(
+      state.tr,
+      tableRef,
+      cellRefs[2],
+      55
+    );
 
     expect(updated.doc.nodeAt(cellRefs[0].pos)?.attrs).toMatchObject({
       colwidth: [55, 60],
@@ -1305,9 +1352,7 @@ describe('TableDetailsCommand', () => {
     expect(command.distributeColumnWidth(100, 3)).toEqual([34, 33, 33]);
     expect(command.distributeColumnWidth(120, 2, [40, 60])).toEqual([48, 72]);
     expect(command.distributeColumnWidth(619, 3, [256, 129, 234])).toEqual([
-      256,
-      129,
-      234,
+      256, 129, 234,
     ]);
     expect(command.distributeColumnWidth(0, 2)).toEqual([]);
     expect(command.getCellWidthFromColwidth([34, 33, 33])).toBe('100px');
@@ -1322,7 +1367,10 @@ describe('TableDetailsCommand', () => {
       state.selection,
       schema.nodes.table
     );
-    const rowRef = command.getParentNodeRef(state.selection, schema.nodes.table_row);
+    const rowRef = command.getParentNodeRef(
+      state.selection,
+      schema.nodes.table_row
+    );
     if (!tableRef) {
       throw new Error('Expected table ref for coverage setup');
     }
@@ -1353,29 +1401,27 @@ describe('TableDetailsCommand', () => {
     const state = createState();
     const view = createView(state);
 
-    view.domAtPos = jest.fn(() => ({
+    view.domAtPos = vi.fn(() => ({
       node: document.createTextNode('x'),
       offset: 0,
     }));
-    expect(command.execute(state, jest.fn(), view)).toBe(false);
+    expect(command.execute(state, vi.fn(), view)).toBe(false);
 
-    view.domAtPos = jest.fn(() => {
+    view.domAtPos = vi.fn(() => {
       const table = document.createElement('table');
-      table.getBoundingClientRect = jest.fn(
+      table.getBoundingClientRect = vi.fn(
         () => ({ width: 10, height: 20 }) as DOMRect
       );
       return { node: table, offset: 0 };
     });
-    RuntimeService.Runtime = null;
-    expect(command.execute(state, jest.fn(), view)).toBe(false);
+    (getEditorRuntime as Mock).mockReturnValue(undefined);
+    expect(command.execute(state, vi.fn(), view)).toBe(false);
   });
 
   it('uses view runtime and selected cell collection callbacks', () => {
     const command = new TableDetailsCommand();
     const state = createState();
-    const view = createView(state) as MockEditorView & {
-      runtime?: { openTableEditorDialog: jest.Mock };
-    };
+    const view = createView(state);
     const cellRefs = findNodeRefs(state.doc, 'table_cell');
     const selection = {
       forEachCell: (callback: (node: ProseMirrorNode, pos: number) => void) => {
@@ -1389,8 +1435,9 @@ describe('TableDetailsCommand', () => {
       cellRefs[1],
     ]);
 
-    view.runtime = { openTableEditorDialog: jest.fn() };
-    expect(command.getTableEditorRuntime(view)).toBe(view.runtime);
+    const tableRuntime = { openTableEditorDialog: vi.fn() };
+    (getEditorRuntime as Mock).mockReturnValue(tableRuntime);
+    expect(command.getTableEditorRuntime(view)).toBe(tableRuntime);
   });
 
   it('builds range dialog data from existing cell attrs and fallbacks', () => {
@@ -1427,20 +1474,20 @@ describe('TableDetailsCommand', () => {
       [schema.nodes.paragraph.create(null, schema.text('styled'))]
     );
     const doc = schema.nodes.doc.create(null, [
-      schema.nodes.table.create(
-        { noOfColumns: 2, tableHeight: '120px' },
-        [
-          schema.nodes.table_row.create(null, [
-            styledCell,
-            schema.nodes.table_cell.create(null, [
-              schema.nodes.paragraph.create(null, schema.text('plain')),
-            ]),
+      schema.nodes.table.create({ noOfColumns: 2, tableHeight: '120px' }, [
+        schema.nodes.table_row.create(null, [
+          styledCell,
+          schema.nodes.table_cell.create(null, [
+            schema.nodes.paragraph.create(null, schema.text('plain')),
           ]),
-        ]
-      ),
+        ]),
+      ]),
     ]);
     const state = createState(doc, 'styled');
-    const tableRef = command.getParentNodeRef(state.selection, schema.nodes.table);
+    const tableRef = command.getParentNodeRef(
+      state.selection,
+      schema.nodes.table
+    );
     const cellRefs = findNodeRefs(doc, 'table_cell');
 
     if (!tableRef) {
@@ -1589,7 +1636,9 @@ describe('TableDetailsCommand', () => {
     expect(command.normalizeFontSizeForDialog('14.2667px')).toBe('10.7pt');
     expect(command.normalizeLineSpacingValue('normal')).toBeNull();
     expect(command.normalizeLineSpacingValue('1.2')).toBe('1.2');
-    expect(command.normalizeTransparentResult('transparent')).toBe('transparent');
+    expect(command.normalizeTransparentResult('transparent')).toBe(
+      'transparent'
+    );
     expect(command.normalizeTransparentResult('#fff')).toBe('#fff');
     const transparentAttrs: Record<string, unknown> = {};
     command.applyChangedCellTypographyAttrs(
@@ -1641,20 +1690,26 @@ describe('TableDetailsCommand', () => {
       command.getApplyChanges(
         {
           ...result,
-          layout: {...result.layout, paddingLeft: '2px'},
-          table: {...result.table, selectedCellWidth: '26px'},
+          layout: { ...result.layout, paddingLeft: '2px' },
+          table: { ...result.table, selectedCellWidth: '26px' },
         },
         legacyInitialData
       )
-    ).toMatchObject({paddingLeft: true, selectedCellWidth: true});
+    ).toMatchObject({ paddingLeft: true, selectedCellWidth: true });
   });
 
   it('covers target-cell, table-attrs, inline-mark and border paths', () => {
     const command = new TableDetailsCommand();
     const state = createState();
     const view = createView(state);
-    const tableRef = command.getParentNodeRef(state.selection, schema.nodes.table);
-    const rowRef = command.getParentNodeRef(state.selection, schema.nodes.table_row);
+    const tableRef = command.getParentNodeRef(
+      state.selection,
+      schema.nodes.table
+    );
+    const rowRef = command.getParentNodeRef(
+      state.selection,
+      schema.nodes.table_row
+    );
     const cellRefs = findNodeRefs(state.doc, 'table_cell');
 
     if (!tableRef || !rowRef) {
@@ -1707,12 +1762,20 @@ describe('TableDetailsCommand', () => {
     ).toEqual([cellRefs[0]]);
     expect(
       command.getTargetCells(
-        { table: tableRef, row: rowRef, cell: null, cells: cellRefs.slice(0, 2) },
+        {
+          table: tableRef,
+          row: rowRef,
+          cell: null,
+          cells: cellRefs.slice(0, 2),
+        },
         'selection'
       )
     ).toEqual(cellRefs.slice(0, 2));
     expect(
-      command.getTargetCells({ table: tableRef, row: rowRef, cell: null }, 'cell')
+      command.getTargetCells(
+        { table: tableRef, row: rowRef, cell: null },
+        'cell'
+      )
     ).toEqual([]);
 
     const noTargetView = createView(state);
@@ -1790,14 +1853,15 @@ describe('TableDetailsCommand', () => {
     ).toBe(inlineTr);
     expect(command.getInlineMarkUpdates(result, schema, changes)).toEqual(
       expect.arrayContaining([
-        { markType: schema.marks.strong, attrs: null },
-        { markType: schema.marks.em, attrs: null },
-        { markType: schema.marks.underline, attrs: null },
+        { markType: schema.marks['mark-font-size'], attrs: null },
+        { markType: schema.marks['mark-font-type'], attrs: null },
       ])
     );
 
     const updates = [];
-    command.addMarkUpdate(updates, schema, 'missing-mark', { overridden: true });
+    command.addMarkUpdate(updates, schema, 'missing-mark', {
+      overridden: true,
+    });
     command.addMarkUpdate(updates, schema, 'strong', null);
     expect(updates).toEqual([{ markType: schema.marks.strong, attrs: null }]);
 
@@ -1884,6 +1948,8 @@ describe('TableDetailsCommand', () => {
   it('keeps cancel as a safe no-op because dialog lifecycle is runtime-owned', () => {
     const command = new TableDetailsCommand();
 
-    expect(() => command.cancel()).not.toThrow();
+    expect(() => {
+      command.cancel();
+    }).not.toThrow();
   });
 });

@@ -3,7 +3,7 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState, TextSelection } from 'prosemirror-state';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
 import { findParentNodeOfType } from 'prosemirror-utils';
 
 import { MARK_FONT_SIZE } from './MarkNames';
@@ -11,14 +11,14 @@ import { HEADING } from './NodeNames';
 import findActiveMark from '../licit/findActiveMark';
 
 type CellSelectionLike = TextSelection & {
-  forEachCell?: (callback: (node: import('prosemirror-model').Node) => void) => void;
+  forEachCell?: (callback: (node: import('@tiptap/pm/model').Node) => void) => void;
   $anchorCell?: {pos: number};
 };
 
-// This should map to `--czi-content-font-size` at `czi-editor.css`.
+// This should map to `--ltt-content-font-size` at `ltt-editor.css`.
 const FONT_PT_SIZE_DEFAULT = 11;
 
-// This should map to `czi-heading.css`.
+// This should map to `ltt-heading.css`.
 const MAP_HEADING_LEVEL_TO_FONT_PT_SIZE = {
   '1': 20,
   '2': 18,
@@ -37,8 +37,8 @@ function normalizeFontSize(value: unknown): string | null {
 }
 
 function getCellFontSize(
-  cell: import('prosemirror-model').Node,
-  markType: import('prosemirror-model').MarkType
+  cell: import('@tiptap/pm/model').Node,
+  markType: import('@tiptap/pm/model').MarkType
 ): string | null {
   const fallback = normalizeFontSize(cell.attrs.fontSize);
   const values: string[] = [];
@@ -60,9 +60,9 @@ function getCellFontSize(
 
 function findSelectedCellFontSize(
   state: EditorState,
-  markType: import('prosemirror-model').MarkType
+  markType: import('@tiptap/pm/model').MarkType
 ): string | null {
-  const cells: import('prosemirror-model').Node[] = [];
+  const cells: import('@tiptap/pm/model').Node[] = [];
   const selection = state.selection as CellSelectionLike;
   selection.forEachCell?.((node) => cells.push(node));
 

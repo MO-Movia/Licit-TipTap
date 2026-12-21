@@ -3,16 +3,16 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import type {Node as ProseMirrorNode} from 'prosemirror-model';
-import {EditorState} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
-import {EditorView} from 'prosemirror-view';
+import type {Node as ProseMirrorNode} from '@tiptap/pm/model';
+import {EditorState} from '@tiptap/pm/state';
+import {Transform} from '@tiptap/pm/transform';
+import {EditorView} from '@tiptap/pm/view';
 import {
   CellSelection,
   isInTable,
   selectionCell,
   setCellAttr,
-} from 'prosemirror-tables';
+} from '@tiptap/pm/tables';
 
 import {UICommand} from '../../core';
 import {CLOCKWISE_TEXT_ROTATION} from '../extensions/tableTextRotation';
@@ -38,6 +38,10 @@ function getSelectedCells(state: EditorState): ProseMirrorNode[] {
 }
 
 class TableTextRotationCommand extends UICommand {
+  constructor(private readonly rotation: string | null = CLOCKWISE_TEXT_ROTATION) {
+    super();
+  }
+
   isEnabled = (state: EditorState): boolean => isInTable(state);
 
   isActive = (state: EditorState): boolean => {
@@ -46,8 +50,7 @@ class TableTextRotationCommand extends UICommand {
       cells.length > 0 &&
       cells.every(
         (cell) =>
-          cell.attrs[TABLE_TEXT_ROTATION_ATTRIBUTE] ===
-          CLOCKWISE_TEXT_ROTATION
+          cell.attrs[TABLE_TEXT_ROTATION_ATTRIBUTE] === this.rotation
       )
     );
   };
@@ -61,15 +64,17 @@ class TableTextRotationCommand extends UICommand {
       return false;
     }
 
-    const value = this.isActive(state) ? null : CLOCKWISE_TEXT_ROTATION;
-    return setCellAttr(TABLE_TEXT_ROTATION_ATTRIBUTE, value)(state, dispatch);
+    return setCellAttr(TABLE_TEXT_ROTATION_ATTRIBUTE, this.rotation)(
+      state,
+      dispatch
+    );
   };
 
   waitForUserInput(
     _state: EditorState,
     _dispatch?: (tr: Transform) => void,
     _view?: EditorView,
-    _event?: React.SyntheticEvent
+    _event?: Event
   ): Promise<null> {
     return Promise.resolve(null);
   }

@@ -6,11 +6,10 @@
 import {
   toCustomStyleDOM,
   getCustomStyleAttrs,
-  countersRefresh,
   getDetailsBullet,
 } from './CustomStyleNodeSpec';
 import * as customstyle from './customStyle';
-import { Node, DOMOutputSpec } from 'prosemirror-model';
+import { Node, DOMOutputSpec } from '@tiptap/pm/model';
 
 describe('getAttrs', () => {
   const base = () => {
@@ -19,7 +18,7 @@ describe('getAttrs', () => {
   const dom = document.createElement('div');
   dom.setAttribute('styleName', 'test_styles');
 
-  jest.spyOn(document, 'getElementById').mockReturnValue(dom);
+  vi.spyOn(document, 'getElementById').mockReturnValue(dom);
   it('should handle getAttrs', () => {
     expect(getCustomStyleAttrs(base, dom)).toStrictEqual({
       attrs: {
@@ -29,7 +28,7 @@ describe('getAttrs', () => {
     });
   });
 
-  it('should fallback to DOM paragraph margins when base attrs miss them', () => {
+  it('should not read DOM paragraph margins (margin attrs were removed)', () => {
     const marginDom = document.createElement('div');
     marginDom.setAttribute('styleName', 'CellHeading');
     marginDom.style.marginTop = '0pt';
@@ -43,14 +42,10 @@ describe('getAttrs', () => {
         styleName: '',
       },
       styleName: 'CellHeading',
-      marginTop: '0pt',
-      marginBottom: '0pt',
-      marginLeft: '1pt',
-      marginRight: '2pt',
     });
   });
 
-  it('should fallback to raw inline style margins when base attrs are empty strings', () => {
+  it('should return base attrs unchanged apart from styleName', () => {
     const rawMarginDom = document.createElement('div');
     rawMarginDom.setAttribute('styleName', 'CellHeading');
     rawMarginDom.setAttribute(
@@ -70,25 +65,27 @@ describe('getAttrs', () => {
       attrs: {
         styleName: '',
       },
+      marginTop: '',
+      marginBottom: '',
+      marginLeft: '',
+      marginRight: '',
       styleName: 'CellHeading',
-      marginTop: '0pt',
-      marginBottom: '0pt',
-      marginLeft: '1pt',
-      marginRight: '2pt',
     });
   });
 
-  it('should preserve raw inline margin precision when it is not a zero decimal', () => {
+  it('should read data-style-name as well as the legacy styleName attr', () => {
     const rawMarginDom = document.createElement('div');
-    rawMarginDom.setAttribute('styleName', 'CellHeading');
+    rawMarginDom.setAttribute('data-style-name', 'CellHeading');
     rawMarginDom.setAttribute('margin-left', '1.50pt');
     const baseWithEmptyMargin = () => ({
       attrs: { styleName: '' },
       marginLeft: '',
     });
 
-    expect(getCustomStyleAttrs(baseWithEmptyMargin, rawMarginDom)).toMatchObject({
-      marginLeft: '1.50pt',
+    expect(
+      getCustomStyleAttrs(baseWithEmptyMargin, rawMarginDom)
+    ).toMatchObject({
+      styleName: 'CellHeading',
     });
   });
 });
@@ -98,7 +95,7 @@ describe('toCustomStyleDOM', () => {
   };
 
   it('should handle toCustomStyleDOM', () => {
-    jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
       styles: {
         hasBullet: true,
         bulletLevel: '25CF',
@@ -159,17 +156,73 @@ describe('toCustomStyleDOM', () => {
         'data-bullet-symbol': '● ',
         'data-indent': '10',
         'data-show-bullet': true,
-        indentPosition: '1.5',
+        'data-style-bold': 'true',
+        'data-style-italic': 'true',
+        'data-style-name': 'FS_B01',
         'list-style-level': 1,
-        // 'hide-style-level': false,
         style:
-          'text-align: right;line-height: 16pt;--czi-content-line-height: 16pt;--hangingIndentMargin: 144px;margin-bottom: 10pt !important;margin-top: 10pt !important;font-weight: bold; --czi-counter-bold: bold;font-style: italic;color: blue;font-size: 10pt;font-family: Tahoma;counter-increment: L1 ;',
-        styleName: 'FS_B01',
+          'text-align: right;line-height: 16pt;--ltt-content-line-height: 16pt;font-weight: bold;font-style: italic; --ltt-counter-bold: bold;color: blue;font-size: 10pt;font-family: Tahoma;padding-left: 144px;text-indent: -144px;--hangingIndentMargin: 144px;margin-top: 10pt;margin-bottom: 10pt;counter-increment: L1;counter-reset: L2 L3 L4 L5 L6 L7 L8 L9 L10 F1 D1;',
+        styleName: '',
       },
     ]);
   });
+  it.each(['left', 'Left'])(
+    'should let the style align win over an explicit %s align attr',
+    (align) => {
+      vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+        styles: { align: 'center' },
+        styleName: 'Centered',
+      });
+      const node = {
+        type: 'paragraph',
+        attrs: { align, styleName: 'Centered' },
+        content: [{ type: 'text', text: 'g' }],
+      };
+      const output = toCustomStyleDOM(base, node as unknown as Node) as [
+        string,
+        Record<string, string>,
+      ];
+      expect(output[1].style).toContain('text-align: center;');
+    }
+  );
+
+  it('should emit no text-align when align attr is left and the style sets none', () => {
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+      styles: {},
+      styleName: 'Normal',
+    });
+    const node = {
+      type: 'paragraph',
+      attrs: { align: 'left', styleName: 'Normal' },
+      content: [{ type: 'text', text: 'g' }],
+    };
+    const output = toCustomStyleDOM(base, node as unknown as Node) as [
+      string,
+      Record<string, string>,
+    ];
+    expect(output[1].style ?? '').not.toContain('text-align');
+  });
+
+  it('should keep a non-left paragraph align override over the style align', () => {
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+      styles: { align: 'center' },
+      styleName: 'Centered',
+    });
+    const node = {
+      type: 'paragraph',
+      attrs: { align: 'right', styleName: 'Centered' },
+      content: [{ type: 'text', text: 'g' }],
+    };
+    const output = toCustomStyleDOM(base, node as unknown as Node) as [
+      string,
+      Record<string, string>,
+    ];
+    expect(output[1].style).toContain('text-align: right;');
+    expect(output[1].style).not.toContain('text-align: center;');
+  });
+
   it('should handle toCustomStyleDOM when hasnumbering false', () => {
-    jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
       styles: {
         hasBullet: true,
         bulletLevel: '25CF',
@@ -225,9 +278,12 @@ describe('toCustomStyleDOM', () => {
         'data-bullet-symbol': '● ',
         'data-indent': '10',
         'data-show-bullet': true,
+        'data-style-bold': 'true',
+        'data-style-italic': 'true',
+        'data-style-name': 'FS_B01',
         style:
-          'text-align: right;line-height: 16pt;--czi-content-line-height: 16pt;margin-bottom: 10pt !important;margin-top: 10pt !important;font-weight: bold; --czi-counter-bold: bold;font-style: italic;color: blue;font-size: 10pt;font-family: Tahoma;',
-        styleName: 'FS_B01',
+          'text-align: right;line-height: 16pt;--ltt-content-line-height: 16pt;font-weight: bold;font-style: italic; --ltt-counter-bold: bold;color: blue;font-size: 10pt;font-family: Tahoma;margin-top: 10pt;margin-bottom: 10pt;',
+        styleName: '',
       },
     ]);
   });
@@ -270,14 +326,17 @@ describe('toCustomStyleDOM', () => {
         'data-bullet-symbol': '● ',
         'data-indent': '10',
         'data-show-bullet': true,
+        'data-style-bold': 'true',
+        'data-style-italic': 'true',
+        'data-style-name': '10Normal-@#$-10',
         style:
-          'text-align: right;line-height: 16pt;--czi-content-line-height: 16pt;margin-bottom: 10pt !important;margin-top: 10pt !important;font-weight: bold; --czi-counter-bold: bold;font-style: italic;color: blue;font-size: 10pt;font-family: Tahoma;',
-        styleName: '10Normal-@#$-10',
+          'text-align: right;line-height: 16pt;--ltt-content-line-height: 16pt;font-weight: bold;font-style: italic; --ltt-counter-bold: bold;color: blue;font-size: 10pt;font-family: Tahoma;margin-top: 10pt;margin-bottom: 10pt;',
+        styleName: '',
       },
     ]);
   });
   it('should handle toCustomStyleDOM when  hasBullet: false', () => {
-    jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
       styles: {
         hasBullet: false,
         bulletLevel: '25CF',
@@ -331,17 +390,20 @@ describe('toCustomStyleDOM', () => {
       'span',
       {
         'data-indent': 'null',
+        'data-style-bold': 'true',
+        'data-style-italic': 'true',
         'data-style-level': '1',
+        'data-style-name': 'FS_B01',
         'hide-style-level': false,
         style:
-          'line-height: 16pt;--czi-content-line-height: 16pt;text-align: null;margin-bottom: nullpt !important;margin-top: nullpt !important;font-weight: bold; --czi-counter-bold: bold;font-style: italic;color: null;font-size: nullpt;font-family: null;counter-increment: C1 ;',
-        styleName: 'FS_B01',
+          'text-align: null;line-height: 16pt;--ltt-content-line-height: 16pt;font-weight: bold;font-style: italic; --ltt-counter-bold: bold;color: null;font-size: nullpt;font-family: null;margin-top: nullpt;margin-bottom: nullpt;counter-increment: C1;counter-reset: C2 C3 C4 C5 C6 C7 C8 C9 C10 F1 D1;',
+        styleName: '',
       },
     ]);
   });
 
   it('should handle toCustomStyleDOM when  hasBullet: false (case 2)', () => {
-    jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
       styles: {
         hasBullet: true,
         bulletLevel: '25CF1',
@@ -395,16 +457,19 @@ describe('toCustomStyleDOM', () => {
       'span',
       {
         'data-indent': 'null',
+        'data-style-bold': 'true',
+        'data-style-italic': 'true',
         'data-style-level': '1',
+        'data-style-name': 'FS_B01',
         'hide-style-level': false,
         style:
-          'line-height: 16pt;--czi-content-line-height: 16pt;text-align: null;margin-bottom: nullpt !important;margin-top: nullpt !important;font-weight: bold; --czi-counter-bold: bold;font-style: italic;color: null;font-size: nullpt;font-family: null;',
-        styleName: 'FS_B01',
+          'text-align: null;line-height: 16pt;--ltt-content-line-height: 16pt;font-weight: bold;font-style: italic; --ltt-counter-bold: bold;color: null;font-size: nullpt;font-family: null;margin-top: nullpt;margin-bottom: nullpt;counter-increment: C1;counter-reset: C2 C3 C4 C5 C6 C7 C8 C9 C10 F1 D1;',
+        styleName: '',
       },
     ]);
   });
   it('should handle toCustomStyleDOM when  styleLevel: null', () => {
-    jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
       styles: {
         hasBullet: false,
         bulletLevel: '25CF',
@@ -457,13 +522,13 @@ describe('toCustomStyleDOM', () => {
     expect(toCustomStyleDOM(base, node as unknown as Node)).toStrictEqual([
       'span',
       {
-        style: 'line-height: 16pt;--czi-content-line-height: 16pt;',
-        styleName: null,
+        style: 'line-height: 16pt;--ltt-content-line-height: 16pt;',
+        styleName: '',
       },
     ]);
   });
   it('should handle toCustomStyleDOM when  styleName: test', () => {
-    jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
       styles: {
         hasBullet: false,
         bulletLevel: '25CF',
@@ -517,11 +582,14 @@ describe('toCustomStyleDOM', () => {
       'span',
       {
         'data-indent': 'null',
+        'data-style-bold': 'true',
+        'data-style-italic': 'true',
         'data-style-level': '10',
+        'data-style-name': 'test',
         'hide-style-level': false,
         style:
-          'line-height: 16pt;--czi-content-line-height: 16pt;text-align: null;margin-bottom: nullpt !important;margin-top: nullpt !important;font-weight: bold; --czi-counter-bold: bold;font-style: italic;color: null;font-size: nullpt;font-family: null;counter-increment: C2 C3 C4 C5 C6 C7 C8 C9 C10 ;',
-        styleName: 'test',
+          'text-align: null;line-height: 16pt;--ltt-content-line-height: 16pt;font-weight: bold;font-style: italic; --ltt-counter-bold: bold;color: null;font-size: nullpt;font-family: null;margin-top: nullpt;margin-bottom: nullpt;counter-increment: C10;',
+        styleName: '',
       },
     ]);
   });
@@ -561,11 +629,14 @@ describe('toCustomStyleDOM', () => {
       'span',
       {
         'data-indent': 'null',
+        'data-style-bold': 'true',
+        'data-style-italic': 'true',
         'data-style-level': '10',
+        'data-style-name': 'test',
         'hide-style-level': false,
         style:
-          'line-height: 16pt;--czi-content-line-height: 16pt;text-align: null;margin-bottom: nullpt !important;margin-top: nullpt !important;font-weight: bold; --czi-counter-bold: bold;font-style: italic;color: null;font-size: nullpt;font-family: null;',
-        styleName: 'test',
+          'text-align: null;line-height: 16pt;--ltt-content-line-height: 16pt;font-weight: bold;font-style: italic; --ltt-counter-bold: bold;color: null;font-size: nullpt;font-family: null;margin-top: nullpt;margin-bottom: nullpt;counter-increment: C10;',
+        styleName: '',
       },
     ]);
   });
@@ -605,11 +676,14 @@ describe('toCustomStyleDOM', () => {
       'span',
       {
         'data-indent': 'null',
+        'data-style-bold': 'true',
+        'data-style-italic': 'true',
         'data-style-level': '10',
+        'data-style-name': '10Normal-@#$-',
         'hide-style-level': false,
         style:
-          'line-height: 16pt;--czi-content-line-height: 16pt;text-align: null;margin-bottom: nullpt !important;margin-top: nullpt !important;font-weight: bold; --czi-counter-bold: bold;font-style: italic;color: null;font-size: nullpt;font-family: null;',
-        styleName: '10Normal-@#$-',
+          'text-align: null;line-height: 16pt;--ltt-content-line-height: 16pt;font-weight: bold;font-style: italic; --ltt-counter-bold: bold;color: null;font-size: nullpt;font-family: null;margin-top: nullpt;margin-bottom: nullpt;counter-increment: C10;',
+        styleName: '',
       },
     ]);
   });
@@ -625,7 +699,7 @@ describe('toCustomStyleDOM', () => {
         paddingBottom: null,
         paddingTop: null,
         capco: null,
-        styleName: 'Normal-@#$-Normal-@#$-Normal-@#$-',
+        styleName: 'None-@#$-Normal-@#$-Normal-@#$-',
       },
       content: [
         {
@@ -649,16 +723,19 @@ describe('toCustomStyleDOM', () => {
       'span',
       {
         'data-indent': 'null',
+        'data-style-bold': 'true',
+        'data-style-italic': 'true',
         'data-style-level': '10',
+        'data-style-name': 'None-@#$-Normal-@#$-Normal-@#$-',
         'hide-style-level': false,
         style:
-          'line-height: 16pt;--czi-content-line-height: 16pt;text-align: null;margin-bottom: nullpt !important;margin-top: nullpt !important;font-weight: bold; --czi-counter-bold: bold;font-style: italic;color: null;font-size: nullpt;font-family: null;',
-        styleName: 'Normal-@#$-Normal-@#$-Normal-@#$-',
+          'text-align: null;line-height: 16pt;--ltt-content-line-height: 16pt;font-weight: bold;font-style: italic; --ltt-counter-bold: bold;color: null;font-size: nullpt;font-family: null;margin-top: nullpt;margin-bottom: nullpt;counter-increment: C10;',
+        styleName: '',
       },
     ]);
   });
   it('should handle toCustomStyleDOM when lineSpacing is null', () => {
-    jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
       styles: {
         hasBullet: true,
         bulletLevel: '25CF',
@@ -714,16 +791,19 @@ describe('toCustomStyleDOM', () => {
         'data-bullet-symbol': '● ',
         'data-indent': '10',
         'data-show-bullet': true,
+        'data-style-bold': 'true',
+        'data-style-italic': 'true',
         'data-style-level': '1',
+        'data-style-name': 'FS_B01',
         'hide-style-level': false,
         style:
-          'text-align: right;margin-bottom: 10pt !important;margin-top: 10pt !important;font-weight: bold; --czi-counter-bold: bold;font-style: italic;color: blue;font-size: 10pt;font-family: Tahoma;',
-        styleName: 'FS_B01',
+          'text-align: right;font-weight: bold;font-style: italic; --ltt-counter-bold: bold;color: blue;font-size: 10pt;font-family: Tahoma;margin-top: 10pt;margin-bottom: 10pt;counter-increment: C1;counter-reset: C2 C3 C4 C5 C6 C7 C8 C9 C10 F1 D1;',
+        styleName: '',
       },
     ]);
   });
   it('should handle toCustomStyleDOM when align null', () => {
-    jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
       styles: {
         hasBullet: true,
         bulletLevel: '25CF',
@@ -780,18 +860,20 @@ describe('toCustomStyleDOM', () => {
         'data-bullet-symbol': '● ',
         'data-indent': '10',
         'data-show-bullet': true,
+        'data-style-bold': 'true',
+        'data-style-italic': 'true',
         'data-style-level': '1',
+        'data-style-name': 'FS_B01',
         'hide-style-level': false,
         style:
-          'line-height: 16pt;--czi-content-line-height: 16pt;text-align: left;margin-bottom: 10pt !important;margin-top: 10pt !important;font-weight: bold; --czi-counter-bold: bold;font-style: italic;color: blue;font-size: 10pt;font-family: Tahoma;',
-
-        styleName: 'FS_B01',
+          'line-height: 16pt;--ltt-content-line-height: 16pt;font-weight: bold;font-style: italic; --ltt-counter-bold: bold;color: blue;font-size: 10pt;font-family: Tahoma;margin-top: 10pt;margin-bottom: 10pt;counter-increment: C1;counter-reset: C2 C3 C4 C5 C6 C7 C8 C9 C10 F1 D1;',
+        styleName: '',
       },
     ]);
   });
 
-  it('should preserve explicit paragraph margins over styleName spacing', () => {
-    jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+  it('should preserve explicit paragraph spacing over styleName spacing', () => {
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
       styles: {
         styleLevel: 1,
         paragraphSpacingBefore: '10',
@@ -806,352 +888,333 @@ describe('toCustomStyleDOM', () => {
         align: null,
         lineSpacing: null,
         styleName: 'CellHeading',
-        marginTop: '0pt',
-        marginBottom: '0pt',
-        marginLeft: '1pt',
-        marginRight: '2pt',
+        paragraphSpacingBefore: '0',
+        paragraphSpacingAfter: '0',
       },
       content: [],
     };
 
     const result = toCustomStyleDOM(base, node as unknown as Node);
-    expect(result[1].style).toContain('margin-top: 0pt !important;');
-    expect(result[1].style).toContain('margin-bottom: 0pt !important;');
-    expect(result[1].style).toContain('margin-left: 1pt !important;');
-    expect(result[1].style).toContain('margin-right: 2pt !important;');
-  });
-
-  it('should reset list style counters in window variables', () => {
-    const styleLevel = 3;
-    const isListStyle = true;
-    window['set-cust-list-style-counter-1'] = false;
-    window['set-cust-list-style-counter-2'] = false;
-    const result = countersRefresh(styleLevel, isListStyle);
-    expect(result).toBe('counter-increment: L1 L2 L3 ;');
-    expect(window['set-cust-list-style-counter-1']).toBe(true);
-    expect(window['set-cust-list-style-counter-2']).toBe(true);
+    expect(result[1].style).toContain('margin-top: 0pt;');
+    expect(result[1].style).toContain('margin-bottom: 0pt;');
   });
 });
 
-  const base = () => {
-    return ['span', { styleName: '' }] as unknown as DOMOutputSpec;
-  };
+const base = () => {
+  return ['span', { styleName: '' }] as unknown as DOMOutputSpec;
+};
 
-  describe('toCustomStyleDOM - overriddenIndent branch', () => {
-    it('should handle overriddenIndent when attrs.overriddenIndent is true', () => {
-      jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue(null);
+describe('toCustomStyleDOM - style indent fallback', () => {
+  it('should not emit data-indent when there is no style indent', () => {
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue(null);
 
-      const node = {
-        type: 'paragraph',
-        attrs: {
-          align: null,
-          lineSpacing: null,
-          styleName: 'test',
-          overriddenIndent: true,
-          overriddenIndentValue: 25,
-          indent: null,
-        },
-        content: [],
-      };
-
-      const result = toCustomStyleDOM(base, node as unknown as Node);
-      expect(result[1]['data-indent']).toBe('25');
-    });
-
-    it('should handle indentOverriden when overriddenIndent is false and indentOverriden is not empty', () => {
-      jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
-        styles: {
-          indent: '15',
-          styleLevel: 0,
-        },
+    const node = {
+      type: 'paragraph',
+      attrs: {
+        align: null,
+        lineSpacing: null,
         styleName: 'test',
-      });
+        indent: null,
+      },
+      content: [],
+    };
 
-      const node = {
-        type: 'paragraph',
-        attrs: {
-          align: null,
-          lineSpacing: null,
-          styleName: 'test',
-          overriddenIndent: false,
-          indent: null,
-        },
-        content: [],
-      };
-
-      const result = toCustomStyleDOM(base, node as unknown as Node);
-      expect(result[1]['data-indent']).toBe(undefined);
-    });
-
-    it('should not add indent attribute when both conditions are false', () => {
-      jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
-        styles: {
-          indent: '',
-          styleLevel: 0,
-        },
-        styleName: 'test',
-      });
-
-      const node = {
-        type: 'paragraph',
-        attrs: {
-          align: null,
-          lineSpacing: null,
-          styleName: 'test',
-          overriddenIndent: false,
-          indent: null,
-        },
-        content: [],
-      };
-
-      const result = toCustomStyleDOM(base, node as unknown as Node);
-      expect(result[1]['data-indent']).toBeUndefined();
-    });
+    const result = toCustomStyleDOM(base, node as unknown as Node);
+    expect(result[1]['data-indent']).toBeUndefined();
   });
 
-  describe('toCustomStyleDOM - prefix, numbering, tot, tof, hideNumbering branches', () => {
-    it('should handle prefix attribute', () => {
-      jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
-        styles: {
-          prefixValue: 'Chapter ',
-          styleLevel: 1,
-          hasNumbering: true,
-        },
-        styleName: 'test',
-      });
-
-      const node = {
-        type: 'paragraph',
-        attrs: {
-          align: null,
-          lineSpacing: null,
-          styleName: 'test',
-          indent: null,
-        },
-        content: [],
-      };
-
-      const result = toCustomStyleDOM(base, node as unknown as Node);
-      expect(result[1].prefix).toBe('Chapter ');
+  it('should emit the style indent as data-indent when the paragraph indent attr is unset', () => {
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+      styles: {
+        indent: '15',
+        styleLevel: 0,
+      },
+      styleName: 'test',
     });
 
-    it('should handle tot attribute', () => {
-      jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
-        styles: {
-          tot: true,
-          styleLevel: 1,
-          hasNumbering: true,
-        },
+    const node = {
+      type: 'paragraph',
+      attrs: {
+        align: null,
+        lineSpacing: null,
         styleName: 'test',
-      });
+        indent: null,
+      },
+      content: [],
+    };
 
-      const node = {
-        type: 'paragraph',
-        attrs: {
-          align: null,
-          lineSpacing: null,
-          styleName: 'test',
-          indent: null,
-        },
-        content: [],
-      };
-
-      const result = toCustomStyleDOM(base, node as unknown as Node);
-      expect(result[1].tot).toBe(true);
-    });
-
-    it('should handle tof attribute', () => {
-      jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
-        styles: {
-          tof: true,
-          styleLevel: 1,
-          hasNumbering: true,
-        },
-        styleName: 'test',
-      });
-
-      const node = {
-        type: 'paragraph',
-        attrs: {
-          align: null,
-          lineSpacing: null,
-          styleName: 'test',
-          indent: null,
-        },
-        content: [],
-      };
-
-      const result = toCustomStyleDOM(base, node as unknown as Node);
-      expect(result[1].tof).toBe(true);
-    });
-
-    it('should handle hideNumbering attribute', () => {
-      jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
-        styles: {
-          hideNumbering: true,
-          styleLevel: 1,
-          hasNumbering: true,
-        },
-        styleName: 'test',
-      });
-
-      const node = {
-        type: 'paragraph',
-        attrs: {
-          align: null,
-          lineSpacing: null,
-          styleName: 'test',
-          indent: null,
-        },
-        content: [],
-      };
-
-      const result = toCustomStyleDOM(base, node as unknown as Node);
-      expect(result[1].hideNumbering).toBe(true);
-    });
-
-    it('should handle numberingStyle and contNumber attributes', () => {
-      jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
-        styles: {
-          contNumber: true,
-          hasNumbering: true,
-          numberingStyle: 'lower-alpha',
-          styleLevel: 2,
-        },
-        styleName: 'test',
-      });
-
-      const node = {
-        type: 'paragraph',
-        attrs: {
-          align: null,
-          lineSpacing: null,
-          styleName: 'test',
-          indent: null,
-        },
-        content: [],
-      };
-
-      const result = toCustomStyleDOM(base, node as unknown as Node);
-      expect(result[1]['numbering-style']).toBe('lower-alpha');
-      expect(result[1].contNumber).toBe(true);
-    });
-
-    it('should handle hideCapco when style has no numbering level', () => {
-      jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
-        styles: {
-          hasNumbering: false,
-          hideCapco: true,
-          styleLevel: 0,
-        },
-        styleName: 'test',
-      });
-
-      const node = {
-        type: 'paragraph',
-        attrs: {
-          align: null,
-          lineSpacing: null,
-          styleName: 'test',
-          indent: null,
-        },
-        content: [],
-      };
-
-      const result = toCustomStyleDOM(base, node as unknown as Node);
-      expect(result[1].hideCapco).toBe(true);
-    });
+    const result = toCustomStyleDOM(base, node as unknown as Node);
+    expect(result[1]['data-indent']).toBe('15');
   });
 
-  describe('toCustomStyleDOM - list-style-level with node.attrs.indent', () => {
-    it('should use node.attrs.indent when available for list styles', () => {
-      jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
-        styles: {
-          styleLevel: 2,
-          isList: true,
-          hasNumbering: true,
-        },
+  it('should not add indent attribute when both conditions are false', () => {
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+      styles: {
+        indent: '',
+        styleLevel: 0,
+      },
+      styleName: 'test',
+    });
+
+    const node = {
+      type: 'paragraph',
+      attrs: {
+        align: null,
+        lineSpacing: null,
         styleName: 'test',
-      });
+        indent: null,
+      },
+      content: [],
+    };
 
-      const node = {
-        type: 'paragraph',
-        attrs: {
-          align: null,
-          lineSpacing: null,
-          styleName: 'test',
-          indent: 3, // This should be used
-        },
-        content: [],
-      };
-
-      const result = toCustomStyleDOM(base, node as unknown as Node);
-      expect(result[1]['list-style-level']).toBe(4); // indent + 1
-    });
+    const result = toCustomStyleDOM(base, node as unknown as Node);
+    expect(result[1]['data-indent']).toBeUndefined();
   });
+});
 
-  describe('toCustomStyleDOM - bulletDetails without symbol', () => {
-    it('should not add bullet attributes when symbol is empty', () => {
-      jest.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
-        styles: {
-          hasBullet: true,
-          bulletLevel: 'INVALID_CODE', // This won't match any bullet
-          styleLevel: 1,
-          hasNumbering: true,
-        },
+describe('toCustomStyleDOM - prefix, numbering, tot, tof, hideNumbering branches', () => {
+  it('should handle prefix attribute', () => {
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+      styles: {
+        prefixValue: 'Chapter ',
+        styleLevel: 1,
+        hasNumbering: true,
+      },
+      styleName: 'test',
+    });
+
+    const node = {
+      type: 'paragraph',
+      attrs: {
+        align: null,
+        lineSpacing: null,
         styleName: 'test',
-      });
+        indent: null,
+      },
+      content: [],
+    };
 
-      const node = {
-        type: 'paragraph',
-        attrs: {
-          align: null,
-          lineSpacing: null,
-          styleName: 'test',
-          indent: null,
-        },
-        content: [],
-      };
-
-      const result = toCustomStyleDOM(base, node as unknown as Node);
-      expect(result[1]['data-bullet-symbol']).toBeUndefined();
-      expect(result[1]['data-show-bullet']).toBeUndefined();
-    });
+    const result = toCustomStyleDOM(base, node as unknown as Node);
+    expect(result[1].prefix).toBe('Chapter ');
   });
 
-  describe('getDetailsBullet', () => {
-    it('should return bullet details for valid code 25CF', () => {
-      const result = getDetailsBullet('25CF');
-      expect(result).toEqual({ symbol: '● ', color: '#000000' });
+  it('should handle tot attribute', () => {
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+      styles: {
+        tot: true,
+        styleLevel: 1,
+        hasNumbering: true,
+      },
+      styleName: 'test',
     });
 
-    it('should return bullet details for valid code 25CB', () => {
-      const result = getDetailsBullet('25CB');
-      expect(result).toEqual({ symbol: '○ ', color: '#000000' });
-    });
+    const node = {
+      type: 'paragraph',
+      attrs: {
+        align: null,
+        lineSpacing: null,
+        styleName: 'test',
+        indent: null,
+      },
+      content: [],
+    };
 
-    it('should return bullet details for valid code 2B9A', () => {
-      const result = getDetailsBullet('2B9A');
-      expect(result).toEqual({ symbol: '⮚ ', color: '#000000' });
-    });
-
-    it('should return bullet details for valid code 2713', () => {
-      const result = getDetailsBullet('2713');
-      expect(result).toEqual({ symbol: '✓ ', color: '#000000' });
-    });
-
-    it('should return bullet details for valid code 272A', () => {
-      const result = getDetailsBullet('272A');
-      expect(result).toEqual({ symbol: '✪ ', color: '#0000FF' });
-    });
-
-    it('should return bullet details for valid code 272A272A', () => {
-      const result = getDetailsBullet('272A272A');
-      expect(result).toEqual({ symbol: '✪✪ ', color: '#0000FF' });
-    });
-
-    it('should return empty bullet details for invalid code', () => {
-      const result = getDetailsBullet('INVALID');
-      expect(result).toEqual({ symbol: '', color: '' });
-    });
+    const result = toCustomStyleDOM(base, node as unknown as Node);
+    expect(result[1].tot).toBe(true);
   });
+
+  it('should handle tof attribute', () => {
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+      styles: {
+        tof: true,
+        styleLevel: 1,
+        hasNumbering: true,
+      },
+      styleName: 'test',
+    });
+
+    const node = {
+      type: 'paragraph',
+      attrs: {
+        align: null,
+        lineSpacing: null,
+        styleName: 'test',
+        indent: null,
+      },
+      content: [],
+    };
+
+    const result = toCustomStyleDOM(base, node as unknown as Node);
+    expect(result[1].tof).toBe(true);
+  });
+
+  it('should handle hideNumbering attribute', () => {
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+      styles: {
+        hideNumbering: true,
+        styleLevel: 1,
+        hasNumbering: true,
+      },
+      styleName: 'test',
+    });
+
+    const node = {
+      type: 'paragraph',
+      attrs: {
+        align: null,
+        lineSpacing: null,
+        styleName: 'test',
+        indent: null,
+      },
+      content: [],
+    };
+
+    const result = toCustomStyleDOM(base, node as unknown as Node);
+    expect(result[1].hideNumbering).toBe(true);
+  });
+
+  it('should handle numberingStyle and contNumber attributes', () => {
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+      styles: {
+        contNumber: true,
+        hasNumbering: true,
+        numberingStyle: 'lower-alpha',
+        styleLevel: 2,
+      },
+      styleName: 'test',
+    });
+
+    const node = {
+      type: 'paragraph',
+      attrs: {
+        align: null,
+        lineSpacing: null,
+        styleName: 'test',
+        indent: null,
+      },
+      content: [],
+    };
+
+    const result = toCustomStyleDOM(base, node as unknown as Node);
+    expect(result[1]['numbering-style']).toBe('lower-alpha');
+    expect(result[1].contNumber).toBe(true);
+  });
+
+  it('should handle hideCapco when style has no numbering level', () => {
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+      styles: {
+        hasNumbering: false,
+        hideCapco: true,
+        styleLevel: 0,
+      },
+      styleName: 'test',
+    });
+
+    const node = {
+      type: 'paragraph',
+      attrs: {
+        align: null,
+        lineSpacing: null,
+        styleName: 'test',
+        indent: null,
+      },
+      content: [],
+    };
+
+    const result = toCustomStyleDOM(base, node as unknown as Node);
+    expect(result[1].hideCapco).toBe(true);
+  });
+});
+
+describe('toCustomStyleDOM - list-style-level with node.attrs.indent', () => {
+  it('should use node.attrs.indent when available for list styles', () => {
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+      styles: {
+        styleLevel: 2,
+        isList: true,
+        hasNumbering: true,
+      },
+      styleName: 'test',
+    });
+
+    const node = {
+      type: 'paragraph',
+      attrs: {
+        align: null,
+        lineSpacing: null,
+        styleName: 'test',
+        indent: 3, // This should be used
+      },
+      content: [],
+    };
+
+    const result = toCustomStyleDOM(base, node as unknown as Node);
+    expect(result[1]['list-style-level']).toBe(4); // indent + 1
+  });
+});
+
+describe('toCustomStyleDOM - bulletDetails without symbol', () => {
+  it('should not add bullet attributes when symbol is empty', () => {
+    vi.spyOn(customstyle, 'getCustomStyleByName').mockReturnValue({
+      styles: {
+        hasBullet: true,
+        bulletLevel: 'INVALID_CODE', // This won't match any bullet
+        styleLevel: 1,
+        hasNumbering: true,
+      },
+      styleName: 'test',
+    });
+
+    const node = {
+      type: 'paragraph',
+      attrs: {
+        align: null,
+        lineSpacing: null,
+        styleName: 'test',
+        indent: null,
+      },
+      content: [],
+    };
+
+    const result = toCustomStyleDOM(base, node as unknown as Node);
+    expect(result[1]['data-bullet-symbol']).toBeUndefined();
+    expect(result[1]['data-show-bullet']).toBeUndefined();
+  });
+});
+
+describe('getDetailsBullet', () => {
+  it('should return bullet details for valid code 25CF', () => {
+    const result = getDetailsBullet('25CF');
+    expect(result).toEqual({ symbol: '● ', color: '#000000' });
+  });
+
+  it('should return bullet details for valid code 25CB', () => {
+    const result = getDetailsBullet('25CB');
+    expect(result).toEqual({ symbol: '○ ', color: '#000000' });
+  });
+
+  it('should return bullet details for valid code 2B9A', () => {
+    const result = getDetailsBullet('2B9A');
+    expect(result).toEqual({ symbol: '⮚ ', color: '#000000' });
+  });
+
+  it('should return bullet details for valid code 2713', () => {
+    const result = getDetailsBullet('2713');
+    expect(result).toEqual({ symbol: '✓ ', color: '#000000' });
+  });
+
+  it('should return bullet details for valid code 272A', () => {
+    const result = getDetailsBullet('272A');
+    expect(result).toEqual({ symbol: '✪ ', color: '#0000FF' });
+  });
+
+  it('should return bullet details for valid code 272A272A', () => {
+    const result = getDetailsBullet('272A272A');
+    expect(result).toEqual({ symbol: '✪✪ ', color: '#0000FF' });
+  });
+
+  it('should return empty bullet details for invalid code', () => {
+    const result = getDetailsBullet('INVALID');
+    expect(result).toEqual({ symbol: '', color: '' });
+  });
+});

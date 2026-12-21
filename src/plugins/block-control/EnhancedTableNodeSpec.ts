@@ -3,7 +3,21 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import type { NodeSpec } from 'prosemirror-model';
+import type { NodeSpec } from '@tiptap/pm/model';
+import { Node, mergeAttributes } from '@tiptap/core';
+import {
+  ENHANCED_TABLE_FIGURE,
+  ENHANCED_TABLE_FIGURE_BODY,
+  ENHANCED_TABLE_FIGURE_CAPCO,
+  ENHANCED_TABLE_FIGURE_IMAGE,
+  ENHANCED_TABLE_FIGURE_NOTES,
+  ENHANCED_TABLE_FIGURE_TABLE,
+} from './Constants';
+import { getDefaultStyleName } from '../custom-styles/customStyle';
+
+function strAttr(value: unknown): string {
+  return typeof value === 'string' ? value : JSON.stringify(value ?? '');
+}
 
 // Dedicated EIC image payload. The multimedia plugin still owns the nested
 // image node and its attributes/NodeView; this wrapper only supplies a block
@@ -64,15 +78,18 @@ export const enhancedTableFigureBodyNodeSpec: NodeSpec = {
 };
 
 // Optional Notes spec.
+// Keeping the expression limited to paragraphs preserves the isolated note
+// boundary — inserting any other block would let ProseMirror's replacement
+// fitting move content outside the notes and split the figure.
 export const enhancedTableFigureNotesNodeSpec: NodeSpec = {
   group: 'block',
   content: 'paragraph+',
   attrs: {
-    styleName: { default: 'Normal' },
+    styleName: { default: getDefaultStyleName() },
   },
   parseDOM: [{ tag: "div[data-type='enhanced-table-figure-notes']",
       getAttrs: (dom: HTMLElement) => ({
-        styleName: dom.dataset['stylename'] || 'Normal',
+        styleName: dom.dataset['stylename'] || getDefaultStyleName(),
       }),
    }],
   toDOM(node) {
@@ -171,3 +188,263 @@ export const enhancedTableFigureNodeSpec: NodeSpec = {
     ];
   },
 };
+
+/**
+ * Tiptap node for the dedicated EIC image payload wrapper.
+ * Produces the same node spec as {@link enhancedTableFigureImageNodeSpec}.
+ * @public
+ */
+export const EnhancedTableFigureImageNode = Node.create({
+  name: ENHANCED_TABLE_FIGURE_IMAGE,
+  group: 'block',
+  content: 'inline?',
+  isolating: true,
+  selectable: false,
+  parseHTML() {
+    return [{ tag: "div[data-type='enhanced-table-figure-image']" }];
+  },
+  renderHTML() {
+    return [
+      'div',
+      {
+        'data-type': 'enhanced-table-figure-image',
+        class: 'enhanced-table-figure-image',
+      },
+      0,
+    ];
+  },
+});
+
+/**
+ * Tiptap node for the dedicated EIC table payload wrapper.
+ * Produces the same node spec as {@link enhancedTableFigureTableNodeSpec}.
+ * @public
+ */
+export const EnhancedTableFigureTableNode = Node.create({
+  name: ENHANCED_TABLE_FIGURE_TABLE,
+  group: 'block',
+  content: 'table',
+  isolating: true,
+  selectable: false,
+  parseHTML() {
+    return [{ tag: "div[data-type='enhanced-table-figure-table']" }];
+  },
+  renderHTML() {
+    return [
+      'div',
+      {
+        'data-type': 'enhanced-table-figure-table',
+        class: 'enhanced-table-figure-table',
+      },
+      0,
+    ];
+  },
+});
+
+/**
+ * Tiptap node for the enhanced table figure body.
+ * Produces the same node spec as {@link enhancedTableFigureBodyNodeSpec}.
+ * @public
+ */
+export const EnhancedTableFigureBodyNode = Node.create({
+  name: ENHANCED_TABLE_FIGURE_BODY,
+  group: 'block',
+  selectable: false,
+  content:
+    '(enhanced_table_figure_table | enhanced_table_figure_image)',
+  parseHTML() {
+    return [{ tag: "div[data-type='enhanced-table-figure-body']" }];
+  },
+  renderHTML() {
+    return [
+      'div',
+      {
+        'data-type': 'enhanced-table-figure-body',
+        class: 'enhanced-table-figure-body',
+      },
+      0,
+    ];
+  },
+});
+
+/**
+ * Tiptap node for the optional notes section.
+ *
+ * Produces the same node spec as {@link enhancedTableFigureNotesNodeSpec}.
+ * Tiptap `content` is resolved statically before the schema exists, so
+ * the extension form keeps the `'paragraph+'` default; the adaptive
+ * `bullet_list`/`ordered_list` expression from the legacy schema-surgery
+ * path is no longer applied.
+ * @public
+ */
+export const EnhancedTableFigureNotesNode = Node.create({
+  name: ENHANCED_TABLE_FIGURE_NOTES,
+  group: 'block',
+  content: 'paragraph+',
+  addAttributes() {
+    return {
+      styleName: {
+        default: getDefaultStyleName(),
+        parseHTML: (element: HTMLElement): string =>
+          (element.dataset['stylename']) || getDefaultStyleName(),
+        renderHTML: (
+          attributes: Record<string, unknown>
+        ): Record<string, string> =>
+          attributes.styleName
+            ? { 'data-styleName': strAttr(attributes.styleName) }
+            : {},
+      },
+    };
+  },
+  parseHTML() {
+    return [{ tag: "div[data-type='enhanced-table-figure-notes']" }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return [
+      'div',
+      mergeAttributes(HTMLAttributes, {
+        'data-type': 'enhanced-table-figure-notes',
+        class: 'enhanced-table-figure-notes',
+      }),
+      0,
+    ];
+  },
+});
+
+/**
+ * Tiptap node for the bottom CAPCO marking section.
+ * Produces the same node spec as {@link enhancedTableFigureCapcoNodeSpec}
+ * (the `style` attribute is intentionally not serialized, matching the
+ * legacy spec).
+ * @public
+ */
+export const EnhancedTableFigureCapcoNode = Node.create({
+  name: ENHANCED_TABLE_FIGURE_CAPCO,
+  group: 'block',
+  content: 'inline*',
+  addAttributes() {
+    return {
+      form: {
+        default: 'long',
+        parseHTML: (element: HTMLElement): string =>
+          element.dataset.form || 'long',
+        renderHTML: (
+          attributes: Record<string, unknown>
+        ): Record<string, string> => ({
+          'data-form': strAttr(attributes.form),
+        }),
+      },
+      capco: {
+        default: null,
+        parseHTML: (element: HTMLElement): string | null =>
+          element.dataset.capco || null,
+        renderHTML: (
+          attributes: Record<string, unknown>
+        ): Record<string, string> =>
+          attributes.capco ? { 'data-capco': strAttr(attributes.capco) } : {},
+      },
+      style: {
+        default: '',
+        renderHTML: () => ({}),
+      },
+    };
+  },
+  parseHTML() {
+    return [{ tag: "div[data-type='enhanced-table-figure-capco']" }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return [
+      'div',
+      mergeAttributes(HTMLAttributes, {
+        'data-type': 'enhanced-table-figure-capco',
+        class: 'enhanced-table-figure-capco',
+      }),
+      0,
+    ];
+  },
+});
+
+/**
+ * Tiptap node for the unified Enhanced Table/Figure container.
+ * Produces the same node spec as {@link enhancedTableFigureNodeSpec}
+ * (`width`, `height` and `dirty` are parsed from JSON but not serialized
+ * to HTML, matching the legacy spec).
+ * @public
+ */
+export const EnhancedTableFigureNode = Node.create({
+  name: ENHANCED_TABLE_FIGURE,
+  group: 'block',
+  selectable: true,
+  allowGapCursor: false,
+  content:
+    'enhanced_table_figure_body enhanced_table_figure_notes? enhanced_table_figure_capco',
+  isolating: true,
+  addAttributes() {
+    return {
+      id: {
+        default: '',
+        parseHTML: (element: HTMLElement): string => element.dataset.id || '',
+        renderHTML: (
+          attributes: Record<string, unknown>
+        ): Record<string, string> => ({ 'data-id': strAttr(attributes.id) }),
+      },
+      figureType: {
+        default: 'table',
+        parseHTML: (element: HTMLElement): string =>
+          element.dataset.figureType || 'table',
+        renderHTML: (
+          attributes: Record<string, unknown>
+        ): Record<string, string> => ({
+          'data-figure-type': strAttr(attributes.figureType),
+        }),
+      },
+      orientation: {
+        default: 'portrait',
+        parseHTML: (element: HTMLElement): string =>
+          element.dataset.orientation || 'portrait',
+        renderHTML: (
+          attributes: Record<string, unknown>
+        ): Record<string, string> => ({
+          'data-orientation': strAttr(attributes.orientation),
+        }),
+      },
+      maximized: {
+        default: false,
+        parseHTML: (element: HTMLElement): boolean =>
+          element.dataset.maximized === 'true',
+        renderHTML: (
+          attributes: Record<string, unknown>
+        ): Record<string, string> => ({
+          'data-maximized': attributes.maximized ? 'true' : 'false',
+        }),
+      },
+      width: {
+        default: 600,
+        renderHTML: () => ({}),
+      },
+      height: {
+        default: 300,
+        renderHTML: () => ({}),
+      },
+      dirty: {
+        default: false,
+        parseHTML: (element: HTMLElement): boolean =>
+          element.dataset.dirty === 'true',
+        renderHTML: () => ({}),
+      },
+    };
+  },
+  parseHTML() {
+    return [{ tag: "div[data-type='enhanced-table-figure']" }];
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    return [
+      'div',
+      mergeAttributes(HTMLAttributes, {
+        'data-type': 'enhanced-table-figure',
+        class: `enhanced-table-figure ${node.attrs.orientation === 'landscape' ? 'landscape' : ''} ${node.attrs.maximized ? 'maximized' : ''}`,
+      }),
+      0,
+    ];
+  },
+});

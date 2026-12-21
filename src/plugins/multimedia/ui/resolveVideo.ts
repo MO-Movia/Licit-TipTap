@@ -4,7 +4,7 @@
  */
 
 import { isOffline } from './isOffline';
-import type { VideoEditorState } from './VideoEditor';
+import type { VideoEditorState } from '../Types';
 
 export type VideoResult = {
   complete: boolean;

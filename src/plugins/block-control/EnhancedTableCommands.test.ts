@@ -3,16 +3,15 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Node as ProseMirrorNode, Schema} from 'prosemirror-model';
+import { Node as ProseMirrorNode, Schema } from '@tiptap/pm/model';
 import {
   EditorState,
   NodeSelection,
   TextSelection,
   Transaction,
-} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
-import type {EditorView} from 'prosemirror-view';
-import type {SyntheticEvent} from 'react';
+} from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import type { EditorView } from '@tiptap/pm/view';
 import {
   EnhancedTableCommands,
   addNotesCommand,
@@ -21,8 +20,7 @@ import {
   isEnhancedTableFigureInLandscape,
   removeEmptyNotesCommand,
 } from './EnhancedTableCommands';
-import {schema as basicSchema} from 'prosemirror-schema-basic';
-import {p} from 'jest-prosemirror';
+import { schema as basicSchema } from 'prosemirror-schema-basic';
 
 // Extend the basic schema with necessary nodes
 const nodes = basicSchema.spec.nodes.append({
@@ -31,49 +29,49 @@ const nodes = basicSchema.spec.nodes.append({
     content:
       'enhanced_table_figure_body enhanced_table_figure_notes? enhanced_table_figure_capco',
     attrs: {
-      figureType: {default: 'table'},
-      orientation: {default: 'landscape'},
+      figureType: { default: 'table' },
+      orientation: { default: 'landscape' },
     },
     toDOM: () => ['div', 0],
-    parseDOM: [{tag: 'div'}],
+    parseDOM: [{ tag: 'div' }],
   },
   enhanced_table_figure_body: {
     content: 'enhanced_table_figure_table',
     toDOM: () => ['div', 0],
-    parseDOM: [{tag: 'div'}],
+    parseDOM: [{ tag: 'div' }],
   },
   enhanced_table_figure_table: {
     content: 'table',
     group: 'block',
     isolating: true,
     toDOM: () => ['div', 0],
-    parseDOM: [{tag: 'div'}],
+    parseDOM: [{ tag: 'div' }],
   },
   enhanced_table_figure_notes: {
     content: 'text*',
     toDOM: () => ['div', 0],
-    parseDOM: [{tag: 'div'}],
+    parseDOM: [{ tag: 'div' }],
   },
   enhanced_table_figure_capco: {
     content: 'text*',
     toDOM: () => ['div', 0],
-    parseDOM: [{tag: 'div'}],
+    parseDOM: [{ tag: 'div' }],
   },
   table: {
     content: 'tableRow+',
     tableRole: 'table',
     toDOM: () => ['table', 0],
-    parseDOM: [{tag: 'table'}],
+    parseDOM: [{ tag: 'table' }],
   },
   tableRow: {
     content: 'tableCell+',
     tableRole: 'row',
     toDOM: () => ['tr', 0],
-    parseDOM: [{tag: 'tr'}],
+    parseDOM: [{ tag: 'tr' }],
   },
   tableCell: {
     content: 'paragraph+',
-    attrs: {background: {default: null}},
+    attrs: { background: { default: null } },
     tableRole: 'cell',
     toDOM: (node) => [
       'td',
@@ -84,18 +82,18 @@ const nodes = basicSchema.spec.nodes.append({
       },
       0,
     ],
-    parseDOM: [{tag: 'td'}],
+    parseDOM: [{ tag: 'td' }],
   },
   landscape_section: {
-    attrs: {class: {default: 'section-landscape'}},
+    attrs: { class: { default: 'section-landscape' } },
     content: 'block+',
     group: 'block',
     toDOM: () => ['section', 0],
-    parseDOM: [{tag: 'section'}],
+    parseDOM: [{ tag: 'section' }],
   },
 });
 
-const schema = new Schema({nodes, marks: basicSchema.spec.marks});
+const schema = new Schema({ nodes, marks: basicSchema.spec.marks });
 
 describe('EnhancedTableCommands', () => {
   let command: EnhancedTableCommands;
@@ -103,8 +101,10 @@ describe('EnhancedTableCommands', () => {
 
   beforeEach(() => {
     command = new EnhancedTableCommands('table');
-    const docNode = p('Hello World');
-    state = EditorState.create({doc: docNode, schema});
+    const docNode = schema.nodes.doc.create({}, [
+      schema.nodes.paragraph.create({}, schema.text('Hello World')),
+    ]);
+    state = EditorState.create({ doc: docNode, schema });
   });
 
   test('isEnabled returns true', () => {
@@ -123,27 +123,52 @@ describe('EnhancedTableCommands', () => {
     expect(command.executeCustom(state, mockTr, 0, 0)).toBe(mockTr);
   });
 
-  test('execute inserts enhanced table figure', () => {
-    const dispatch = jest.fn();
-    const view = {focus: jest.fn()} as unknown as EditorView;
+  test('execute inserts enhanced table figure through the prompt flow', async () => {
+    const dispatch = vi.fn();
+    const view = { focus: vi.fn() } as unknown as EditorView;
 
+    // No event → no prompt anchor → resolves the legacy 3×3 default and
+    // inserts via executeWithUserInput on the next microtask.
     command.execute(state, dispatch, view);
+    await new Promise((resolve) => setTimeout(resolve));
 
     expect(dispatch).toHaveBeenCalled();
     expect(view.focus).toHaveBeenCalled();
   });
 
-  test('execute returns true without dispatch', () => {
-    expect(command.execute(state)).toBe(true);
+  test('executeWithUserInput inserts the picked size', () => {
+    const dispatch = vi.fn();
+    const view = { focus: vi.fn() } as unknown as EditorView;
+
+    const result = command.executeWithUserInput(state, dispatch, view, {
+      rows: 5,
+      cols: 4,
+    });
+
+    expect(result).toBe(true);
+    expect(dispatch).toHaveBeenCalled();
+    const tr = dispatch.mock.calls[0][0] as Transaction;
+    const figure = tr.doc.nodeAt(
+      findNodePosition(tr.doc, 'enhanced_table_figure')
+    );
+    const table = figure?.firstChild?.firstChild?.firstChild;
+    expect(table?.type.name).toBe('table');
+    expect(table?.childCount).toBe(5);
+    expect(table?.child(0).childCount).toBe(4);
   });
 
-  test('execute dispatches unchanged transaction for non-table commands', () => {
+  test('executeWithUserInput returns false without inputs', () => {
+    expect(command.executeWithUserInput(state, () => {})).toBe(false);
+  });
+
+  test('execute dispatches nothing for non-table commands', async () => {
     const otherCommand = new EnhancedTableCommands('image');
-    const dispatch = jest.fn();
+    const dispatch = vi.fn();
 
     otherCommand.execute(state, dispatch);
+    await new Promise((resolve) => setTimeout(resolve));
 
-    expect(dispatch).toHaveBeenCalledWith(state.tr);
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   test('insertEnhancedTableFigure returns unchanged tr when selection is not empty', () => {
@@ -195,18 +220,23 @@ describe('EnhancedTableCommands', () => {
     expect(command.createBlueTable(basicOnlySchema, 2, 2)).toBeUndefined();
   });
 
-  test('waitForUserInput resolves to undefined', async () => {
+  test('waitForUserInput resolves the 3×3 default without a prompt anchor', async () => {
     const result = await command.waitForUserInput(
       state,
       () => {},
       {} as EditorView,
-      {} as SyntheticEvent<Element, Event>
+      {} as Event
     );
-    expect(result).toBeUndefined();
+    expect(result).toEqual({ rows: 3, cols: 3 });
   });
 
   test('executeWithUserInput returns false', () => {
-    const result = command.executeWithUserInput(state, () => {}, {} as EditorView, '');
+    const result = command.executeWithUserInput(
+      state,
+      () => {},
+      {} as EditorView,
+      undefined
+    );
     expect(result).toBe(false);
   });
 
@@ -234,7 +264,7 @@ describe('EIC landscape conversion', () => {
   it('unwraps a lone EIC from landscape', () => {
     const figure = createEicFigure('figure');
     const landscape = schema.nodes.landscape_section.create(
-      {class: 'custom-landscape'},
+      { class: 'custom-landscape' },
       figure
     );
     const state = EditorState.create({
@@ -251,7 +281,7 @@ describe('EIC landscape conversion', () => {
 
   it('preserves landscape siblings and moves the EIC after their section', () => {
     const landscape = schema.nodes.landscape_section.create(
-      {class: 'custom-landscape'},
+      { class: 'custom-landscape' },
       [
         schema.nodes.paragraph.create({}, schema.text('Before')),
         createEicFigure(),
@@ -322,7 +352,7 @@ describe('addNotesCommand', () => {
     ]);
 
     const docNode = schema.nodes.doc.create({}, [figureNode]);
-    state = EditorState.create({doc: docNode, schema});
+    state = EditorState.create({ doc: docNode, schema });
     tr = new Transform(state.doc);
     pos = 0;
   });
@@ -355,7 +385,7 @@ describe('addNotesCommand', () => {
     ]);
 
     const docNode = schema.nodes.doc.create({}, [figureNode]);
-    state = EditorState.create({doc: docNode, schema});
+    state = EditorState.create({ doc: docNode, schema });
     tr = new Transform(state.doc);
 
     const result = addNotesCommand(tr, schema, pos);
@@ -366,7 +396,7 @@ describe('addNotesCommand', () => {
     const docNode = schema.nodes.doc.create({}, [
       schema.nodes.paragraph.create(),
     ]);
-    state = EditorState.create({doc: docNode, schema});
+    state = EditorState.create({ doc: docNode, schema });
     tr = new Transform(state.doc);
 
     const result = addNotesCommand(tr, schema, pos);
@@ -380,18 +410,15 @@ function createEicFigure(figureType = 'table'): ProseMirrorNode {
     {},
     table
   );
-  const body = schema.nodes.enhanced_table_figure_body.create(
-    {},
-    tablePayload
-  );
+  const body = schema.nodes.enhanced_table_figure_body.create({}, tablePayload);
   const capco = schema.nodes.enhanced_table_figure_capco.create(
     {},
     schema.text('CAPCO')
   );
-  return schema.nodes.enhanced_table_figure.create(
-    {figureType},
-    [body, capco]
-  );
+  return schema.nodes.enhanced_table_figure.create({ figureType }, [
+    body,
+    capco,
+  ]);
 }
 
 function findNodePosition(doc: ProseMirrorNode, typeName: string): number {
@@ -431,7 +458,7 @@ describe('removeEmptyNotesCommand', () => {
       capcoNode,
     ]);
     const docNode = schema.nodes.doc.create({}, [figureNode]);
-    const state = EditorState.create({doc: docNode, schema});
+    const state = EditorState.create({ doc: docNode, schema });
     const notesPos = bodyNode.nodeSize + 1;
     const selection = TextSelection.create(state.doc, notesPos + 1);
 
@@ -449,7 +476,7 @@ describe('removeEmptyNotesCommand', () => {
       state.tr.setSelection(TextSelection.create(state.doc, 1, 2))
     );
 
-    expect(removeEmptyNotesCommand(selectedState, jest.fn())).toBe(false);
+    expect(removeEmptyNotesCommand(selectedState, vi.fn())).toBe(false);
   });
 
   test('returns false when selection is not inside notes', () => {
@@ -460,18 +487,18 @@ describe('removeEmptyNotesCommand', () => {
       schema,
     });
 
-    expect(removeEmptyNotesCommand(state, jest.fn())).toBe(false);
+    expect(removeEmptyNotesCommand(state, vi.fn())).toBe(false);
   });
 
   test('returns false when notes contain visible text', () => {
     const state = createStateWithNotes('Keep me');
 
-    expect(removeEmptyNotesCommand(state, jest.fn())).toBe(false);
+    expect(removeEmptyNotesCommand(state, vi.fn())).toBe(false);
   });
 
   test('removes empty notes and dispatches the transaction', () => {
     const state = createStateWithNotes('\u200B');
-    const dispatch = jest.fn();
+    const dispatch = vi.fn();
 
     expect(removeEmptyNotesCommand(state, dispatch)).toBe(true);
     expect(dispatch).toHaveBeenCalled();

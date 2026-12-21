@@ -3,79 +3,141 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {EditorState, Plugin, PluginKey} from 'prosemirror-state';
-import {EditorView} from 'prosemirror-view';
-import {Node, Schema} from 'prosemirror-model';
-import {VideoNodeView} from './ui/VideoNodeView';
-import {VIDEO} from './Constants';
-import {VideoNodeSpec} from './VideoNodeSpec';
-import {EditorFocused} from './ui/CustomNodeView';
-import {ImageUploadCommand} from './ImageUploadCommand';
-import {ImageNodeView} from './ui/ImageNodeView';
-import {ImageNodeSpec} from './ImageNodeSpec';
-import {DarkThemeIcon, LightThemeIcon} from './images';
+import { Extension, Node } from '@tiptap/core';
+import type { Command, RawCommands } from '@tiptap/core';
+import type { DOMOutputSpec, Node as PMNode } from '@tiptap/pm/model';
+
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
+import { VideoNodeView } from './ui/VideoNodeView';
+import { VIDEO } from './Constants';
+import { VideoNodeSpec } from './VideoNodeSpec';
+import { EditorFocused } from './ui/CustomNodeView';
+import { ImageUploadCommand } from './ImageUploadCommand';
+import { createToolbarButtonsPlugin } from '../../core';
+import { ImageNodeView } from './ui/ImageNodeView';
+import { ImageNodeSpec } from './ImageNodeSpec';
+
 const IMAGE = 'image';
 
-export class MultimediaPlugin extends Plugin {
-  _view: EditorView = null;
-  constructor() {
-    super({
-      key: new PluginKey('MultimediaPlugin'),
-      state: {
-        init(_config, _state: EditorState): EditorState {
-          (this as MultimediaPlugin).spec.props.nodeViews[VIDEO] =
-            bindVideoView.bind(this);
-          (this as MultimediaPlugin).spec.props.nodeViews[IMAGE] =
-            bindImageView.bind(this);
-          return _state;
-        },
-        apply(_tr, _state: EditorState): EditorState {
-          return _state;
-        },
+/** Plugin key for the multimedia plugin. */
+export const MULTIMEDIA_PLUGIN_KEY = new PluginKey('MultimediaPlugin');
+
+/**
+ * Tiptap {@link Node} form of {@link ImageNodeSpec}. Preserves the
+ * `image` inline node name, attribute names/defaults, and `img[src]`
+ * parse/serialize behaviour for document compatibility.
+ */
+export const ImageNode = Node.create({
+  name: IMAGE,
+  group: 'inline',
+  inline: true,
+  draggable: true,
+  addAttributes() {
+    return {...ImageNodeSpec.attrs};
+  },
+  parseHTML() {
+    return [...(ImageNodeSpec.parseDOM ?? [])];
+  },
+  renderHTML({node}: {node: PMNode}): DOMOutputSpec {
+    return ImageNodeSpec.toDOM?.(node) ?? ['img', node.attrs];
+  },
+});
+
+/**
+ * Tiptap {@link Node} form of {@link VideoNodeSpec}. Preserves the
+ * `video` inline node name, attribute names/defaults, and `iframe[src]`
+ * parse/serialize behaviour for document compatibility.
+ */
+export const VideoNode = Node.create({
+  name: VIDEO,
+  group: 'inline',
+  inline: true,
+  draggable: true,
+  addAttributes() {
+    return {...VideoNodeSpec.attrs};
+  },
+  parseHTML() {
+    return [...(VideoNodeSpec.parseDOM ?? [])];
+  },
+  renderHTML({node}: {node: PMNode}): DOMOutputSpec {
+    return VideoNodeSpec.toDOM?.(node) ?? ['iframe', node.attrs];
+  },
+});
+
+/**
+ * Creates the raw ProseMirror plugin used by {@link MultimediaExtension}
+ * — registers the {@link ImageNodeView} / {@link VideoNodeView} nodeViews.
+ */
+export function createMultimediaPMPlugin(): Plugin {
+  const nodeViewPlugin = new Plugin({
+    key: MULTIMEDIA_PLUGIN_KEY,
+    props: {
+      nodeViews: {
+        [VIDEO]: bindVideoView,
+        [IMAGE]: bindImageView,
       },
-      props: {
-        nodeViews: {},
-      },
-    });
-  }
+    },
+  });
+  return nodeViewPlugin;
+}
 
-  getEffectiveSchema(schema: Schema): Schema {
-    const nodes = schema.spec.nodes.append({
-      video: VideoNodeSpec,
-      image: ImageNodeSpec,
-    });
-    const marks = schema.spec.marks;
+/**
+ * Tiptap extension for image/video support (ADR-0001).
+ *
+ * Replaces the legacy `MultimediaPlugin` PM-plugin class. It contributes
+ * the `image` and `video` inline nodes (via {@link ImageNode} /
+ * {@link VideoNode}) and registers the {@link ImageNodeView} /
+ * {@link VideoNodeView} nodeViews via {@link createMultimediaPMPlugin}.
+ */
+export const MultimediaExtension = Extension.create({
+  name: 'multimedia',
 
-    return new Schema({
-      nodes: nodes,
-      marks: marks,
-    });
-  }
+  addExtensions() {
+    return [ImageNode, VideoNode];
+  },
 
-    initButtonCommands(theme: string): unknown {
-       let image = null;
-        if ('light' == theme) {
-          image = LightThemeIcon;
-        } else {
-          image = DarkThemeIcon;
-        }
+  addCommands() {
     return {
-      [`[${image}] Insert MultiMedia`] : [
-        {
-          // 'Insert image by URL': new ImageFromURLCommand(),
-          'Upload image from computer': new ImageUploadCommand(),
-          // 'Insert video by URL': new AVFromURLCommand(false),
-          // 'Upload video from computer': new AVUploadCommand(false),
-          // 'Insert audio by URL': new AVFromURLCommand(true),
-          // 'Upload audio from computer': new AVUploadCommand(true),
+      /**
+       * Runs {@link ImageUploadCommand.execute}, which opens the image
+       * upload dialog and inserts the uploaded image.
+       */
+      uploadImage:
+        (): Command =>
+        ({state, dispatch, view}): boolean => {
+          return Boolean(
+            new ImageUploadCommand().execute(state, dispatch, view)
+          );
         },
-      ],
-    };
-  }
+    } as Partial<RawCommands>;
+  },
+
+  addProseMirrorPlugins() {
+    return [
+      createMultimediaPMPlugin(),
+      createToolbarButtonsPlugin('multimediaToolbarButtons', () => ({
+        '[mms] Insert MultiMedia': [
+          {
+            'Upload image from computer': new ImageUploadCommand(),
+          },
+        ],
+      })),
+    ];
+  },
+});
+
+/**
+ * Compatibility factory preserving the legacy `new MultimediaPlugin()`
+ * call shape. Returns a configured {@link MultimediaExtension}; register
+ * the result in the editor's `extensions` array.
+ */
+export function MultimediaPlugin(): Extension {
+  return MultimediaExtension.configure({});
 }
 
 export function bindVideoView(
-  node: Node,
+  node: PMNode,
   view: EditorView,
   curPos: () => number
 ): VideoNodeView {
@@ -83,7 +145,7 @@ export function bindVideoView(
 }
 
 export function bindImageView(
-  node: Node,
+  node: PMNode,
   view: EditorView,
   curPos: () => number
 ): ImageNodeView {

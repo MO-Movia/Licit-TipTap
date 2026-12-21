@@ -3,6 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
+import {Extension} from '@tiptap/core';
 import {
   Schema,
   Slice,
@@ -10,23 +11,27 @@ import {
   Node,
   Attrs,
   Node as PMNode,
-} from 'prosemirror-model';
-import { EditorState, Plugin, Transaction } from 'prosemirror-state';
-import { CAPCOMODE, effectiveSchema, SYSTEMCAPCO } from './editorSchema';
+} from '@tiptap/pm/model';
+import {EditorState, Plugin, Transaction} from '@tiptap/pm/state';
+import {CAPCOMODE, SYSTEMCAPCO} from './editorSchema';
 import {
   CAPCOKEY,
   CAPCO_PLUGIN_KEY,
+  HEADING,
+  IMAGE,
   PARAGRAPH,
   TABLE,
   TABLE_FIGURE,
   TABLE_FIGURE_CAPCO,
 } from './constants';
-import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
-import { CapcoContextMenu } from './capcoContextMenu';
-import { findParentNodeOfTypeClosestToPos } from 'prosemirror-utils';
-import { createPopUp, atViewportCenter } from '../../commands';
-import { CapcoView } from './capcoView';
-import { CAPCO, CapcoRuntime } from './types';
+import {Decoration, DecorationSet, EditorView} from '@tiptap/pm/view';
+import {CapcoMenuModel} from './capcoMenuModel';
+import {findParentNodeOfTypeClosestToPos} from 'prosemirror-utils';
+import {getUiHost} from '../../licit/uiHost';
+import type {UiHandle} from '../../licit/uiHost';
+import {CapcoView} from './capcoView';
+import {CAPCO, CapcoRuntime} from './types';
+import {getChangedRanges} from '../../core/changedRanges';
 import {
   getBlockControlCapco,
   getCapcoString,
@@ -35,15 +40,29 @@ import {
 
 const NONE = 'none';
 const DEFAULT_ALLOWED_NODE_TYPES = [PARAGRAPH, TABLE_FIGURE_CAPCO];
+const ISVALIDATE = 'isValidate';
+
 type NumType = {
   value: number;
 };
 
-type PendingItem = { pos: number; attrs: Attrs; node?: Node; assoc?: number };
+type PendingItem = {pos: number; attrs: Attrs; node?: Node; assoc?: number};
 
 type CapcoPluginState = {
   decorations: DecorationSet;
 };
+
+/**
+ * Node types that receive the `capco` / `isValidate` global attributes —
+ * mirrors the legacy `createCapcoNodeAttributes` list.
+ */
+const CAPCO_NODE_TYPES = [
+  PARAGRAPH,
+  TABLE,
+  TABLE_FIGURE,
+  HEADING,
+  IMAGE,
+];
 
 //  Register once at top of file for getting capco element in the DOM and set the hanging indent width for the paragraph.
 if (!customElements.get('capco-mark')) {
@@ -63,82 +82,206 @@ if (!customElements.get('capco-mark')) {
 }
 
 
-// Plugin which is used in editor
-export class CapcoPlugin extends Plugin<CapcoPluginState> {
-  _popUp = null;
-  cMenu: CapcoContextMenu;
+/**
+ * Tiptap extension that implements the CAPCO classification system.
+ *
+ * Adds `capco` / `isValidate` attributes to paragraph, table,
+ * enhanced_table_figure, heading and image nodes, and registers the
+ * ProseMirror plugin that renders portion-marking decorations and
+ * propagates CAPCO markings on Enter, paste and drag-and-drop.
+ *
+ * This is the Tiptap-native form of the legacy `CapcoPlugin`.
+ * `new CapcoPlugin(mode, defaultCapco, runtime)`
+ * now produces an `Extension` — consumers pass it through
+ * `LicitProps.plugins` unchanged.
+ *
+ * @public
+ */
+export class CapcoPlugin extends Extension {
+  /**
+   * The inner ProseMirror plugin registered by `addProseMirrorPlugins`.
+   * Exposed for tests and for call sites that still need the PM-level
+   * `props`/`spec` surface.
+   */
+  readonly pm: Plugin<CapcoPluginState>;
+
+  _popUp: UiHandle | null = null;
+  cMenu: CapcoMenuModel;
   pendingItems: Array<PendingItem> = [];
   mode: CAPCOMODE;
   defaultCapco: string;
   // Single element instance reused for all measurements
   _rElement: HTMLElement = null;
+  // The editor view this plugin instance is mounted in — set by the PM
+  // plugin `view` hook, cleared on destroy. Used to scope DOM lookups and
+  // measurements to this editor instead of the global document.
+  _view: EditorView = null;
+  // Font metrics cached for a single decoration pass — reset by
+  // `getDecorations`/`getUpdatedDecorations` so theme/font changes are
+  // picked up on the next pass.
+  private _rFont: {
+    fontSize: string;
+    fontFamily: string;
+    fontWeight: string;
+  } | null = null;
   constructor(mode?: CAPCOMODE, defaultCapco?: string, runtime?: CapcoRuntime) {
-    super({
-      key: CAPCO_PLUGIN_KEY,
-      state: {
-        init(_config, state) {
-          return {
-            runtime,
-            decorations: (this as CapcoPlugin).getDecorations(state),
-          };
-        },
-        apply(tr, state, _oldState, newState) {
-          return {
-            ...state,
-            decorations: tr.docChanged
-              ? (this as CapcoPlugin).getDecorations(newState)
-              : state.decorations,
-          };
-        },
-      },
-      props: {
-        nodeViews: {
-          [CAPCO]: bindCapcoView,
-        },
-        handleDOMEvents: {
-          keydown(view, event) {
-            let handled = false;
-            if ('Enter' === event.key) {
-              handled = (this as CapcoPlugin).handleOnEnter(view, event);
-            }
-            return handled;
-          },
-          dragstart(view, _event) {
-            return (this as CapcoPlugin).onDragStart(view);
-          },
-        },
-        handleClick(view, pos, event) {
-          return (this as CapcoPlugin).initMenu(
-            CAPCOKEY,
-            mode,
-            view,
-            event,
-            pos
-          );
-        },
-
-        handlePaste(view, event, slice) {
-          return (this as CapcoPlugin).handleSourceForCapco(view, event, slice);
-        },
-
-        decorations(state) {
-          return this.getState(state)?.decorations;
-        },
-      },
-      appendTransaction(transactions, oldState, newState) {
-        return (this as CapcoPlugin).getPendingTransactions(
-          transactions,
-          oldState,
-          newState
-        );
-      },
-    });
+    super({name: 'capco'});
     mode ??= CAPCOMODE.NONE;
     if (1 < mode.valueOf()) {
       mode = CAPCOMODE.FORCED;
     }
     this.mode = mode;
     this.defaultCapco = defaultCapco ?? SYSTEMCAPCO.TBD;
+    this.pm = this.createPMPlugin(runtime);
+    this.config.addProseMirrorPlugins = () => [this.pm];
+    this.config.addGlobalAttributes = () => [
+      {
+        // Mirrors the legacy `createCapcoNodeAttributes` attr additions:
+        // `capco` (JSON string) and `isValidate` default to `null`, are
+        // parsed from / serialized as the plain `capco` / `isValidate`
+        // DOM attributes.
+        types: CAPCO_NODE_TYPES,
+        attributes: {
+          [CAPCOKEY]: {
+            default: null,
+            parseHTML: (element: HTMLElement): string | null =>
+              element.getAttribute(CAPCOKEY) ?? null,
+            renderHTML: (
+              attributes: Record<string, unknown>
+            ): Record<string, string> => {
+              const capco = attributes[CAPCOKEY];
+              return typeof capco === 'string' ? {[CAPCOKEY]: capco} : {};
+            },
+          },
+          [ISVALIDATE]: {
+            default: null,
+            parseHTML: (element: HTMLElement): string | null =>
+              element.getAttribute(ISVALIDATE) ?? null,
+            renderHTML: (
+              attributes: Record<string, unknown>
+            ): Record<string, string> => {
+              const validate = attributes[ISVALIDATE];
+              return typeof validate === 'string'
+                ? {[ISVALIDATE]: validate}
+                : {};
+            },
+          },
+        },
+      },
+    ];
+  }
+
+  /**
+   * Legacy accessor — the bound `props` of the inner ProseMirror plugin.
+   */
+  get props(): Plugin['props'] {
+    return this.pm.props;
+  }
+
+  /**
+   * Legacy accessor — the `spec` of the inner ProseMirror plugin.
+   */
+  get spec(): Plugin['spec'] {
+    return this.pm.spec;
+  }
+
+  /**
+   * Legacy accessor — resolves this plugin's state from an editor state.
+   * @param state - The editor state.
+   * @returns The plugin state.
+   */
+  getState(state: EditorState): CapcoPluginState {
+    return this.pm.getState(state);
+  }
+
+  /**
+   * Builds the ProseMirror plugin implementing the CAPCO behavior. The
+   * spec is identical to the legacy `CapcoPlugin` constructor — handler
+   * functions delegate to this extension instance via `self`.
+   */
+  private createPMPlugin(runtime?: CapcoRuntime): Plugin<CapcoPluginState> {
+    const pm: Plugin<CapcoPluginState> = new Plugin<CapcoPluginState>({
+      key: CAPCO_PLUGIN_KEY,
+      state: {
+        init: (_config, state) => {
+          return {
+            runtime,
+            decorations: this.getDecorations(state),
+          } as CapcoPluginState;
+        },
+        apply: (tr, state, _oldState, newState) => {
+          if (!tr.docChanged) {
+            return state;
+          }
+          if (tr.getMeta(CAPCO_PLUGIN_KEY)?.forceRescan) {
+            return {...state, decorations: this.getDecorations(newState)};
+          }
+          return {
+            ...state,
+            decorations: this.getUpdatedDecorations(
+              newState,
+              tr,
+              state.decorations
+            ),
+          };
+        },
+      },
+      view: (editorView) => {
+        this._view = editorView;
+        return {
+          destroy: () => {
+            if (this._view === editorView) {
+              this._view = null;
+            }
+            this._rElement?.remove();
+            this._rElement = null;
+            this._rFont = null;
+          },
+        };
+      },
+      props: {
+        nodeViews: {
+          [CAPCO]: bindCapcoView,
+        },
+        handleDOMEvents: {
+          keydown: (view, event) => {
+            let handled = false;
+            if ('Enter' === event.key) {
+              handled = this.handleOnEnter(view, event);
+            }
+            return handled;
+          },
+          dragstart: (view, _event) => {
+            return this.onDragStart(view);
+          },
+        },
+        handleClick: (view, pos, event) => {
+          return this.initMenu(
+            CAPCOKEY,
+            this.mode,
+            view,
+            event,
+            pos
+          );
+        },
+
+        handlePaste: (view, event, slice) => {
+          return this.handleSourceForCapco(view, event, slice);
+        },
+
+        decorations: (state) => {
+          return pm.getState(state)?.decorations;
+        },
+      },
+      appendTransaction: (transactions, oldState, newState) => {
+        return this.getPendingTransactions(
+          transactions,
+          oldState,
+          newState
+        );
+      },
+    });
+    return pm;
   }
 
   onDragStart(view: EditorView): boolean {
@@ -158,7 +301,7 @@ export class CapcoPlugin extends Plugin<CapcoPluginState> {
     _index: number
   ): boolean {
     if (this.isAllowedNode(node)) {
-      this.pendingItems.push({ pos, attrs: this.resetCapco(node), node });
+      this.pendingItems.push({pos, attrs: this.resetCapco(node), node});
     }
     return true;
   }
@@ -326,7 +469,8 @@ export class CapcoPlugin extends Plugin<CapcoPluginState> {
     return trx;
   }
 
-  getDecorations(state) {
+  getDecorations(state: EditorState): DecorationSet {
+    this._rFont = null;
     const decorations: Decoration[] = [];
     state.doc.descendants((node, pos) => {
       if (
@@ -339,6 +483,104 @@ export class CapcoPlugin extends Plugin<CapcoPluginState> {
       }
     });
     return DecorationSet.create(state.doc, decorations);
+  }
+
+  /**
+   * Maps existing decorations through `tr` and recomputes only the
+   * ranges the transaction touched, instead of rescanning the whole
+   * document on every change.
+   *
+   * @param state the new editor state
+   * @param tr the applied transaction
+   * @param decorations the previous decoration set
+   * @returns the updated decoration set
+   */
+  private getUpdatedDecorations(
+    state: EditorState,
+    tr: Transaction,
+    decorations: DecorationSet
+  ): DecorationSet {
+    this._rFont = null;
+    let result = decorations.map(tr.mapping, tr.doc);
+    for (const range of getChangedRanges([tr])) {
+      const {from, to} = this.expandRangeToNodes(
+        state.doc,
+        range.from,
+        range.to
+      );
+      const stale = result.find(from, to);
+      if (0 < stale.length) {
+        result = result.remove(stale);
+      }
+      const fresh: Decoration[] = [];
+      state.doc.nodesBetween(from, to, (node, pos) => {
+        if (
+          node.isBlock &&
+          this.isAllowedNode(node) &&
+          !this.isNodeInsideTable(state, pos) &&
+          !this.isSpecialTableHeader(node)
+        ) {
+          this.addBlockDecoratoration(node, state, pos, fresh);
+        }
+        return true;
+      });
+      if (0 < fresh.length) {
+        result = result.add(state.doc, fresh);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Expands a changed range so the nodes touched at either boundary are
+   * fully covered. Widget decorations sit at a node's content start
+   * (`pos + 1`) or end (`pos + nodeSize`), and inline
+   * `nodeBefore`/`nodeAfter` only cover the same-marked text run — inside
+   * formatted text they miss the block boundaries where the widgets live,
+   * which would leave the stale widget in place while a fresh one is added.
+   * Zero-width ranges from pure attribute changes (`setNodeMarkup`) at a
+   * document boundary fall back to sibling expansion.
+   *
+   * @param doc the document in post-transaction coordinates
+   * @param from range start
+   * @param to range end
+   * @returns the expanded range
+   */
+  private expandRangeToNodes(
+    doc: PMNode,
+    from: number,
+    to: number
+  ): {from: number; to: number} {
+    const size = doc.content.size;
+    const f = Math.max(0, Math.min(from, size));
+    const t = Math.max(0, Math.min(to, size));
+    let newFrom = f;
+    let newTo = t;
+    const $f = doc.resolve(f);
+    if ($f.depth > 0) {
+      newFrom = Math.min(newFrom, $f.before($f.depth));
+      newTo = Math.max(newTo, $f.after($f.depth));
+    } else {
+      if ($f.nodeBefore) {
+        newFrom = Math.min(newFrom, f - $f.nodeBefore.nodeSize);
+      }
+      if ($f.nodeAfter) {
+        newTo = Math.max(newTo, f + $f.nodeAfter.nodeSize);
+      }
+    }
+    const $t = doc.resolve(t);
+    if ($t.depth > 0) {
+      newFrom = Math.min(newFrom, $t.before($t.depth));
+      newTo = Math.max(newTo, $t.after($t.depth));
+    } else {
+      if ($t.nodeBefore) {
+        newFrom = Math.min(newFrom, t - $t.nodeBefore.nodeSize);
+      }
+      if ($t.nodeAfter) {
+        newTo = Math.max(newTo, t + $t.nodeAfter.nodeSize);
+      }
+    }
+    return {from: newFrom, to: newTo};
   }
 
   private addBlockDecoratoration(
@@ -416,60 +658,55 @@ export class CapcoPlugin extends Plugin<CapcoPluginState> {
     ].join('-');
   }
 
-  shouldRescanDecorations(tr: Transaction): boolean {
-    if (tr.getMeta(CAPCO_PLUGIN_KEY)?.forceRescan) {
-      return true;
-    }
-
-    return tr.steps.some((step) => {
-      const stepJSON = step.toJSON();
-      if (stepJSON.stepType === 'replace') {
-        return true;
-      }
-      if (stepJSON.stepType === 'replaceAround') {
-        return !this.isMarkupOnlyReplaceAroundStep(stepJSON);
-      }
-      return false;
-    });
-  }
-
-  isMarkupOnlyReplaceAroundStep(stepJSON): boolean {
-    return (
-      stepJSON.from + 1 === stepJSON.gapFrom &&
-      stepJSON.to - 1 === stepJSON.gapTo &&
-      stepJSON.insert === 1 &&
-      stepJSON.structure === true
-    );
-  }
-
   setForceRescanMeta(tr: Transaction): Transaction {
     return typeof tr.setMeta === 'function'
-      ? tr.setMeta(CAPCO_PLUGIN_KEY, { forceRescan: true })
+      ? tr.setMeta(CAPCO_PLUGIN_KEY, {forceRescan: true})
       : tr;
   }
-  measureCapcoWidth(capcoMark) {
+  measureCapcoWidth(capcoMark: HTMLElement): number {
     const text = capcoMark.textContent;
     if (!text) return 0;
 
     const rulerElement = this.getOrCreateTempCapcoElement();
-
-    // Copy font styles from capcoMark to rulerElement
-    const computedStyle = globalThis.getComputedStyle(
-      document.querySelector('.ProseMirror') || document.body
-    );
-    rulerElement.style.fontSize = computedStyle.fontSize;
-    rulerElement.style.fontFamily = computedStyle.fontFamily;
-    rulerElement.style.fontWeight = computedStyle.fontWeight;
+    const font = this.getRulerFont();
+    rulerElement.style.fontSize = font.fontSize;
+    rulerElement.style.fontFamily = font.fontFamily;
+    rulerElement.style.fontWeight = font.fontWeight;
 
     rulerElement.textContent = text;
     return Math.ceil(rulerElement.getBoundingClientRect().width);
   }
 
+  /**
+   * Font metrics for the ruler element, read from this plugin's own editor
+   * DOM (`view.dom` is the `.ProseMirror` element) rather than a
+   * document-wide query that could hit a different editor instance.
+   * Cached per decoration pass.
+   * @returns The resolved font properties to apply to the ruler.
+   */
+  private getRulerFont(): {
+    fontSize: string;
+    fontFamily: string;
+    fontWeight: string;
+  } {
+    if (!this._rFont) {
+      const source = this._view?.dom ?? document.body;
+      const computedStyle = globalThis.getComputedStyle(source);
+      this._rFont = {
+        fontSize: computedStyle.fontSize,
+        fontFamily: computedStyle.fontFamily,
+        fontWeight: computedStyle.fontWeight,
+      };
+    }
+    return this._rFont;
+  }
+
   getOrCreateTempCapcoElement(): HTMLElement {
-    if (this._rElement && document.body.contains(this._rElement)) {
+    const doc = this._view?.dom.ownerDocument ?? document;
+    if (this._rElement && doc.body.contains(this._rElement)) {
       return this._rElement;
     }
-    const ruler = document.createElement('span');
+    const ruler = doc.createElement('span');
     ruler.style.cssText = `
             visibility: hidden;
             position: absolute;
@@ -478,7 +715,7 @@ export class CapcoPlugin extends Plugin<CapcoPluginState> {
             top: -9999px;
             left: -9999px;
         `;
-    document.body.appendChild(ruler);
+    doc.body.appendChild(ruler);
     this._rElement = ruler;
     return ruler;
   }
@@ -492,7 +729,19 @@ export class CapcoPlugin extends Plugin<CapcoPluginState> {
       TS: 'Top Secret',
       CUI: 'Controlled Unclassified Information',
     };
-    return capcoString[capco] || capco;
+    if (capcoString[capco]) {
+      return capcoString[capco];
+    }
+    // Handle portion markings with controls (e.g. "U//LES", "S//REL TO USA")
+    const slashIndex = capco.indexOf('//');
+    if (slashIndex > 0) {
+      const baseClass = capco.substring(0, slashIndex);
+      const mapped = capcoString[baseClass];
+      if (mapped) {
+        return mapped + capco.substring(slashIndex);
+      }
+    }
+    return capco;
   }
 
   handleOnEnter(view: EditorView, _event: KeyboardEvent): boolean {
@@ -535,7 +784,7 @@ export class CapcoPlugin extends Plugin<CapcoPluginState> {
     return handled;
   }
 
-  getCursorPosition(e: MouseEvent): { x: number; y: number } {
+  getCursorPosition(e: MouseEvent): {x: number; y: number} {
     let posx = 0;
     let posy = 0;
     if (e.pageX || e.pageY) {
@@ -557,7 +806,7 @@ export class CapcoPlugin extends Plugin<CapcoPluginState> {
     };
   }
   initMenu(
-    key: string,
+    _key: string,
     mode: CAPCOMODE,
     view: EditorView,
     event: MouseEvent,
@@ -573,28 +822,33 @@ export class CapcoPlugin extends Plugin<CapcoPluginState> {
       (event.target as HTMLElement)?.classList.contains('ProseMirror-widget')
     ) {
       handled = true;
-      const viewPops = {
-        capcoKey: key,
+      const ui = getUiHost(view.state);
+      if (!ui?.openCapcoMenu) {
+        return handled;
+      }
+      const model = new CapcoMenuModel({
         editorView: view,
-        selectedCapco: '',
-        position: this.getPosition(event),
         pos: pos,
-        cursorPosition: this.getCursorPosition(event),
-      };
-      this._popUp = createPopUp(CapcoContextMenu, viewPops, {
-        anchor: event?.currentTarget,
-        autoDismiss: false,
-        position: atViewportCenter,
-        onClose: (_val) => {
+        close: () => {
           this._popUp?.close();
           this._popUp = null;
         },
+      });
+      void model.buildMenuItems().then((items) => {
+        this._popUp =
+          ui.openCapcoMenu?.({
+            contextPos: this.getPosition(event),
+            items,
+            onClose: () => {
+              this._popUp = null;
+            },
+          }) ?? null;
       });
     }
     return handled;
   }
 
-  getPosition(e: MouseEvent): { x: number; y: number } {
+  getPosition(e: MouseEvent): {x: number; y: number} {
     const viewportWidth = window.innerWidth;
     const viewportHeight = window.innerHeight;
     const popupWidth = 280; // Approximate width of your popup
@@ -624,11 +878,11 @@ export class CapcoPlugin extends Plugin<CapcoPluginState> {
     posx = Math.max(0, posx);
     posy = Math.max(0, posy);
 
-    return { x: posx, y: posy };
+    return {x: posx, y: posy};
   }
 
   containsStart(e: MouseEvent, view: EditorView, pos?: NumType): boolean {
-    const { start, startCoords, resolvedPos, found } = this.getStartPos(
+    const {start, startCoords, resolvedPos, found} = this.getStartPos(
       e.clientX,
       e.clientY,
       view
@@ -776,7 +1030,7 @@ export class CapcoPlugin extends Plugin<CapcoPluginState> {
   getCapcoFromSlice(slice: Slice): string | null {
     let capco: string | null = null;
     if (this.mode !== CAPCOMODE.NONE &&
-      slice.content?.childCount !== 0
+      slice.content?.childCount
     ) {
       // Copy full paragraph, the pasted paragraph shall have same CAPCO.
       // target line is in length - 3 always.
@@ -837,21 +1091,23 @@ export class CapcoPlugin extends Plugin<CapcoPluginState> {
           capco = this.defaultCapco;
         }
         const pos = this.findNodeIndexPos(view.state.doc, source).pos;
-        this.pendingItems.push({
-          pos,
-          attrs: this.resetCapco(orgSlice, capco),
-        });
+        if (pos >= 0) {
+          this.pendingItems.push({
+            pos,
+            attrs: this.resetCapco(orgSlice, capco),
+          });
+        }
       }
     }
     // continue with normal process.
     return false;
   }
 
-  findNodeIndexPos(doc: Node, n: Node): { index: number; pos: number } {
-    let found = { index: -1, pos: -1 };
+  findNodeIndexPos(doc: Node, n: Node): {index: number; pos: number} {
+    let found = {index: -1, pos: -1};
     doc.descendants((node: Node, pos: number, _parent: Node, index: number) => {
       if (n === node) {
-        found = { index, pos };
+        found = {index, pos};
       }
       return true;
     });
@@ -872,6 +1128,7 @@ export class CapcoPlugin extends Plugin<CapcoPluginState> {
 
     const capcoColors: Record<string, string> = {
       UNCLASSIFIED: '#006E3A', // green
+      U: '#006E3A', // green
       CONFIDENTIAL: '#0000FF', // blue
       C: '#0000FF', // blue
       'CONTROLLED UNCLASSIFIED INFORMATION': '#990099', // purple
@@ -899,11 +1156,17 @@ export class CapcoPlugin extends Plugin<CapcoPluginState> {
       }
 
       const colorKey = capcoText.toUpperCase();
+      // For portion markings with controls (e.g. "U//LES", "S//REL TO USA"),
+      // fall back to the base classification before "//" for color lookup.
+      const baseClassKey = colorKey.split('//')[0];
+      const resolvedColorKey = capcoColors[colorKey]
+        ? colorKey
+        : baseClassKey;
       if (
         [TABLE_FIGURE_CAPCO, TABLE_FIGURE].includes(nodeType) &&
-        capcoColors[colorKey]
+        capcoColors[resolvedColorKey]
       ) {
-        capcoMark.style.color = capcoColors[colorKey];
+        capcoMark.style.color = capcoColors[resolvedColorKey];
         capcoMark.style.textTransform = 'uppercase';
       }
     }
@@ -912,11 +1175,6 @@ export class CapcoPlugin extends Plugin<CapcoPluginState> {
   showHideCapco(_state: EditorState, textContent: string): string {
     if (!textContent.trim()) return NONE;
     return this.mode === CAPCOMODE.FORCED ? '' : NONE;
-  }
-
-  // Plugin method that supplies plugin schema to editor
-  getEffectiveSchema(schema: Schema): Schema {
-    return effectiveSchema(schema);
   }
 }
 

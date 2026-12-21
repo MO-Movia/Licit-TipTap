@@ -3,66 +3,49 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import * as React from 'react';
-import {EditorState, Transaction} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
-import {EditorView} from 'prosemirror-view';
-import {Editor} from '@tiptap/react';
-import {StarterKit} from '@tiptap/starter-kit';
-import {Table} from '@tiptap/extension-table';
-import {CellSelection, selectionCell, setCellAttr} from 'prosemirror-tables';
+import { EditorState, Transaction } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { EditorView } from '@tiptap/pm/view';
+import { Editor } from '@tiptap/core';
+import { StarterKit } from '@tiptap/starter-kit';
+import { Table } from '@tiptap/extension-table';
+import { CellSelection, selectionCell, setCellAttr } from '@tiptap/pm/tables';
 import TableColorCommand from './tableColorCommand';
-import { createPopUp } from '../../commands';
-import {TableRowEx} from '../extensions/tableRowEx';
-import {TableCellEx} from '../extensions/tableCellEx';
-import {TableHeaderEx} from '../extensions/tableHeaderEx';
+import { getUiHost } from '../uiHost';
+import { TableRowEx } from '../extensions/tableRowEx';
+import { TableCellEx } from '../extensions/tableCellEx';
+import { TableHeaderEx } from '../extensions/tableHeaderEx';
 
-jest.mock('../../commands', () => {
-  // define inside the factory → safe from hoisting issues
-  const createPopUpMock = jest
-    .fn()
-    .mockImplementation(
-      (
-        _Component: unknown,
-        _props: unknown,
-        opts: { onClose?: (v: string) => void }
-      ) => {
-        return {
-          close: jest.fn((_value: unknown) => opts.onClose?.('mocked value')),
-        };
-      }
-    );
+import type { Mock } from 'vitest';
+vi.mock('../uiHost', () =>
+  mockModule(() => ({
+    getUiHost: vi.fn(() => ({
+      promptColor: vi.fn(() => Promise.resolve('mocked value')),
+    })),
+  }))
+);
 
-  const actual =
-    jest.requireActual<typeof import('../../commands')>('../../commands');
+vi.mock('../../commands/runtimePlugin', () =>
+  mockModule(() => ({
+    getEditorRuntime: vi.fn(() => 'mockRuntime'),
+    createRuntimePlugin: vi.fn(() => ({})),
+    RUNTIME_PLUGIN_KEY: {},
+  }))
+);
 
-  return {
-    ...actual,
-    createPopUp: createPopUpMock,
-    atAnchorRight: jest.fn(),
-    RuntimeService: { Runtime: 'mockRuntime' },
-  };
-});
+vi.mock('@tiptap/pm/tables', () =>
+  mockModule(async () => {
+    const actual = await vi.importActual('@tiptap/pm/tables');
 
-// Mock color-picker import
-jest.mock('@modusoperandi/color-picker', () => ({
-  ColorEditor: jest.fn(),
-}));
-
-jest.mock('prosemirror-tables', () => {
-  const actual =
-    jest.requireActual<typeof import('prosemirror-tables')>(
-      'prosemirror-tables'
-    );
-
-  return {
-    ...actual,
-    setCellAttr: jest.fn(() => jest.fn(() => false)),
-  };
-});
+    return {
+      ...actual,
+      setCellAttr: vi.fn(() => vi.fn(() => false)),
+    };
+  })
+);
 
 // A typed synthetic mouseenter event
-interface FakeReactEvent extends React.SyntheticEvent {
+interface FakeReactEvent extends Event {
   readonly type: string;
   readonly currentTarget: EventTarget & HTMLElement;
 }
@@ -71,19 +54,19 @@ describe('TableColorCommand (typed)', () => {
   let command: TableColorCommand;
   let mockState: EditorState;
   let mockTransform: Transform;
-  let dispatchMock: jest.Mock;
+  let dispatchMock: Mock;
   let viewMock: EditorView;
 
   beforeEach(() => {
     mockState = {} as EditorState;
     mockTransform = {} as Transform;
-    dispatchMock = jest.fn();
+    dispatchMock = vi.fn();
     viewMock = {} as EditorView;
-    (setCellAttr as jest.Mock).mockReturnValue(jest.fn(() => false));
+    (setCellAttr as Mock).mockReturnValue(vi.fn(() => false));
 
     command = new TableColorCommand('backgroundColor');
 
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('should initialize attribute', () => {
@@ -117,21 +100,21 @@ describe('TableColorCommand (typed)', () => {
     expect(command.shouldRespondToUIEvent(evtClick)).toBe(false);
   });
 
- it('should return true when selection is inside a table', () => {
-  const mockState = {
-    selection: {
-      $from: {
-        depth: 3,
-        node: (depth: number) =>
-          depth === 1
-            ? { type: { name: 'table' } }
-            : { type: { name: 'paragraph' } },
+  it('should return true when selection is inside a table', () => {
+    const mockState = {
+      selection: {
+        $from: {
+          depth: 3,
+          node: (depth: number) =>
+            depth === 1
+              ? { type: { name: 'table' } }
+              : { type: { name: 'paragraph' } },
+        },
       },
-    },
-  };
+    };
 
-  expect(command.isEnabled(mockState as unknown as EditorState)).toBe(true);
-});
+    expect(command.isEnabled(mockState as unknown as EditorState)).toBe(true);
+  });
 
   it('returns undefined when target invalid', async () => {
     const badEvent = {
@@ -149,10 +132,7 @@ describe('TableColorCommand (typed)', () => {
     expect(result).toBeUndefined();
   });
 
-  it('should replace existing popup when opening again', async () => {
-    const close = jest.fn();
-    command._popUp = {close, update: jest.fn()};
-
+  it('resolves with the host prompt result', async () => {
     const evt: FakeReactEvent = {
       type: 'mouseenter',
       currentTarget: document.createElement('div'),
@@ -164,14 +144,13 @@ describe('TableColorCommand (typed)', () => {
       viewMock,
       evt
     );
-    const call = (createPopUp as jest.Mock).mock.calls[0];
-    const options = call[2];
-    options.onClose('mocked value');
 
-    expect(close).toHaveBeenCalledWith(undefined);
-    expect(createPopUp).toHaveBeenCalled();
-    expect(command._popUp).toBeNull();
+    expect(command._pending).toBe(true);
     await expect(promise).resolves.toBe('mocked value');
+    expect(command._pending).toBe(false);
+    expect((getUiHost as Mock).mock.results[0].value.promptColor).toHaveBeenCalledWith(
+      expect.objectContaining({ variant: 'table' })
+    );
   });
 
   it('returns false when hex undefined', () => {
@@ -189,14 +168,14 @@ describe('TableColorCommand (typed)', () => {
   });
 
   it('calls setCellAttr when hex provided', () => {
-    const setCellAttrCommandMock = jest.fn(() => false);
-    (setCellAttr as jest.Mock).mockReturnValue(setCellAttrCommandMock);
+    const setCellAttrCommandMock = vi.fn(() => false);
+    (setCellAttr as Mock).mockReturnValue(setCellAttrCommandMock);
 
     const result = command.executeWithUserInput(
       mockState,
       dispatchMock,
       viewMock,
-      {color: '#333333'}
+      { color: '#333333' }
     );
 
     expect(setCellAttr).toHaveBeenCalledWith('backgroundColor', '#333333');
@@ -209,7 +188,7 @@ describe('TableColorCommand (typed)', () => {
 
   it('routes a border picker result through the supplied dispatch', () => {
     command = new TableColorCommand('borderColor');
-    const setCellBordersSpy = jest
+    const setCellBordersSpy = vi
       .spyOn(command, 'setCellBorders')
       .mockReturnValue(true);
 
@@ -232,7 +211,7 @@ describe('TableColorCommand (typed)', () => {
 
   it('routes a border picker result through the active editor view', () => {
     command = new TableColorCommand('borderColor');
-    const setCellBordersSpy = jest
+    const setCellBordersSpy = vi
       .spyOn(command, 'setCellBorders')
       .mockReturnValue(true);
     const hex = { color: '#333333', selectedPosition: ['Top', 'Bottom'] };
@@ -253,29 +232,25 @@ describe('TableColorCommand (typed)', () => {
     expect(result).toBe(true);
   });
 
-
-  it('cancel closes popup if exists', () => {
-    const close = jest.fn();
-    command._popUp = {close, update: jest.fn()};
+  it('cancel clears the pending prompt flag', () => {
+    command._pending = true;
 
     command.cancel();
-    expect(close).toHaveBeenCalledWith(undefined);
-    expect(command._popUp).toBeNull();
+    expect(command._pending).toBe(false);
   });
 
-  it('cancel does nothing when no popup', () => {
-    command._popUp = null;
+  it('cancel does nothing when no prompt is pending', () => {
+    command._pending = false;
     expect(() => command.cancel()).not.toThrow();
   });
 
-  it('should clear popup and resolve value when onClose is triggered', async () => {
+  it('should set pending flag while the host prompt is open', async () => {
     const div = document.createElement('div');
 
-    // Prepare event
     const event = {
       type: 'mouseenter',
       currentTarget: div,
-    } as unknown as React.SyntheticEvent;
+    } as unknown as Event;
 
     const promise = command.waitForUserInput(
       mockState,
@@ -284,37 +259,25 @@ describe('TableColorCommand (typed)', () => {
       event
     );
 
-    // Extract the call arguments for createPopUp
-    const call = (createPopUp as jest.Mock).mock.calls[0];
-    const options = call[2];
-
-    expect(options).toHaveProperty('onClose');
-    expect(options.autoDismiss).toBe(true);
-    const onClose = options.onClose!;
-    expect(command._popUp).not.toBeNull();
-    onClose('close-value');
-    expect(command._popUp).toBeNull();
-    await expect(promise).resolves.toBe('close-value');
+    expect(command._pending).toBe(true);
+    await expect(promise).resolves.toBe('mocked value');
+    expect(command._pending).toBe(false);
   });
 });
 
 describe('TableColorCommand border attributes', () => {
   let editor: Editor;
 
-  beforeEach(() => {
-    const actualSetCellAttr = jest.requireActual<
-      typeof import('prosemirror-tables')
-    >('prosemirror-tables').setCellAttr;
-    (setCellAttr as jest.Mock).mockImplementation(actualSetCellAttr);
+  beforeEach(async () => {
+    const actualSetCellAttr = (
+      await vi.importActual<typeof import('@tiptap/pm/tables')>(
+        '@tiptap/pm/tables'
+      )
+    ).setCellAttr;
+    (setCellAttr as Mock).mockImplementation(actualSetCellAttr);
 
     editor = new Editor({
-      extensions: [
-        StarterKit,
-        Table,
-        TableRowEx,
-        TableHeaderEx,
-        TableCellEx,
-      ],
+      extensions: [StarterKit, Table, TableRowEx, TableHeaderEx, TableCellEx],
       content: {
         type: 'doc',
         content: [
@@ -336,7 +299,7 @@ describe('TableColorCommand border attributes', () => {
                     content: [
                       {
                         type: 'paragraph',
-                        content: [{type: 'text', text: 'Header'}],
+                        content: [{ type: 'text', text: 'Header' }],
                       },
                     ],
                   },
@@ -352,7 +315,7 @@ describe('TableColorCommand border attributes', () => {
                     content: [
                       {
                         type: 'paragraph',
-                        content: [{type: 'text', text: 'Body'}],
+                        content: [{ type: 'text', text: 'Body' }],
                       },
                     ],
                   },
@@ -400,7 +363,7 @@ describe('TableColorCommand border attributes', () => {
         editor.state,
         (tr) => editor.view.dispatch(tr as Transaction),
         editor.view,
-        {color: '#ff0000', selectedPosition: ['Top', 'Bottom']}
+        { color: '#ff0000', selectedPosition: ['Top', 'Bottom'] }
       )
     ).toBe(true);
 
@@ -431,7 +394,7 @@ describe('TableColorCommand border attributes', () => {
 
   it('renders all border sides on a freshly inserted table cell', () => {
     editor.commands.setContent('<p>Before table</p>');
-    expect(editor.commands.insertTable({rows: 2, cols: 2})).toBe(true);
+    expect(editor.commands.insertTable({ rows: 2, cols: 2 })).toBe(true);
     expect(editor.commands.setCellAttribute('verticalAlign', 'top')).toBe(true);
 
     const command = new TableColorCommand('borderColor');
@@ -474,7 +437,7 @@ describe('TableColorCommand border attributes', () => {
         editor.state,
         (tr) => editor.view.dispatch(tr as Transaction),
         editor.view,
-        {color: '#ff0000', selectedPosition: []}
+        { color: '#ff0000', selectedPosition: [] }
       )
     ).toBe(false);
     expect(editor.getJSON()).toEqual(before);
@@ -489,7 +452,7 @@ describe('TableColorCommand border attributes', () => {
         editor.state,
         (tr) => editor.view.dispatch(tr as Transaction),
         editor.view,
-        {color: '#00ff00'}
+        { color: '#00ff00' }
       )
     ).toBe(true);
 
@@ -523,7 +486,7 @@ describe('TableColorCommand border attributes', () => {
                   content: [
                     {
                       type: 'paragraph',
-                      content: [{type: 'text', text: 'Above'}],
+                      content: [{ type: 'text', text: 'Above' }],
                     },
                   ],
                 },
@@ -543,7 +506,7 @@ describe('TableColorCommand border attributes', () => {
                   content: [
                     {
                       type: 'paragraph',
-                      content: [{type: 'text', text: 'Below'}],
+                      content: [{ type: 'text', text: 'Below' }],
                     },
                   ],
                 },
@@ -571,7 +534,7 @@ describe('TableColorCommand border attributes', () => {
         editor.state,
         (tr) => editor.view.dispatch(tr as Transaction),
         editor.view,
-        {color: '#ff0000', selectedPosition: ['Top']}
+        { color: '#ff0000', selectedPosition: ['Top'] }
       )
     ).toBe(true);
 

@@ -3,9 +3,9 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {EditorState, Transaction} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
-import {EditorView} from 'prosemirror-view';
+import {EditorState, Transaction} from '@tiptap/pm/state';
+import {Transform} from '@tiptap/pm/transform';
+import {EditorView} from '@tiptap/pm/view';
 
 import splitListItem from '../splitListItem';
 import { UICommand } from '../../core';
@@ -43,7 +43,7 @@ class ListSplitCommand extends UICommand {
     _state: EditorState,
     _dispatch?: (tr: Transform) => void,
     _view?: EditorView,
-    _event?: React.SyntheticEvent
+    _event?: Event
   ): Promise<PromiseConstructor> {
     return Promise.resolve(null);
   }

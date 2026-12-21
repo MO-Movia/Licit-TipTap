@@ -4,18 +4,19 @@
  */
 
 import { createSliceManager } from './slice';
-import { EditorView } from 'prosemirror-view';
-import { EditorState, Transaction } from 'prosemirror-state';
-import { Node } from 'prosemirror-model';
+import { EditorView } from '@tiptap/pm/view';
+import { EditorState, Transaction } from '@tiptap/pm/state';
+import { Node } from '@tiptap/pm/model';
 import { FloatRuntime, SliceModel } from './model';
 
+import type { Mocked } from 'vitest';
 describe('createSliceManager', () => {
-  let runtimeMock: jest.Mocked<FloatRuntime>;
+  let runtimeMock: Mocked<FloatRuntime>;
   let manager: ReturnType<typeof createSliceManager>;
 
   beforeEach(() => {
     runtimeMock = {
-      createSlice: jest.fn().mockResolvedValue({
+      createSlice: vi.fn().mockResolvedValue({
         id: '999',
         source: 'mock',
         from: 'mock-from',
@@ -26,7 +27,7 @@ describe('createSliceManager', () => {
         ids: ['mock-id'],
       }),
 
-      retrieveSlices: jest.fn().mockResolvedValue([
+      retrieveSlices: vi.fn().mockResolvedValue([
         {
           id: '1',
           source: 'doc-1',
@@ -39,14 +40,13 @@ describe('createSliceManager', () => {
         },
       ]),
 
-      insertInfoIconFloat: jest.fn(),
-      insertCitationFloat: jest.fn(),
-      insertReference: jest.fn(),
-    } as unknown as jest.Mocked<FloatRuntime>;
+      insertInfoIconFloat: vi.fn(),
+      insertCitationFloat: vi.fn(),
+      insertReference: vi.fn(),
+    } as unknown as Mocked<FloatRuntime>;
 
     manager = createSliceManager(runtimeMock);
   });
-
 
   it('should initialize with empty slice list', () => {
     expect(manager.getDocSlices()).toEqual([]);
@@ -70,7 +70,11 @@ describe('createSliceManager', () => {
   });
 
   it('should add new slice to cache', () => {
-    const slice = { id: 3, source: 'doc-3', from: 'node-3' } as unknown as SliceModel;
+    const slice = {
+      id: 3,
+      source: 'doc-3',
+      from: 'node-3',
+    } as unknown as SliceModel;
     const updated = manager.addSliceToList(slice);
 
     expect(updated).toContainEqual(slice);
@@ -118,10 +122,10 @@ describe('createSliceManager', () => {
   });
 
   it('should set slice attrs on matching nodes', () => {
-    const mockDispatch = jest.fn();
+    const mockDispatch = vi.fn();
 
     const mockTr = {
-      setNodeMarkup: jest.fn().mockReturnThis(),
+      setNodeMarkup: vi.fn().mockReturnThis(),
     } as unknown as Transaction;
 
     const mockNode = {
@@ -152,7 +156,7 @@ describe('createSliceManager', () => {
     });
 
     // 👇 spy on the mockTr instance
-    const setNodeMarkupSpy = jest.spyOn(mockTr, 'setNodeMarkup');
+    const setNodeMarkupSpy = vi.spyOn(mockTr, 'setNodeMarkup');
 
     manager.setSliceAttrs(mockView);
 
@@ -161,7 +165,7 @@ describe('createSliceManager', () => {
       undefined,
       expect.objectContaining({
         isDeco: expect.objectContaining({ isSlice: true }),
-      }),
+      })
     );
     expect(mockDispatch).toHaveBeenCalledWith(mockTr);
 
@@ -169,9 +173,9 @@ describe('createSliceManager', () => {
   });
 
   it('should leave nodes unchanged when no slice source node matches', () => {
-    const mockDispatch = jest.fn();
+    const mockDispatch = vi.fn();
     const mockTr = {
-      setNodeMarkup: jest.fn().mockReturnThis(),
+      setNodeMarkup: vi.fn().mockReturnThis(),
     } as unknown as Transaction;
     const mockNode = {
       attrs: { objectId: 'node-2' },

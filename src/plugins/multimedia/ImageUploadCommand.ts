@@ -3,12 +3,12 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {EditorState} from 'prosemirror-state';
-import React from 'react';
+import {EditorState} from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 
 import {ImageSourceCommand} from './ImageSourceCommand';
-import {ImageUploadEditor} from './ui/ImageUploadEditor';
-import {Transform} from 'prosemirror-transform';
+import { getUiHost } from '../../licit/uiHost';
+import {Transform} from '@tiptap/pm/transform';
 
 export class ImageUploadCommand extends ImageSourceCommand {
   isEnabled = (state: EditorState): boolean => {
@@ -19,8 +19,16 @@ export class ImageUploadCommand extends ImageSourceCommand {
     return false;
   };
 
-  getEditor(): typeof React.Component {
-    return ImageUploadEditor;
+  /**
+   * Prompts for an image upload through the host UI.
+   * @param view - The editor view.
+   * @returns The prompt result.
+   */
+  promptUserInput(view?: EditorView): Promise<unknown> {
+    return (
+      getUiHost(view?.state)?.promptImageUpload?.({}) ??
+      Promise.resolve(undefined)
+    );
   }
 
   executeCustomStyleForTable(

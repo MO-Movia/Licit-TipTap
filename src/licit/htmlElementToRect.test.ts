@@ -5,19 +5,20 @@
 
 import htmlElementToRect, { Rect } from './htmlElementToRect';
 
+import type { Mock } from 'vitest';
 // Mock HTMLElement and its methods
 describe('htmlElementToRect', () => {
   let mockHTMLElement: HTMLElement;
 
   beforeEach(() => {
     mockHTMLElement = document.createElement('div');
-    mockHTMLElement.getBoundingClientRect = jest.fn();
+    mockHTMLElement.getBoundingClientRect = vi.fn();
   });
 
   it('should correctly convert HTML element bounding rect to Rect type', () => {
     // Mocking the return value of getBoundingClientRect
     const mockRect = { left: 100, top: 200, width: 300, height: 400 };
-    (mockHTMLElement.getBoundingClientRect as jest.Mock).mockReturnValue(mockRect);
+    (mockHTMLElement.getBoundingClientRect as Mock).mockReturnValue(mockRect);
 
     // Call the function
     const result: Rect = htmlElementToRect(mockHTMLElement);
@@ -33,7 +34,7 @@ describe('htmlElementToRect', () => {
 
   it('should handle a div with zero dimensions', () => {
     const mockRect = { left: 0, top: 0, width: 0, height: 0 };
-    (mockHTMLElement.getBoundingClientRect as jest.Mock).mockReturnValue(mockRect);
+    (mockHTMLElement.getBoundingClientRect as Mock).mockReturnValue(mockRect);
 
     const result: Rect = htmlElementToRect(mockHTMLElement);
 
@@ -47,7 +48,7 @@ describe('htmlElementToRect', () => {
 
   it('should handle a div with negative position values', () => {
     const mockRect = { left: -50, top: -100, width: 200, height: 150 };
-    (mockHTMLElement.getBoundingClientRect as jest.Mock).mockReturnValue(mockRect);
+    (mockHTMLElement.getBoundingClientRect as Mock).mockReturnValue(mockRect);
 
     const result: Rect = htmlElementToRect(mockHTMLElement);
 
@@ -61,7 +62,7 @@ describe('htmlElementToRect', () => {
 
   it('should handle a div with large position and size values', () => {
     const mockRect = { left: 10000, top: 10000, width: 1000, height: 1000 };
-    (mockHTMLElement.getBoundingClientRect as jest.Mock).mockReturnValue(mockRect);
+    (mockHTMLElement.getBoundingClientRect as Mock).mockReturnValue(mockRect);
 
     const result: Rect = htmlElementToRect(mockHTMLElement);
 

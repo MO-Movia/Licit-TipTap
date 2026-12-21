@@ -9,12 +9,13 @@ import { consolidateListNodes } from './consolidateListNodes';
 import { isListNode } from './isListNode';
 import { transformAndPreserveTextSelection } from './transformAndPreserveTextSelection';
 
-import { EditorState, Transaction } from 'prosemirror-state';
+import { EditorState, Transaction } from '@tiptap/pm/state';
 import { BLOCKQUOTE, HEADING, LIST_ITEM, PARAGRAPH } from './NodeNames';
-import { Fragment, Schema } from 'prosemirror-model';
-import { Transform } from 'prosemirror-transform';
-import { EditorView } from 'prosemirror-view';
+import { Fragment, Schema } from '@tiptap/pm/model';
+import { Transform } from '@tiptap/pm/transform';
+import { EditorView } from '@tiptap/pm/view';
 import { getSelectionRange, isColumnCellSelected, getSelectedCellPositions, findParagraphsInNode } from './isNodeSelectionForNodeType';
+import { getCustomStyleByName } from '../plugins/custom-styles/customStyle';
 
 const MIN_INDENT_LEVEL = 0;
 const MAX_INDENT_LEVEL = 7;
@@ -47,7 +48,10 @@ export function updateIndentLevel(
     if (positions.length > 0) {
       for (const pos of positions) {
         const node = tr.doc.nodeAt(pos);
-        if (!node) return;
+        // `continue`, not `return`: a bare `return` exits the whole
+        // function yielding `undefined`, and IndentCommand.execute then
+        // dereferences `trx.docChanged` on it — a TypeError.
+        if (!node) continue;
         findParagraphsInNode(node, pos, (paraNode, paraPos) => {
           if (allowedNodeTypes.has(paraNode.type)) {
             tr = setNodeIndentMarkup(state, tr, paraPos, delta, view).tr;
@@ -106,12 +110,14 @@ export function setListNodeIndent(
     return tr;
   }
 
-  const indentNew = String(clamp(
+  const indentNew = clamp(
     MIN_INDENT_LEVEL,
     Number(listNode.attrs.indent) + delta,
-    MAX_INDENT_LEVEL)
+    MAX_INDENT_LEVEL
   );
-  if (indentNew === listNode.attrs.indent) {
+  // The `indent` attr is number-typed — compare numerically so legacy
+  // string-valued attrs don't trigger a needless setNodeMarkup.
+  if (indentNew === Number(listNode.attrs.indent)) {
     return tr;
   }
 
@@ -186,7 +192,7 @@ export function setListNodeIndent(
 }
 
 export function setNodeIndentMarkup(
-  _state: EditorState,
+  state: EditorState,
   tr: Transform,
   pos: number,
   delta: number,
@@ -200,20 +206,28 @@ export function setNodeIndentMarkup(
   if (!node) {
     return { tr, docChanged: retVal };
   }
-  const indent = String(clamp(
+  // When `attrs.indent` is unset the paragraph renders at its resolved
+  // style's indent (emitted as data-indent), so indent more/less must
+  // continue from that level — as if the attr were already set to it.
+  const attrIndent = node.attrs.indent;
+  const baseIndent =
+    attrIndent === null || attrIndent === undefined || Number(attrIndent) === 0
+      ? Number(getCustomStyleByName(node.attrs.styleName, state)?.styles?.indent || 0)
+      : Number(attrIndent);
+  const indent = clamp(
     MIN_INDENT_LEVEL,
-    Number(node.attrs.indent || 0) + delta,
-    MAX_INDENT_LEVEL)
+    baseIndent + delta,
+    MAX_INDENT_LEVEL
   );
 
-  if (indent === node.attrs.indent) {
+  if (indent === baseIndent) {
     return { tr, docChanged: false };
   }
+  // `indent` is a plain user-override attr — the `overriddenIndent*` attrs
+  // no longer exist.
   const nodeAttrs = {
     ...node.attrs,
-    indent,
-    overriddenIndent: indent != node.attrs.indent,
-    overriddenIndentValue: (indent === node.attrs.indent) ? null : indent
+    indent
   };
   tr = tr.setNodeMarkup(pos, node.type, nodeAttrs, node.marks);
   return { tr, docChanged: true };

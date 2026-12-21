@@ -3,11 +3,17 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { toggleList, unwrapNodesFromListInternal, wrapItemsWithListInternal, wrapNodesWithList, wrapNodesWithListInternal } from './toggleList';
-import { Node, NodeType, Schema } from 'prosemirror-model';
-import { Transform } from 'prosemirror-transform';
+import {
+  toggleList,
+  unwrapNodesFromListInternal,
+  wrapItemsWithListInternal,
+  wrapNodesWithList,
+  wrapNodesWithListInternal,
+} from './toggleList';
+import { Node, NodeType, Schema } from '@tiptap/pm/model';
+import { Transform } from '@tiptap/pm/transform';
 import { SelectionMemo } from './transformAndPreserveTextSelection';
-import { EditorState, TextSelection } from 'prosemirror-state';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
 
 describe('toggleList', () => {
   let schema;
@@ -104,16 +110,16 @@ describe('toggleList', () => {
     const mySchema = new Schema({
       nodes: {
         doc: {
-          attrs: {lineSpacing: {default: 'test'}},
+          attrs: { lineSpacing: { default: 'test' } },
           content: 'block+',
         },
         paragraph: {
-          attrs: {lineSpacing: {default: 'test'}},
+          attrs: { lineSpacing: { default: 'test' } },
           content: 'text*',
           group: 'block',
         },
         heading: {
-          attrs: {lineSpacing: {default: 'test'}},
+          attrs: { lineSpacing: { default: 'test' } },
           content: 'text*',
           group: 'block',
           defining: true,
@@ -123,12 +129,12 @@ describe('toggleList', () => {
           group: 'block',
         },
         list_item: {
-          attrs: {lineSpacing: {default: 'test'}},
+          attrs: { lineSpacing: { default: 'test' } },
           content: 'paragraph',
           defining: true,
         },
         blockquote: {
-          attrs: {lineSpacing: {default: 'test'}},
+          attrs: { lineSpacing: { default: 'test' } },
           content: 'block+',
           group: 'block',
         },
@@ -140,32 +146,36 @@ describe('toggleList', () => {
 
     // Create a dummy document using the defined schema
     const dummyDoc = mySchema.node('doc', null, [
-      mySchema.node('heading', {lineSpacing: 'test'}, [
+      mySchema.node('heading', { lineSpacing: 'test' }, [
         mySchema.text('Heading 1'),
       ]),
-      mySchema.node('paragraph', {lineSpacing: 'test'}, [
+      mySchema.node('paragraph', { lineSpacing: 'test' }, [
         mySchema.text('This is a paragraph'),
       ]),
-      mySchema.node('bullet_list', {lineSpacing: 'test'}, [
-        mySchema.node('list_item', {lineSpacing: 'test'}, [
-          mySchema.node('paragraph', {lineSpacing: 'test'}, [
+      mySchema.node('bullet_list', { lineSpacing: 'test' }, [
+        mySchema.node('list_item', { lineSpacing: 'test' }, [
+          mySchema.node('paragraph', { lineSpacing: 'test' }, [
             mySchema.text('List item 1'),
           ]),
         ]),
-        mySchema.node('list_item', {lineSpacing: 'test'}, [
-          mySchema.node('paragraph', {lineSpacing: 'test'}, [
+        mySchema.node('list_item', { lineSpacing: 'test' }, [
+          mySchema.node('paragraph', { lineSpacing: 'test' }, [
             mySchema.text('List item 2'),
           ]),
         ]),
       ]),
-      mySchema.node('blockquote', {lineSpacing: 'test'}, [
-        mySchema.node('paragraph', {lineSpacing: 'test'}, [
+      mySchema.node('blockquote', { lineSpacing: 'test' }, [
+        mySchema.node('paragraph', { lineSpacing: 'test' }, [
           mySchema.text('This is a blockquote'),
         ]),
       ]),
     ]);
     const tr = {
-      selection: { from: 0, to: 1 },doc:dummyDoc,setSelection:()=>{return tr;}
+      selection: { from: 0, to: 1 },
+      doc: dummyDoc,
+      setSelection: () => {
+        return tr;
+      },
     } as unknown as Transform;
     const listNodeType = {} as unknown as NodeType;
     const test = toggleList(tr, schema, listNodeType, 'bold');
@@ -173,7 +183,8 @@ describe('toggleList', () => {
   });
   it('should handle toggleList', () => {
     const tr = {
-      selection: { from: 1, to: 2 }, doc: dummyDoc
+      selection: { from: 1, to: 2 },
+      doc: dummyDoc,
     } as unknown as Transform;
     const listNodeType = {} as unknown as NodeType;
     const test = toggleList(tr, schema, listNodeType, 'bold');
@@ -181,7 +192,9 @@ describe('toggleList', () => {
   });
   it('should handle toggleList when selecton.from is 0 and to is not 0', () => {
     const tr = {
-      selection: { from: 10, to: 1 }, doc: dummyDoc, setSelection:()=>{}
+      selection: { from: 10, to: 1 },
+      doc: dummyDoc,
+      setSelection: () => {},
     } as unknown as Transform;
     const listNodeType = {} as unknown as NodeType;
     const test = toggleList(tr, schema, listNodeType, 'bold');
@@ -190,7 +203,10 @@ describe('toggleList', () => {
 
   describe('wrapItemsWithListInternal', () => {
     const items = [
-      { node: { id: 1, name: 'Node 1', marks: 'fg' } as unknown as Node, pos: 2 },
+      {
+        node: { id: 1, name: 'Node 1', marks: 'fg' } as unknown as Node,
+        pos: 2,
+      },
     ];
 
     it('should wrap items with a list', () => {
@@ -239,7 +255,9 @@ describe('toggleList', () => {
           },
         },
       } as unknown as Transform;
-      const sc = { nodes: { paragraph: {}, list_item: {} } } as unknown as Schema;
+      const sc = {
+        nodes: { paragraph: {}, list_item: {} },
+      } as unknown as Schema;
       const list_node = {} as unknown as NodeType;
 
       const test = wrapItemsWithListInternal(tr, sc, list_node, items, '');
@@ -269,7 +287,9 @@ describe('toggleList', () => {
         },
         doc: dummyDoc,
       } as unknown as Transform;
-      const sc = { nodes: { paragraph: {}, list_item: {} } } as unknown as Schema;
+      const sc = {
+        nodes: { paragraph: {}, list_item: {} },
+      } as unknown as Schema;
       const list_node = {} as unknown as NodeType;
 
       const test = wrapItemsWithListInternal(tr, sc, list_node, items, '');
@@ -311,9 +331,9 @@ describe('toggleList', () => {
       // Create a document using the schema.
 
       const doc1 = sampleDocument;
-      jest
-        .spyOn(doc1, 'nodeAt')
-        .mockReturnValueOnce({ attrs: { id: {} } } as unknown as Node);
+      vi.spyOn(doc1, 'nodeAt').mockReturnValueOnce({
+        attrs: { id: {} },
+      } as unknown as Node);
       const tr = {
         setNodeMarkup: (_a) => {
           return {
@@ -331,7 +351,9 @@ describe('toggleList', () => {
         },
         doc: dummyDoc,
       } as unknown as Transform;
-      const sc = { nodes: { paragraph: {}, list_item: {} } } as unknown as Schema;
+      const sc = {
+        nodes: { paragraph: {}, list_item: {} },
+      } as unknown as Schema;
       const list_node = {} as unknown as NodeType;
 
       const test = wrapItemsWithListInternal(tr, sc, list_node, items, '');
@@ -341,7 +363,9 @@ describe('toggleList', () => {
 
     it('should return initial transform when items array is empty', () => {
       const tr = {} as unknown as Transform;
-      const sc = { nodes: { paragraph: {}, list_item: {} } } as unknown as Schema;
+      const sc = {
+        nodes: { paragraph: {}, list_item: {} },
+      } as unknown as Schema;
       const list_node = {} as unknown as NodeType;
       const test = wrapItemsWithListInternal(tr, sc, list_node, [], '');
       expect(test).toBe(tr);
@@ -352,12 +376,12 @@ describe('toggleList', () => {
     it('returns original transform when no listable nodes are found', () => {
       const localSchema = new Schema({
         nodes: {
-          doc: {content: 'block+'},
-          paragraph: {content: 'text*', group: 'block'},
-          table: {content: 'table_row+', group: 'block'},
-          table_row: {content: 'table_cell+'},
-          table_cell: {content: 'paragraph+'},
-          text: {group: 'inline'},
+          doc: { content: 'block+' },
+          paragraph: { content: 'text*', group: 'block' },
+          table: { content: 'table_row+', group: 'block' },
+          table_row: { content: 'table_cell+' },
+          table_cell: { content: 'paragraph+' },
+          text: { group: 'inline' },
         },
       });
       const doc = localSchema.node('doc', null, [
@@ -375,9 +399,9 @@ describe('toggleList', () => {
         selection: TextSelection.create(doc, 1, Math.max(1, doc.content.size)),
       });
       const state = {
-        tr: editorState.tr,
+        tr: editorState.tr as unknown as Transform,
         schema: localSchema,
-      } as SelectionMemo;
+      };
       const listNodeType = localSchema.nodes.paragraph;
       const result = wrapNodesWithListInternal(state, listNodeType, 'disc');
       expect(result).toBe(state.tr);
@@ -386,16 +410,16 @@ describe('toggleList', () => {
     it('handles list nodes and paragraphs when wrapping', () => {
       const localSchema = new Schema({
         nodes: {
-          doc: {content: 'block+'},
-          paragraph: {content: 'text*', group: 'block'},
-          heading: {content: 'text*', group: 'block'},
-          bullet_list: {content: 'list_item+', group: 'block'},
-          ordered_list: {content: 'list_item+', group: 'block'},
-          list_item: {content: 'paragraph', group: 'block'},
-          table: {content: 'table_row+', group: 'block'},
-          table_row: {content: 'table_cell+'},
-          table_cell: {content: 'paragraph+'},
-          text: {group: 'inline'},
+          doc: { content: 'block+' },
+          paragraph: { content: 'text*', group: 'block' },
+          heading: { content: 'text*', group: 'block' },
+          bullet_list: { content: 'list_item+', group: 'block' },
+          ordered_list: { content: 'list_item+', group: 'block' },
+          list_item: { content: 'paragraph', group: 'block' },
+          table: { content: 'table_row+', group: 'block' },
+          table_row: { content: 'table_cell+' },
+          table_cell: { content: 'paragraph+' },
+          text: { group: 'inline' },
         },
       });
       const doc = localSchema.node('doc', null, [
@@ -419,7 +443,10 @@ describe('toggleList', () => {
         doc,
         selection: TextSelection.create(doc, 1, Math.max(1, doc.content.size)),
       });
-      const memoWithTr = {tr: state.tr, schema: localSchema} as SelectionMemo;
+      const memoWithTr = {
+        tr: state.tr as unknown as Transform,
+        schema: localSchema,
+      };
       const listNodeType = localSchema.nodes.ordered_list;
       const result = wrapNodesWithListInternal(
         memoWithTr,
@@ -495,13 +522,21 @@ describe('wrapNodesWithListInternal', () => {
         ]),
       ]),
     ]);
-    dummyDoc.nodeAt = () => { return {} as unknown as Node; };
+    dummyDoc.nodeAt = () => {
+      return {} as unknown as Node;
+    };
     const tr = {
-      selection: { from: 1, to: 2 }, doc: dummyDoc, setNodeMarkup: () => {
+      selection: { from: 1, to: 2 },
+      doc: dummyDoc,
+      setNodeMarkup: () => {
         return {
-          selection: { from: 1, to: 2 }, doc: dummyDoc, setNodeMarkup: () => { return {}; }
+          selection: { from: 1, to: 2 },
+          doc: dummyDoc,
+          setNodeMarkup: () => {
+            return {};
+          },
         } as unknown as Transform;
-      }
+      },
     } as unknown as Transform;
     const memo = { tr: tr, schema: mySchema };
     expect(wrapNodesWithListInternal(memo, null, 'test')).toBeDefined();
@@ -572,28 +607,45 @@ describe('unwrapNodesFromListInternal', () => {
         ]),
       ]),
     ]);
-    dummyDoc.nodeAt = () => { return {} as unknown as Node; };
+    dummyDoc.nodeAt = () => {
+      return {} as unknown as Node;
+    };
     const trA = {
-      selection: { from: 1, to: 2 }, doc: null, setNodeMarkup: () => {
+      selection: { from: 1, to: 2 },
+      doc: null,
+      setNodeMarkup: () => {
         return {
-          selection: { from: 1, to: 2 }, doc: dummyDoc, setNodeMarkup: () => { return {}; }
+          selection: { from: 1, to: 2 },
+          doc: dummyDoc,
+          setNodeMarkup: () => {
+            return {};
+          },
         } as unknown as Transform;
-      }
+      },
     } as unknown as Transform;
     const memo = { tr: trA, schema: mySchema };
     expect(unwrapNodesFromListInternal(memo, 0)).toBeDefined();
 
-
-
-    dummyDoc.nodeAt = () => { return {} as unknown as Node; };
+    dummyDoc.nodeAt = () => {
+      return {} as unknown as Node;
+    };
     const trAb = {
-      selection: { from: 1, to: 2 }, doc: dummyDoc, setNodeMarkup: () => {
+      selection: { from: 1, to: 2 },
+      doc: dummyDoc,
+      setNodeMarkup: () => {
         return {
-          selection: { from: 1, to: 2 }, doc: dummyDoc, setNodeMarkup: () => { return {}; }
+          selection: { from: 1, to: 2 },
+          doc: dummyDoc,
+          setNodeMarkup: () => {
+            return {};
+          },
         } as unknown as Transform;
-      }
+      },
     } as unknown as Transform;
-    const memo1 = { tr: trAb, schema: {nodes:[]} } as unknown as SelectionMemo;
+    const memo1 = {
+      tr: trAb,
+      schema: { nodes: [] },
+    } as unknown as SelectionMemo;
     expect(unwrapNodesFromListInternal(memo1, 0)).toBeDefined();
   });
 });
@@ -662,20 +714,28 @@ describe('wrapNodesWithList', () => {
         ]),
       ]),
     ]);
-    dummyDoc.nodeAt = () => { return {} as unknown as Node; };
+    dummyDoc.nodeAt = () => {
+      return {} as unknown as Node;
+    };
     const tr = {
-      getMeta: () => { return {}; },
-      selection: { from: 1, to: 2 }, doc: dummyDoc, setNodeMarkup: () => {
+      getMeta: () => {
+        return {};
+      },
+      selection: { from: 1, to: 2 },
+      doc: dummyDoc,
+      setNodeMarkup: () => {
         return {
-          selection: { from: 1, to: 2 }, doc: dummyDoc, setNodeMarkup: () => { return {}; }
+          selection: { from: 1, to: 2 },
+          doc: dummyDoc,
+          setNodeMarkup: () => {
+            return {};
+          },
         } as unknown as Transform;
-      }
+      },
     } as unknown as Transform;
     expect(wrapNodesWithList(tr, mySchema, null, 'test')).toBeDefined();
   });
 });
-
-
 
 describe('wrapNodesWithListInternal with nodetype', () => {
   let mockMemo;
@@ -685,18 +745,15 @@ describe('wrapNodesWithListInternal with nodetype', () => {
   beforeEach(() => {
     mockTransaction = {
       doc: {
-        nodesBetween: jest.fn((_from, _to, callback) => {
-          callback(
-            { type: { name: 'paragraph' }, attrs: {}, marks: [] },
-            0
-          );
+        nodesBetween: vi.fn((_from, _to, callback) => {
+          callback({ type: { name: 'paragraph' }, attrs: {}, marks: [] }, 0);
         }),
       },
       selection: {
         from: 0,
         to: 1,
       },
-      setNodeMarkup: jest.fn().mockReturnThis(),
+      setNodeMarkup: vi.fn().mockReturnThis(),
     };
 
     mockSchema = {
@@ -718,7 +775,6 @@ describe('wrapNodesWithListInternal with nodetype', () => {
     expect(result).toBe(mockTransaction);
   });
   it('should wrap paragraph nodes with list correctly (case 2)', () => {
-
     const mySchema = new Schema({
       nodes: {
         doc: { content: 'block+' },
@@ -759,15 +815,36 @@ describe('wrapNodesWithListInternal with nodetype', () => {
           content: [
             {
               type: 'list_item',
-              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'First item' }] }],
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'First item' }],
+                },
+              ],
             },
             {
               type: 'list_item',
-              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Second item', marks: [{ type: 'strong' }] }] }],
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [
+                    {
+                      type: 'text',
+                      text: 'Second item',
+                      marks: [{ type: 'strong' }],
+                    },
+                  ],
+                },
+              ],
             },
             {
               type: 'list_item',
-              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Third item' }] }],
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'Third item' }],
+                },
+              ],
             },
           ],
         },
@@ -777,14 +854,13 @@ describe('wrapNodesWithListInternal with nodetype', () => {
     // Convert JSON into a ProseMirror Node
     const docNode = mySchema.nodeFromJSON(jsonDoc);
 
-
     mockTransaction = {
       doc: docNode,
       selection: {
         from: 0,
         to: 14,
       },
-      setNodeMarkup: jest.fn().mockReturnThis(),
+      setNodeMarkup: vi.fn().mockReturnThis(),
     };
     mockMemo = {
       schema: mockSchema,
@@ -796,7 +872,7 @@ describe('wrapNodesWithListInternal with nodetype', () => {
   });
 
   it('should return original transaction if no valid nodes are found', () => {
-    mockTransaction.doc.nodesBetween = jest.fn((_from, _to, callback) => {
+    mockTransaction.doc.nodesBetween = vi.fn((_from, _to, callback) => {
       callback({ type: { name: 'image' } }, 0);
     });
     const list_node = {} as unknown as NodeType;
@@ -806,13 +882,17 @@ describe('wrapNodesWithListInternal with nodetype', () => {
 
   it('should handle newselection and modify the range', () => {
     const list_node = {} as unknown as NodeType;
-  wrapNodesWithListInternal(mockMemo, list_node, 'disc', null);
+    wrapNodesWithListInternal(mockMemo, list_node, 'disc', null);
 
-    expect(mockTransaction.doc.nodesBetween).toHaveBeenCalledWith(0, 1, expect.any(Function));
+    expect(mockTransaction.doc.nodesBetween).toHaveBeenCalledWith(
+      0,
+      1,
+      expect.any(Function)
+    );
   });
 
   it('should not modify the transaction if no valid lists are found', () => {
-    mockTransaction.doc.nodesBetween = jest.fn((_from, _to, callback) => {
+    mockTransaction.doc.nodesBetween = vi.fn((_from, _to, callback) => {
       callback({ type: { name: 'heading' } }, 0);
     });
     const list_node = {} as unknown as NodeType;

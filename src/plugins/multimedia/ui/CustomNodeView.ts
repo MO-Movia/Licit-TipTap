@@ -3,13 +3,11 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Node} from 'prosemirror-model';
-import {Decoration, EditorView, NodeView} from 'prosemirror-view';
-import React from 'react';
-import {EditorRuntime, EditorVideoRuntime} from '../Types';
+import { Node } from '@tiptap/pm/model';
+import { Decoration, EditorView, NodeView } from '@tiptap/pm/view';
+import { EditorRuntime, EditorVideoRuntime } from '../Types';
 
-import {SelectionObserver} from './SelectionObserver';
-import {createRoot, Root} from 'react-dom/client';
+import { SelectionObserver } from './SelectionObserver';
 
 export type EditorFocused = EditorView & {
   focused: boolean;
@@ -26,47 +24,113 @@ export type NodeViewProps = {
   focused: boolean;
 };
 
+/**
+ * Contract for the plain-DOM view rendered inside a {@link CustomNodeView}'s
+ * `dom`. Replaces the React component rendered by the old implementation.
+ */
+export interface CustomNodeViewBody {
+  /** Root element appended to the node view's `dom`. */
+  readonly el: HTMLElement;
+  /** Called with a fresh props snapshot whenever they change. */
+  update?(props: NodeViewProps): void;
+  /** Called once after `el` has been inserted into `dom`. */
+  mounted?(): void;
+  /** Called when the node view is destroyed. */
+  destroy?(): void;
+}
+
 // Standard className for selected node.
 const SELECTED_NODE_CLASS_NAME = 'ProseMirror-selectednode';
 
-const mountedViews = new Set<CustomNodeView>();
-const pendingViews = new Set<CustomNodeView>();
+/**
+ * Per-editor registry of mounted/pending node views plus the observers
+ * that track them. Kept in a {@link WeakMap} keyed by `EditorView` so
+ * multiple editors on one page don't cross-talk (selection changes in
+ * one editor re-render node views in another) and a destroyed editor's
+ * state is garbage-collected with the view.
+ */
+export type ViewRegistry = {
+  mountedViews: Set<CustomNodeView>;
+  pendingViews: Set<CustomNodeView>;
+  mutationObserver: MutationObserver;
+  selectionObserver: SelectionObserver;
+};
 
-export function onMutation(_mutations, observer: MutationObserver): void {
-  const root = document.body;
-  if (!root) {
-    return;
+const registries = new WeakMap<EditorView, ViewRegistry>();
+
+/**
+ * Returns the {@link ViewRegistry} for `editorView`, creating it (and its
+ * observers) on first use.
+ * @param editorView - The owning editor view.
+ * @returns The registry for that editor.
+ */
+function getRegistry(editorView: EditorView): ViewRegistry {
+  const existing = registries.get(editorView);
+  if (existing) {
+    return existing;
   }
+  const registry: ViewRegistry = {
+    mountedViews: new Set(),
+    pendingViews: new Set(),
+    mutationObserver: new MutationObserver((_mutations, observer) =>
+      onMutation(registry, observer)
+    ),
+    selectionObserver: new SelectionObserver((_entries, observer) =>
+      onSelection(registry, observer)
+    ),
+  };
+  registries.set(editorView, registry);
+  return registry;
+}
 
+/**
+ * MutationObserver callback — mounts pending views once their `dom` lands in
+ * the document and prunes removed views; disconnects when nothing is left.
+ * @param registry - The owning editor's view registry.
+ * @param observer - The observing MutationObserver.
+ */
+export function onMutation(
+  registry: ViewRegistry,
+  observer: MutationObserver
+): void {
   const mountingViews = [];
-  for (const view of pendingViews) {
+  for (const view of registry.pendingViews) {
     const el = view.dom;
-    if (root.contains(el)) {
-      pendingViews.delete(view);
+    if (el.isConnected) {
+      registry.pendingViews.delete(view);
       mountingViews.push(view);
-      view.__renderReactComponent();
+      view.__renderViewBody();
     }
   }
 
-  for (const view of mountedViews) {
+  for (const view of registry.mountedViews) {
     const el: Element = view.dom;
-    if (!root.contains(el)) {
-      mountedViews.delete(view);
+    if (!el.isConnected) {
+      registry.mountedViews.delete(view);
     }
   }
 
   for (const view of mountingViews) {
-    mountedViews.add(view);
+    registry.mountedViews.add(view);
   }
 
-  if (mountedViews.size === 0) {
+  if (registry.mountedViews.size === 0) {
     observer.disconnect();
   }
 }
 
 // Workaround to get in-selection views selected.
 // See https://discuss.prosemirror.net/t/copy-selection-issue-with-the-image-node/1673/2;
-export function onSelection(_entries: [], observer: SelectionObserver): void {
+/**
+ * SelectionObserver callback — toggles `ProseMirror-selectednode` on the
+ * owning editor's mounted views covered by the current DOM selection.
+ * @param registry - The owning editor's view registry.
+ * @param observer - The observing SelectionObserver.
+ */
+export function onSelection(
+  registry: ViewRegistry,
+  observer: SelectionObserver
+): void {
   if (!globalThis.getSelection) {
     console.warn('globalThis.getSelection() is not supported');
     observer.disconnect();
@@ -80,7 +144,7 @@ export function onSelection(_entries: [], observer: SelectionObserver): void {
     return;
   }
 
-  for (const view of mountedViews) {
+  for (const view of registry.mountedViews) {
     const el = view.dom;
     if (selection.containsNode(el)) {
       view.selectNode();
@@ -89,25 +153,23 @@ export function onSelection(_entries: [], observer: SelectionObserver): void {
     }
   }
 
-  if (mountedViews.size === 0) {
+  if (registry.mountedViews.size === 0) {
     observer.disconnect();
   }
 }
 
-const selectionObserver = new SelectionObserver(onSelection);
-const mutationObserver = new MutationObserver(onMutation);
-
-// This implements the `NodeView` interface and renders a Node with a react
-// Component.
+// This implements the `NodeView` interface and renders a Node with a plain
+// DOM view body (see {@link CustomNodeViewBody}).
 // https://prosemirror.net/docs/ref/#view.NodeView
 // https://github.com/ProseMirror/prosemirror-view/blob/master/src/viewdesc.js#L429
 export class CustomNodeView implements NodeView {
   dom: HTMLElement;
-  _onClick: () => void;
+  _onClick: (() => void) | undefined;
   props: NodeViewProps;
-  reactRoot: Root | null = null; // Declare reactRoot
+  _viewBody: CustomNodeViewBody | null = null;
   _selected: boolean;
   _lastRenderedProps: NodeViewProps | null;
+  _registry: ViewRegistry;
   constructor(
     node: Node,
     editorView: EditorFocused,
@@ -129,25 +191,32 @@ export class CustomNodeView implements NodeView {
     dom.onclick = this._onClick;
     this.props.dom = dom;
 
-    this.reactRoot = null; // To store the root instance
     this._lastRenderedProps = null;
-    pendingViews.add(this);
-    if (pendingViews.size === 1) {
+    const registry = getRegistry(editorView);
+    this._registry = registry;
+    registry.pendingViews.add(this);
+    if (registry.pendingViews.size === 1) {
       // Observe the editorview's dom insteadof root document so that
       // if multiple instances of editor in a page shouldn't cross-talk
-      mutationObserver.observe(/*document*/ editorView.dom, {
+      registry.mutationObserver.observe(/*document*/ editorView.dom, {
         childList: true,
         subtree: true,
       });
-      selectionObserver.observe(/*document*/ editorView.dom);
+      // `selectionchange` only fires on `document`, so listeners must
+      // attach to the editor's ownerDocument while the selection is
+      // resolved against the editor dom.
+      registry.selectionObserver.observe(
+        editorView.dom,
+        editorView.dom.ownerDocument
+      );
     }
 
     queueMicrotask(() => {
-      if (!pendingViews.delete(this)) {
+      if (!registry.pendingViews.delete(this)) {
         return;
       }
-      this.__renderReactComponent();
-      mountedViews.add(this);
+      this.__renderViewBody();
+      registry.mountedViews.add(this);
     });
   }
 
@@ -159,11 +228,11 @@ export class CustomNodeView implements NodeView {
     };
     // Only re-render if the node actually changed
     if (this._shouldUpdate(oldNode, node)) {
-      this.__renderReactComponent();
+      this.__renderViewBody();
     }
     return true;
   }
-  _shouldUpdate(oldNode, newNode) {
+  _shouldUpdate(oldNode: Node, newNode: Node): boolean {
     // Check if node attributes changed (this is a shallow comparison)
     // For deep comparison, you might need to compare individual attributes
     const oldAttrs = oldNode?.attrs;
@@ -199,7 +268,7 @@ export class CustomNodeView implements NodeView {
     this.dom.classList.add(SELECTED_NODE_CLASS_NAME);
     // Only re-render if selection state changed
     if (!wasSelected) {
-      this.__renderReactComponent();
+      this.__renderViewBody();
     }
   }
 
@@ -210,7 +279,7 @@ export class CustomNodeView implements NodeView {
     this.dom.classList.remove(SELECTED_NODE_CLASS_NAME);
     // Only re-render if selection state changed
     if (wasSelected) {
-      this.__renderReactComponent();
+      this.__renderViewBody();
     }
   }
 
@@ -221,9 +290,18 @@ export class CustomNodeView implements NodeView {
     throw new Error('not implemented');
   }
 
-  // This should be overwrite by subclass.
-  renderReactComponent(): React.ReactElement {
+  // This should be overwritten by subclass: it creates the DOM view body
+  // rendered inside `this.dom` (the old `renderReactComponent` hook).
+  createViewBody(_props: NodeViewProps): CustomNodeViewBody {
     throw new Error('not implemented');
+  }
+
+  /**
+   * Legacy name kept for callers written against the React-based
+   * implementation. Returns the DOM view body; callers own the result.
+   */
+  renderReactComponent(): CustomNodeViewBody {
+    return this.createViewBody(this.props);
   }
 
   destroy(): void {
@@ -232,25 +310,23 @@ export class CustomNodeView implements NodeView {
     // sub-class may override this method.
     // When destroying the node view, remove from the set.
     // FIX: This solves the image missing issue.
-    pendingViews.delete(this);
-    mountedViews.delete(this);
+    this._registry?.pendingViews.delete(this);
+    this._registry?.mountedViews.delete(this);
     this.cleanup();
   }
 
-  cleanup() {
-    if (this.reactRoot) {
-      this.reactRoot.unmount(); // Properly unmount the React root
-      this.reactRoot = null;
-    }
+  cleanup(): void {
+    this._viewBody?.destroy?.();
+    this._viewBody = null;
     this._lastRenderedProps = null;
   }
 
-  __renderReactComponent(): void {
-    const {editorView, getPos} = this.props;
+  __renderViewBody(): void {
+    const { editorView, getPos } = this.props;
     let selected = false;
     let focused = false;
     if (editorView?.state?.selection) {
-      const {from} = editorView.state.selection;
+      const { from } = editorView.state.selection;
       const pos = getPos();
       selected = this._selected;
       // logic: if the node is selected, it's focused (if the editor has focus).
@@ -269,12 +345,16 @@ export class CustomNodeView implements NodeView {
     // Update the props with new selection/focus state
     this.props.selected = selected;
     this.props.focused = focused;
-    // Initialize React root if needed
-    if (!this.reactRoot) {
-      this.reactRoot = createRoot(this.dom);
+    // The body receives a snapshot so later mutations of `this.props` do not
+    // leak into what it last rendered (matching React's props spread).
+    const nextProps = { ...this.props };
+    if (!this._viewBody) {
+      this._viewBody = this.createViewBody(nextProps);
+      this.dom.appendChild(this._viewBody.el);
+      this._viewBody.mounted?.();
+    } else {
+      this._viewBody.update?.(nextProps);
     }
-    // Render the React component
-    this.reactRoot.render(this.renderReactComponent());
     // Store the props we just rendered for comparison next time
     this._lastRenderedProps = {
       ...this.props,

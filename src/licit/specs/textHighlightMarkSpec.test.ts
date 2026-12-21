@@ -1,115 +1,122 @@
 /**
  * @license MIT
- * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
+ * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import TextHighlightMarkSpec from './textHighlightMarkSpec'; // Adjust the import path as needed
-import { toCSSColor, isTransparent } from '../toCSSColor'; // Adjust the import path as needed
-import { Mark, ParseRule } from 'prosemirror-model';
+import TextHighlightMark from './textHighlightMarkSpec';
+import { MARK_TEXT_HIGHLIGHT } from '../../commands/MarkNames';
+import { toCSSColor, isTransparent } from '../toCSSColor';
+import type { Mark, ParseRule, DOMOutputSpec } from '@tiptap/pm/model';
 
+import type { Mock } from 'vitest';
 // Mocking `toCSSColor` and `isTransparent` for testing purposes
-jest.mock('../toCSSColor', () => ({
-  toCSSColor: jest.fn(),
-  isTransparent: jest.fn(),
-}));
+vi.mock('../toCSSColor', () =>
+  mockModule(() => ({
+    toCSSColor: vi.fn(),
+    isTransparent: vi.fn(),
+  }))
+);
 
 interface HighlightAttrs {
   highlightColor: string;
-  overridden: boolean;
 }
 
-describe('TextHighlightMarkSpec', () => {
+const parseRules =
+  TextHighlightMark.config.parseHTML?.call(TextHighlightMark.config) ?? [];
+const renderHTML = (mark: Mark): DOMOutputSpec =>
+  TextHighlightMark.config.renderHTML?.call(TextHighlightMark.config, {
+    mark,
+    HTMLAttributes: {},
+  }) as DOMOutputSpec;
 
-  describe('parseDOM', () => {
-   it('should extract background color and set overridden to false', () => {
-    const rule = TextHighlightMarkSpec.parseDOM?.find(
-      (r: ParseRule) => r.tag === 'span[style*=background-color]'
-    );
-    if (!rule) throw new Error('parseDOM rule for background-color not found');
+describe('TextHighlightMark', () => {
+  describe('parseHTML', () => {
+    it('should extract the background color', () => {
+      const rule = parseRules.find(
+        (r: ParseRule) => r.tag === 'span[style*=background-color]'
+      );
+      if (!rule)
+        throw new Error('parseHTML rule for background-color not found');
 
-    const span = document.createElement('span');
-    span.style.backgroundColor = 'rgb(255, 0, 0)';
+      const span = document.createElement('span');
+      span.style.backgroundColor = 'rgb(255, 0, 0)';
 
-    (toCSSColor as jest.Mock).mockReturnValue('#ff0000');
-    (isTransparent as jest.Mock).mockReturnValue(false);
+      (toCSSColor as Mock).mockReturnValue('#ff0000');
+      (isTransparent as Mock).mockReturnValue(false);
 
-    const getAttrs = rule.getAttrs as (dom: HTMLElement) => HighlightAttrs;
-    const result = getAttrs(span);
+      const getAttrs = rule.getAttrs as (dom: HTMLElement) => HighlightAttrs;
+      const result = getAttrs(span);
 
-    expect(result).toEqual({
-      highlightColor: '#ff0000',
-      overridden: false,
+      expect(result).toEqual({
+        highlightColor: '#ff0000',
+      });
+      expect(toCSSColor).toHaveBeenCalledWith('rgb(255, 0, 0)');
+      expect(isTransparent).toHaveBeenCalledWith('#ff0000');
     });
-    expect(toCSSColor).toHaveBeenCalledWith('rgb(255, 0, 0)');
-    expect(isTransparent).toHaveBeenCalledWith('#ff0000');
+
+    it('should ignore a stray overridden attribute', () => {
+      const rule = parseRules.find(
+        (r: ParseRule) => r.tag === 'span[style*=background-color]'
+      );
+      if (!rule)
+        throw new Error('parseHTML rule for background-color not found');
+
+      const span = document.createElement('span');
+      span.style.backgroundColor = 'rgb(0, 255, 0)';
+      span.setAttribute('overridden', 'true');
+
+      (toCSSColor as Mock).mockReturnValue('#00ff00');
+      (isTransparent as Mock).mockReturnValue(false);
+
+      const getAttrs = rule.getAttrs as (dom: HTMLElement) => HighlightAttrs;
+      const result = getAttrs(span);
+
+      expect(result).toEqual({
+        highlightColor: '#00ff00',
+      });
+    });
+
+    it('should return empty highlightColor for transparent background', () => {
+      const rule = parseRules.find(
+        (r: ParseRule) => r.tag === 'span[style*=background-color]'
+      );
+      if (!rule)
+        throw new Error('parseHTML rule for background-color not found');
+
+      const span = document.createElement('span');
+      span.style.backgroundColor = 'transparent';
+
+      (toCSSColor as Mock).mockReturnValue('transparent');
+      (isTransparent as Mock).mockReturnValue(true);
+
+      const getAttrs = rule.getAttrs as (dom: HTMLElement) => HighlightAttrs;
+      const result = getAttrs(span);
+
+      expect(result).toEqual({
+        highlightColor: '',
+      });
+    });
   });
 
-  it('should set overridden to true when attribute is present', () => {
-    const rule = TextHighlightMarkSpec.parseDOM?.find(
-      (r: ParseRule) => r.tag === 'span[style*=background-color]'
-    );
-    if (!rule) throw new Error('parseDOM rule for background-color not found');
-
-    const span = document.createElement('span');
-    span.style.backgroundColor = 'rgb(0, 255, 0)';
-    span.setAttribute('overridden', 'true');
-
-    (toCSSColor as jest.Mock).mockReturnValue('#00ff00');
-    (isTransparent as jest.Mock).mockReturnValue(false);
-
-    const getAttrs = rule.getAttrs as (dom: HTMLElement) => HighlightAttrs;
-    const result = getAttrs(span);
-
-    expect(result).toEqual({
-      highlightColor: '#00ff00',
-      overridden: true,
-    });
-  });
-
-  it('should return empty highlightColor for transparent background', () => {
-    const rule = TextHighlightMarkSpec.parseDOM?.find(
-      (r: ParseRule) => r.tag === 'span[style*=background-color]'
-    );
-    if (!rule) throw new Error('parseDOM rule for background-color not found');
-
-    const span = document.createElement('span');
-    span.style.backgroundColor = 'transparent';
-
-    (toCSSColor as jest.Mock).mockReturnValue('transparent');
-    (isTransparent as jest.Mock).mockReturnValue(true);
-
-    const getAttrs = rule.getAttrs as (dom: HTMLElement) => HighlightAttrs;
-    const result = getAttrs(span);
-
-    expect(result).toEqual({
-      highlightColor: '',
-      overridden: false,
-    });
-  });
-});
-
-describe('toDOM', () => {
+  describe('renderHTML', () => {
     interface HighlightMark extends Pick<Mark, 'attrs'> {
       attrs: {
         highlightColor?: string;
-        overridden?: boolean;
       };
     }
 
-    it('should return span with background color and overridden true', () => {
+    it('should return span with background color', () => {
       const node: HighlightMark = {
         attrs: {
           highlightColor: '#ff0000',
-          overridden: true,
         },
       };
 
-      const result = TextHighlightMarkSpec.toDOM(node as unknown as Mark, false);
+      const result = renderHTML(node as Mark);
       expect(result).toEqual([
         'span',
         {
           style: 'background-color: #ff0000;',
-          overridden: 'true',
         },
         0,
       ]);
@@ -117,22 +124,31 @@ describe('toDOM', () => {
 
     it('should return span without background color when highlightColor is missing', () => {
       const node: HighlightMark = {
-        attrs: {
-          overridden: false,
-        },
+        attrs: {},
       };
 
-      const result = TextHighlightMarkSpec.toDOM(node as unknown as Mark, false);
+      const result = renderHTML(node as Mark);
       expect(result).toEqual([
         'span',
         {
           style: '',
-          overridden: 'false',
         },
         0,
       ]);
     });
   });
+
+  describe('extension config', () => {
+    it('is registered under the mark-text-highlight mark name', () => {
+      expect(TextHighlightMark.name).toBe(MARK_TEXT_HIGHLIGHT);
+      expect(TextHighlightMark.config.group).toBe('inline');
+    });
+
+    it('keeps the priority-100 background-color parse rule', () => {
+      const rule = parseRules.find(
+        (r: ParseRule) => r.tag === 'span[style*=background-color]'
+      );
+      expect(rule?.priority).toBe(100);
+    });
+  });
 });
-
-

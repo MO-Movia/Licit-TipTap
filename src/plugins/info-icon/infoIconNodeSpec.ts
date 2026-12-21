@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {DOMOutputSpec, Node, NodeSpec} from 'prosemirror-model';
+import {DOMOutputSpec, Node, NodeSpec} from '@tiptap/pm/model';
 
 export const InfoIconNodeSpec: NodeSpec = {
   group: 'inline',
@@ -31,9 +31,15 @@ function getAttrs(dom: HTMLElement): Record<string, unknown> {
   const to = dom.getAttribute('to') || null;
 
   const description = dom.getAttribute('description') || null;
-  let infoIcon = dom.getAttribute('infoIcon') || null;
+  let infoIcon: unknown = dom.getAttribute('infoIcon') || null;
   if (infoIcon) {
-    infoIcon = JSON.parse(infoIcon);
+    // A malformed `infoIcon` attribute used to throw out of getAttrs and
+    // kill the whole HTML parse — fall back to a null attr instead.
+    try {
+      infoIcon = JSON.parse(infoIcon as string);
+    } catch (_e) {
+      infoIcon = null;
+    }
   }
   return {
     from,

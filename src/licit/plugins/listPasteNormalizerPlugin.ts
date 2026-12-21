@@ -3,53 +3,14 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Fragment, Node } from 'prosemirror-model';
-import { Plugin, PluginKey, Transaction } from 'prosemirror-state';
+import { Fragment, Node } from '@tiptap/pm/model';
+import { Plugin, PluginKey, Transaction } from '@tiptap/pm/state';
 
 import { consolidateListNodes, LIST_ITEM, PARAGRAPH } from '../../commands';
+import { getChangedRanges, type DocRange } from '../../core/changedRanges';
 
 const LIST_PASTE_NORMALIZER_KEY = new PluginKey('ListPasteNormalizerPlugin');
 
-type Range = {
-  from: number;
-  to: number;
-};
-
-type StepMapInternals = {
-  inverted?: boolean;
-  ranges: readonly number[];
-};
-
-function getChangedRanges(transactions: readonly Transaction[]): Range[] {
-  const ranges: Range[] = [];
-
-  for (const transaction of transactions) {
-    for (const map of transaction.mapping.maps) {
-      ranges.push(...getChangedRangesFromMap(map as unknown as StepMapInternals));
-    }
-  }
-
-  return ranges;
-}
-
-function getChangedRangesFromMap(map: StepMapInternals): Range[] {
-  const { inverted = false, ranges: mapRanges } = map;
-  const oldIndex = inverted ? 2 : 1;
-  const newIndex = inverted ? 1 : 2;
-  const ranges: Range[] = [];
-  let diff = 0;
-
-  for (let index = 0; index < mapRanges.length; index += 3) {
-    const start = mapRanges[index];
-    const oldSize = mapRanges[index + oldIndex];
-    const newSize = mapRanges[index + newIndex];
-    const newStart = start + (inverted ? 0 : diff);
-    ranges.push({ from: newStart, to: newStart + newSize });
-    diff += newSize - oldSize;
-  }
-
-  return ranges;
-}
 
 function shouldSplitListItem(node: Node): boolean {
   if (node.type.name !== LIST_ITEM || node.childCount < 2) {
@@ -68,7 +29,7 @@ function shouldSplitListItem(node: Node): boolean {
 
 function splitListItemsWithMultipleParagraphs(
   tr: Transaction,
-  ranges: Range[]
+  ranges: DocRange[]
 ): Transaction {
   const splitPositions = [];
   const positions = new Set<number>();

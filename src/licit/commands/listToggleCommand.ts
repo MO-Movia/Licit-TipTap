@@ -3,10 +3,10 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {EditorState, Transaction} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
+import {EditorState} from '@tiptap/pm/state';
+import {Transform} from '@tiptap/pm/transform';
 import {ContentNodeWithPos, findParentNodeOfType} from 'prosemirror-utils';
-import {EditorView} from 'prosemirror-view';
+import {EditorView} from '@tiptap/pm/view';
 
 import {
   ORDERED_LIST,
@@ -16,8 +16,9 @@ import {
   isNodeSelectionForNodeType,
   noop,
 } from '../../commands';
+import { canNodeTypeReplaceBlockAt } from '../../utils/utils/canNodeTypeReplaceBlock';
 import { UICommand } from '../../core';
-import {Editor} from '@tiptap/react';
+import {Editor} from '@tiptap/core';
 
 export class ListToggleCommand extends UICommand {
   _ordered: boolean;
@@ -40,16 +41,30 @@ export class ListToggleCommand extends UICommand {
   };
 
   isEnabled = (state: EditorState, _view?: EditorView): boolean => {
-    let bOK = false;
-    bOK = hasImageNode(state);
-    return !bOK;
+    if (hasImageNode(state)) {
+      return false;
+    }
+    // Disable when the block containing the selection lives in a parent
+    // that cannot hold a list (e.g. enhanced_table_figure_notes), so the
+    // toggle cannot escape that boundary via replacement fitting.
+    const nodeType = state.schema.nodes[
+      this._ordered ? ORDERED_LIST : BULLET_LIST
+    ];
+    if (!nodeType) {
+      return false;
+    }
+    return canNodeTypeReplaceBlockAt(
+      state.doc,
+      state.selection.from,
+      nodeType
+    );
   };
 
   waitForUserInput = (
     _state: EditorState,
     _dispatch?: (tr: Transform) => void,
     _view?: EditorView,
-    _event?: React.SyntheticEvent
+    _event?: Event
   ): Promise<undefined> => {
     return Promise.resolve(undefined);
   };
@@ -84,15 +99,15 @@ export class ListToggleCommand extends UICommand {
     state: EditorState,
     dispatch?: (tr: Transform) => void,
     _view?: EditorView
-  ): Transaction | boolean => {
+  ): boolean => {
     const {selection, schema} = state;
     const nodeType = schema.nodes[this._ordered ? ORDERED_LIST : BULLET_LIST];
     let {tr} = state;
     tr = tr.setSelection(selection);
     if (!nodeType) {
-      return tr;
+      return tr as unknown as boolean;
     }
-    (tr as Transform) = toggleList(tr, schema, nodeType, this._orderedListType);
+    (tr as unknown as Transform) = toggleList(tr, schema, nodeType, this._orderedListType);
     if (tr.docChanged) {
       if (dispatch) dispatch(tr);
       return true;

@@ -3,29 +3,20 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import * as React from 'react';
-import nullthrows from '../nullthrows';
-import type { ResolvedPos } from 'prosemirror-model';
-import { EditorState, Transaction } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
-import { EditorView } from 'prosemirror-view';
+import type { ResolvedPos } from '@tiptap/pm/model';
+import { EditorState, Transaction } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { EditorView } from '@tiptap/pm/view';
 import {
   CellSelection,
   isInTable,
   selectionCell,
   setCellAttr,
   TableMap,
-} from 'prosemirror-tables';
+} from '@tiptap/pm/tables';
 
-import {
-  atAnchorRight,
-  createPopUp,
-  PopUpHandle,
-  RuntimeService,
-  // ColorEditor
-} from '../../commands';
-import { ColorEditor } from '@modusoperandi/color-picker';
-import { UICommand } from '../../core';
+import { getUiHost } from '../uiHost';
+import { resolvePromptAnchor, UICommand } from '../../core';
 
 const BORDER_SIDES = ['Top', 'Bottom', 'Left', 'Right'] as const;
 type BorderSide = (typeof BORDER_SIDES)[number];
@@ -137,7 +128,7 @@ class TableColorCommand extends UICommand {
   executeCustomStyleForTable(_state: EditorState, tr: Transform): Transform {
     return tr;
   }
-  _popUp?: PopUpHandle = null;
+  _pending = false;
   attribute = null;
 
   constructor(attribute: string) {
@@ -145,7 +136,7 @@ class TableColorCommand extends UICommand {
     this.attribute = attribute;
   }
 
-  shouldRespondToUIEvent = (e: React.SyntheticEvent | MouseEvent): boolean => {
+  shouldRespondToUIEvent = (e: Event | MouseEvent): boolean => {
     return e.type === UICommand.EventType.MOUSEENTER;
   };
 
@@ -163,40 +154,30 @@ class TableColorCommand extends UICommand {
   waitForUserInput = (
     _state: EditorState,
     _dispatch?: (tr: Transform) => void,
-    _view?: EditorView,
-    event?: React.SyntheticEvent
-  ): Promise<PromiseConstructor> => {
-    // replaced any with PromiseConstructor seems to not cause any errors
-    this.cancel();
-    const target = nullthrows(event).currentTarget;
-
-    if (!(target instanceof HTMLElement)) {
+    view?: EditorView,
+    event?: Event
+  ): Promise<unknown> => {
+    const anchor = resolvePromptAnchor(event);
+    if (!anchor) {
       return Promise.resolve(undefined);
     }
 
-
-    const anchor = event ? event.currentTarget : null;
-    return new Promise((resolve) => {
-      this._popUp = createPopUp(
-        ColorEditor,
-        {
-          hex: null,
-          runtime: RuntimeService.Runtime,
-          Textcolor: null,
-          showCheckbox: this.attribute !== 'backgroundColor',
-        },
-        {
-          anchor,
-          popUpId: 'mo-menuList-child',
-          position: atAnchorRight,
-          autoDismiss: true,
-          onClose: (val) => {
-            this._popUp = null;
-            resolve(val);
-          },
-        }
-      );
-    });
+    const ui = getUiHost(view?.state ?? _state);
+    if (!ui?.promptColor) {
+      return Promise.resolve(undefined);
+    }
+    this._pending = true;
+    return ui
+      .promptColor({
+        anchor,
+        hex: null,
+        textColor: null,
+        showCheckbox: this.attribute !== 'backgroundColor',
+        variant: 'table',
+      })
+      .finally(() => {
+        this._pending = false;
+      });
   };
 
   executeWithUserInput = (
@@ -210,8 +191,8 @@ class TableColorCommand extends UICommand {
     }
 
     const activeState = _view?.state ?? _state;
-    const activeDispatch: ((tr: Transaction) => void) | undefined = _view
-      ? (tr) => _view.dispatch(tr)
+    const activeDispatch: ((tr: Transform) => void) | undefined = _view
+      ? (tr: Transform) => _view.dispatch(tr as Transaction)
       : _dispatch;
 
     if (this.attribute !== 'borderColor') {
@@ -230,9 +211,7 @@ class TableColorCommand extends UICommand {
   };
 
   cancel(): void {
-    const popUp = this._popUp;
-    this._popUp = null;
-    popUp?.close(undefined);
+    this._pending = false;
   }
 
   setCellBorders(

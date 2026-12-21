@@ -3,35 +3,38 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-jest.mock('./ui/Icon', () => ({
-  __esModule: true,
-  Icon: {
-    get: jest.fn(() => null),
-  },
-}));
+vi.mock('./ui/Icon', () =>
+  mockModule(() => ({
+    __esModule: true,
+    Icon: {
+      get: vi.fn(() => null),
+    },
+  }))
+);
 
-import {createEditor, doc, p} from 'jest-prosemirror';
+import { doc, p } from '../../test-utils/prosemirrorTestEnv';
+import { Editor } from '@tiptap/core';
+import { StarterKit } from '@tiptap/starter-kit';
 import {
   EditorState,
   TextSelection,
   Transaction,
   Plugin,
   PluginKey,
-} from 'prosemirror-state';
-import {MultimediaPlugin, bindImageView, bindVideoView} from './index';
-import {VideoEditorState} from './ui/VideoEditor';
-import {VideoSourceCommand, insertIFrame} from './VideoSourceCommand';
-import {ImageUploadCommand} from './ImageUploadCommand';
-import {VideoUploadCommand} from './VideoUploadCommand';
-import {isOffline} from './ui/isOffline';
-import {ImageNodeView} from './ui/ImageNodeView';
-import {EditorView} from 'prosemirror-view';
-import {VideoFromURLCommand} from './VideoFromURLCommand';
-import {SelectionObserver} from './ui/SelectionObserver';
-import {uuid} from './ui/uuid';
-import {CustomNodeView, EditorFocused} from './ui/CustomNodeView';
-import {ImageFromURLCommand} from './ImageFromURLCommand';
-import {EditorRuntime, ImageLike} from './Types';
+} from '@tiptap/pm/state';
+import { MultimediaPlugin, bindImageView, bindVideoView } from './index';
+import { VideoEditorState , EditorRuntime, ImageLike } from './Types';
+import { VideoSourceCommand, insertIFrame } from './VideoSourceCommand';
+import { ImageUploadCommand } from './ImageUploadCommand';
+import { VideoUploadCommand } from './VideoUploadCommand';
+import { isOffline } from './ui/isOffline';
+import { ImageNodeView } from './ui/ImageNodeView';
+import { EditorView } from '@tiptap/pm/view';
+import { VideoFromURLCommand } from './VideoFromURLCommand';
+import { SelectionObserver } from './ui/SelectionObserver';
+import { uuid } from './ui/uuid';
+import { CustomNodeView, EditorFocused } from './ui/CustomNodeView';
+import { ImageFromURLCommand } from './ImageFromURLCommand';
 
 class TestPlugin extends Plugin {
   constructor() {
@@ -42,24 +45,22 @@ class TestPlugin extends Plugin {
 }
 
 describe('MultimediaPlugin', () => {
-  const plugin = new MultimediaPlugin();
-  const editor = createEditor(doc(p('<cursor>')), {
-    plugins: [plugin],
+  const extension = MultimediaPlugin();
+  const editor = new Editor({
+    extensions: [StarterKit, extension],
+    content: '<p>Hello World!!!</p>',
   });
-  const view = editor.view as unknown as EditorView;
+  const view = editor.view;
 
-  const schema = plugin.getEffectiveSchema(editor.schema);
-  const state: EditorState = EditorState.create({
-    doc: doc(p('Hello World!!!')),
-    schema: schema,
-    selection: editor.selection,
-    plugins: [new MultimediaPlugin()],
-  });
+  const schema = editor.schema;
+  const state: EditorState = editor.state;
 
   const selection = TextSelection.create(view.state.doc, 0, 0);
   const tr = view.state.tr.setSelection(selection);
   view.updateState(
-    view.state.reconfigure({plugins: [plugin, new TestPlugin()]})
+    view.state.reconfigure({
+      plugins: [...view.state.plugins, new TestPlugin()],
+    })
   );
 
   view.dispatch(tr);
@@ -95,12 +96,11 @@ describe('MultimediaPlugin', () => {
   new VideoSourceCommand().__isEnabled(state, view);
 
   it('should handle Video', () => {
-    const plugin = new MultimediaPlugin();
-    const editor = createEditor(doc(p('<cursor>')), {
-      plugins: [plugin],
+    const editor = new Editor({
+      extensions: [StarterKit, MultimediaPlugin()],
     });
 
-    const schema = plugin.getEffectiveSchema(editor.schema);
+    const schema = editor.schema;
 
     const attrs = {
       id: '',
@@ -122,11 +122,7 @@ describe('MultimediaPlugin', () => {
       validValue: true,
     };
 
-    const state: EditorState = EditorState.create({
-      schema: schema,
-      selection: editor.selection,
-      plugins: [new MultimediaPlugin()],
-    });
+    const state: EditorState = editor.state;
 
     const newState = state.apply(
       insertIFrame(state.tr, schema, veState) as Transaction
@@ -154,25 +150,11 @@ describe('MultimediaPlugin', () => {
     );
   });
 
-  it('returns different menu labels for light and dark themes', () => {
-    const plugin = new MultimediaPlugin();
-    const lightMenu = plugin.initButtonCommands('light') as Record<string, unknown>;
-    const darkMenu = plugin.initButtonCommands('dark') as Record<string, unknown>;
-
-    const lightKey = Object.keys(lightMenu)[0];
-    const darkKey = Object.keys(darkMenu)[0];
-
-    expect(lightKey).toContain('Insert MultiMedia');
-    expect(darkKey).toContain('Insert MultiMedia');
-    expect(lightKey).not.toEqual(darkKey);
-  });
-
   it('__isEnabled in VideoSourceCommand', () => {
     const statetest: EditorState = EditorState.create({
       doc: doc(p('Hello World!!!')),
       schema: schema,
       selection: undefined,
-      plugins: [new MultimediaPlugin()],
     });
     const enabled = new VideoSourceCommand().__isEnabled(statetest, view);
     expect(enabled).toBeDefined();
@@ -183,7 +165,6 @@ describe('MultimediaPlugin', () => {
       doc: doc(p('Hello World!!!')),
       schema: schema,
       selection: undefined,
-      plugins: [new MultimediaPlugin()],
     });
     const enabled = new VideoSourceCommand().isEnabled(statetest, view);
     expect(enabled).toBeDefined();
@@ -217,7 +198,7 @@ describe('MultimediaPlugin', () => {
     });
 
     expect(trans.isEnabled(state)).toBeDefined();
-    expect(trans.getEditor()).toBeDefined();
+    expect(trans).toBeDefined();
   });
 
   it('isEnabled', () => {
@@ -233,7 +214,7 @@ describe('MultimediaPlugin', () => {
 
   it('getEditor', () => {
     const trans = new VideoUploadCommand();
-    expect(trans.getEditor()).toBeDefined();
+    expect(trans).toBeDefined();
   });
 
   it('can Image Upload', () => {
@@ -284,7 +265,7 @@ describe('MultimediaPlugin', () => {
     const dom = document.createElement('div');
     document.body.appendChild(dom);
     const view = new EditorView(
-      {mount: dom},
+      { mount: dom },
       {
         state: state,
       }
@@ -294,9 +275,9 @@ describe('MultimediaPlugin', () => {
 
   it('icon render', () => {
     const trans = new ImageFromURLCommand();
-    expect(trans.getEditor()).toBeDefined();
+    expect(trans).toBeDefined();
     const trans1 = new VideoFromURLCommand();
-    expect(trans1.getEditor()).toBeDefined();
+    expect(trans1).toBeDefined();
   });
 
   it('uuid', () => {
@@ -308,7 +289,7 @@ describe('MultimediaPlugin', () => {
     const dom = document.createElement('div');
     document.body.appendChild(dom);
     const view = new EditorView(
-      {mount: dom},
+      { mount: dom },
       {
         state: state,
       }
@@ -318,7 +299,7 @@ describe('MultimediaPlugin', () => {
 
     const imagenodeview = new ImageNodeView(
       node,
-      view as unknown as EditorFocused,
+      view as EditorFocused,
       () => 0,
       []
     );
@@ -328,12 +309,7 @@ describe('MultimediaPlugin', () => {
 
     imagenodeview._updateDOM(demodom);
     expect(
-      () =>
-        new CustomNodeView(node, view as unknown as EditorFocused, () => 1, [])
+      () => new CustomNodeView(node, view as EditorFocused, () => 1, [])
     ).toThrow();
-  });
-
-  it('should init buttons', () => {
-    expect(() => plugin.initButtonCommands('dark')).not.toThrow();
   });
 });

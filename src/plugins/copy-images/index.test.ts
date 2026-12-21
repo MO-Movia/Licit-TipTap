@@ -4,9 +4,9 @@
  */
 
 import { RichCopyEmbedImagePlugin } from './index';
-import { EditorView } from 'prosemirror-view';
-import { EditorState } from 'prosemirror-state';
-import { createEditor, p, schema } from 'jest-prosemirror';
+import { EditorView } from '@tiptap/pm/view';
+import { EditorState } from '@tiptap/pm/state';
+import { createEditor, p, schema } from '../../test-utils/prosemirrorTestEnv';
 import { EditorRuntime } from './Types';
 
 describe('RichCopyEmbedImagePlugin', () => {
@@ -45,7 +45,7 @@ describe('RichCopyEmbedImagePlugin', () => {
     );
 
     const editor = createEditor(p('<cursor>', ''), {
-      plugins: [plugin],
+      plugins: [plugin.pm],
       handleDOMEvents: {
         // default keydown
         keydown(_view, event) {
@@ -54,7 +54,7 @@ describe('RichCopyEmbedImagePlugin', () => {
       },
     });
     editor.shortcut('Ctrl-Alt-Shift-E');
-    const spyMock = jest.spyOn(plugin, 'exportBase64JSON');
+    const spyMock = vi.spyOn(plugin, 'exportBase64JSON');
     expect(spyMock).not.toHaveBeenCalled();
     editor.shortcut('Ctrl-Alt-Shift-Ē');
   });
@@ -88,8 +88,8 @@ describe('RichCopyEmbedImagePlugin', () => {
 
   it('should return the proxied source when canProxyImageSrc returns true', async () => {
     const runtime = {
-      canProxyImageSrc: jest.fn().mockReturnValue(true),
-      getProxyImageSrc: jest
+      canProxyImageSrc: vi.fn().mockReturnValue(true),
+      getProxyImageSrc: vi
         .fn()
         .mockResolvedValue('https://proxy.com/image.jpg'),
     };
@@ -102,8 +102,8 @@ describe('RichCopyEmbedImagePlugin', () => {
 
   it('should return the original source when getProxyImageSrc fails', async () => {
     const runtime = {
-      canProxyImageSrc: jest.fn().mockReturnValue(true),
-      getProxyImageSrc: jest
+      canProxyImageSrc: vi.fn().mockReturnValue(true),
+      getProxyImageSrc: vi
         .fn()
         .mockRejectedValue(new Error('Failed to get proxy image')),
     };
@@ -116,8 +116,8 @@ describe('RichCopyEmbedImagePlugin', () => {
 
   it('should return the source when canProxyImageSrc returns false', async () => {
     const runtime = {
-      canProxyImageSrc: jest.fn().mockReturnValue(false),
-      getProxyImageSrc: jest.fn(),
+      canProxyImageSrc: vi.fn().mockReturnValue(false),
+      getProxyImageSrc: vi.fn(),
     };
     const src = 'https://example.com/image.jpg';
     const result = await plugin.resolveURL(runtime, src);

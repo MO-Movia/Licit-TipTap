@@ -3,22 +3,13 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
-import { Editor } from '@tiptap/react';
+import { EditorState } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { Editor } from '@tiptap/core';
 import TableAddRowAfterCommand from './tableAddRowAfterCommand';
-import { Schema } from 'prosemirror-model';
+import { Schema } from '@tiptap/pm/model';
 
 // Mock Editor (used by TableAddRowAfterCommand)
-jest.mock('@tiptap/react', () => {
-  return {
-    Editor: jest.fn().mockImplementation(() => ({
-      commands: {
-        addRowAfter: jest.fn(),
-      },
-    })),
-  };
-});
 
 describe('TableAddRowAfterCommand', () => {
   let command: TableAddRowAfterCommand;
@@ -93,30 +84,30 @@ describe('TableAddRowAfterCommand', () => {
       schema: mySchema,
       selection: {},
       tr: {
-        setSelection: jest.fn().mockReturnThis(),
+        setSelection: vi.fn().mockReturnThis(),
       },
     } as unknown as EditorState;
   });
 
   it('should return true when selection is inside a table', () => {
-  const mockState = {
-    selection: {
-      $from: {
-        depth: 3,
-        node: (depth: number) =>
-          depth === 1
-            ? { type: { name: 'table' } }
-            : { type: { name: 'paragraph' } },
+    const mockState = {
+      selection: {
+        $from: {
+          depth: 3,
+          node: (depth: number) =>
+            depth === 1
+              ? { type: { name: 'table' } }
+              : { type: { name: 'paragraph' } },
+        },
       },
-    },
-  };
+    };
 
-  expect(command.isEnabled(mockState as unknown as EditorState)).toBe(true);
-});
+    expect(command.isEnabled(mockState as unknown as EditorState)).toBe(true);
+  });
 
   it('should call addRowAfter when execute is called', () => {
     // Mock the addRowAfter command method
-    const addRowAfterMock = jest.spyOn(command, 'getEditor').mockReturnValue({
+    const addRowAfterMock = vi.spyOn(command, 'getEditor').mockReturnValue({
       commands: {
         addRowAfter: () => {
           return true;
@@ -133,7 +124,7 @@ describe('TableAddRowAfterCommand', () => {
 
   it('should return the result of addRowAfter when execute is called', () => {
     // Mock the return value of addRowAfter
-    jest.spyOn(command, 'getEditor').mockReturnValue({
+    vi.spyOn(command, 'getEditor').mockReturnValue({
       commands: {
         addRowAfter: () => {
           return true;
@@ -150,7 +141,7 @@ describe('TableAddRowAfterCommand', () => {
 
   it('should call the getEditor method', () => {
     // Spy on the getEditor method to ensure it is called
-    const getEditorSpy = jest.spyOn(command, 'getEditor');
+    const getEditorSpy = vi.spyOn(command, 'getEditor');
 
     // Call the method
     command.getEditor();

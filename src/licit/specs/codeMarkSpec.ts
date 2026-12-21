@@ -3,15 +3,23 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import type { MarkSpec, DOMOutputSpec } from 'prosemirror-model';
+import { Mark } from '@tiptap/core';
+import type { DOMOutputSpec } from '@tiptap/pm/model';
+import { MARK_CODE } from '../../commands/MarkNames';
 
 const CODE_DOM: DOMOutputSpec = ['code', 0];
 
-const CodeMarkSpec: MarkSpec = {
-  parseDOM: [{ tag: 'code' }],
-  toDOM() {
+// TipTap Mark Definition
+const CodeMark = Mark.create({
+  name: MARK_CODE,
+
+  parseHTML() {
+    return [{ tag: 'code' }];
+  },
+
+  renderHTML() {
     return CODE_DOM;
   },
-};
+});
 
-export default CodeMarkSpec;
+export default CodeMark;

@@ -3,18 +3,21 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import * as React from 'react';
-import {Schema} from 'prosemirror-model';
-import {EditorState} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
-import {EditorView} from 'prosemirror-view';
+import {Schema} from '@tiptap/pm/model';
+import {EditorState} from '@tiptap/pm/state';
+import {Transform} from '@tiptap/pm/transform';
+import {EditorView} from '@tiptap/pm/view';
 
 import { SetDocAttrStep, UICommand } from '../../core';
-import DocLayoutEditor from '../ui/docLayoutEditor';
-import { createPopUp } from '../../commands';
+import { getUiHost } from '../uiHost';
 
-import type {DocLayoutEditorValue} from '../ui/docLayoutEditor';
-import {Editor} from '@tiptap/react';
+import {Editor} from '@tiptap/core';
+
+export interface DocLayoutEditorValue {
+  width?: number;
+  height?: number;
+  layout?: string;
+}
 
 function setDocLayout(
   tr: Transform,
@@ -33,7 +36,7 @@ function setDocLayout(
 }
 
 class DocLayoutCommand extends UICommand {
-  _popUp = null;
+  _pending = false;
 
   getEditor = (): Editor => {
     return UICommand.prototype.editor;
@@ -44,35 +47,29 @@ class DocLayoutCommand extends UICommand {
   };
 
   isActive = (_state: EditorState): boolean => {
-    return !!this._popUp;
+    return this._pending;
   };
 
   waitForUserInput = (
     state: EditorState,
     _dispatch?: (tr: Transform) => void,
-    _view?: EditorView,
-    _event?: React.SyntheticEvent
-  ): Promise<DocLayoutEditorValue> => {
-    if (this._popUp) {
+    view?: EditorView,
+    _event?: Event
+  ): Promise<DocLayoutEditorValue | undefined> => {
+    if (this._pending) {
       return Promise.resolve(undefined);
     }
 
-    const {doc} = state;
-
-    return new Promise((resolve) => {
-      const props = {
-        initialValue: doc.attrs,
-      };
-      this._popUp = createPopUp(DocLayoutEditor, props, {
-        modal: true,
-        onClose: (val) => {
-          if (this._popUp) {
-            this._popUp = null;
-            resolve(val);
-          }
-        },
+    const ui = getUiHost(view?.state ?? state);
+    if (!ui?.promptDocLayout) {
+      return Promise.resolve(undefined);
+    }
+    this._pending = true;
+    return ui
+      .promptDocLayout({initialValue: state.doc.attrs})
+      .finally(() => {
+        this._pending = false;
       });
-    });
   };
 
   executeWithUserInput = (

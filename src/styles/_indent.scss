@@ -1,0 +1,34 @@
+@use 'sass:list';
+@use 'config' as cfg;
+
+$indent-step-paragraph: 18pt;
+$indent-step-list: 12pt;
+
+@include cfg.scoped {
+  & .ProseMirror {
+    @for $i from 1 through 26 {
+      p[data-indent='#{$i}'] {
+        margin-left: $i * $indent-step-paragraph;
+      }
+    }
+
+    @for $i from 1 through 10 {
+      ol[type='decimal'][data-indent='#{$i}'],
+      ul[data-indent='#{$i}'] {
+        margin-left: $i * $indent-step-list;
+      }
+    }
+  }
+}
+
+// list item xxx indents
+@include cfg.scoped {
+  $levels: ();
+
+  @for $i from 0 through 8 {
+    $levels: list.append($levels, "& .ProseMirror ol[type='x.x.x'][data-indent='#{$i}']", comma);
+  }
+  #{$levels} {
+    margin-left: 1pt;
+  }
+}

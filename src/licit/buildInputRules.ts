@@ -9,9 +9,9 @@ import {
   inputRules,
   smartQuotes,
   wrappingInputRule,
-} from 'prosemirror-inputrules';
-import { NodeType, Schema } from 'prosemirror-model';
-import { Plugin } from 'prosemirror-state';
+} from '@tiptap/pm/inputrules';
+import { NodeType, Schema } from '@tiptap/pm/model';
+import { Plugin } from '@tiptap/pm/state';
 
 // This file is forked from
 // // https://github.com/ProseMirror/prosemirror-example-setup/blob/master/src/inputrules.js

@@ -4,4 +4,7 @@
  */
 
 export * from './FloatingMenuPlugin';
+export * from './FloatingMenuExtension';
+export * from './FloatingMenuDecorationsPlugin';
+export * from './FloatingMenuDefaults';
 export * from './model';

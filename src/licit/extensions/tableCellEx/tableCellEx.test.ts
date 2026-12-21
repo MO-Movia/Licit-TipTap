@@ -9,14 +9,14 @@ import { Table } from '@tiptap/extension-table';
 import { TableRow } from '@tiptap/extension-table-row';
 import { TableHeader } from '@tiptap/extension-table-header';
 import { TableCellEx } from './tableCellEx';
-import type { Node as PMNode } from 'prosemirror-model';
+import type { Node as PMNode } from '@tiptap/pm/model';
 
 type AttributeConfig = {
   renderHTML?: (attributes: Record<string, unknown>) => Record<string, unknown>;
 };
 
 function getTableCellExtensionAttributes(): Record<string, AttributeConfig> {
-  const extension = TableCellEx as unknown as {
+  const extension = TableCellEx as {
     config: {
       addAttributes: (this: {
         parent?: () => Record<string, AttributeConfig>;
@@ -44,7 +44,6 @@ describe('TableCellEx Extension', () => {
   afterEach(() => {
     editor.destroy();
   });
-
 
   test('should have backgroundColor attribute', () => {
     const schema = editor.schema;
@@ -76,6 +75,12 @@ describe('TableCellEx Extension', () => {
     expect(node.spec.attrs).toHaveProperty('marginTop');
     expect(node.spec.attrs).toHaveProperty('marginBottom');
     expect(node.spec.attrs).toHaveProperty('textRotation');
+    // Legacy JSON-compat attrs.
+    expect(node.spec.attrs).toHaveProperty('className');
+    expect(node.spec.attrs).toHaveProperty('fullSize');
+    expect(node.spec.attrs).toHaveProperty('vAlign');
+    expect(node.spec.attrs?.fullSize.default).toBe(0);
+    expect(node.spec.attrs?.vAlign.default).toBe('top');
     expect(node.spec.attrs?.cellWidth.default).toBe(null);
     expect(node.spec.attrs?.cellStyle.default).toBe(null);
     expect(node.spec.attrs?.fontSize.default).toBe(null);
@@ -134,7 +139,7 @@ describe('TableCellEx Extension', () => {
       .run();
 
     const html = editor.getHTML();
-    expect(html).toContain('--czi-cell-font-size: 45px');
+    expect(html).toContain('--ltt-cell-font-size: 45px');
     expect(html).toContain('vertical-align: top');
     expect(html).not.toContain('45pxvertical-align');
   });
@@ -165,11 +170,11 @@ describe('TableCellEx Extension', () => {
   test('should keep an imported cell style class as metadata only', () => {
     const attrs = getTableCellExtensionAttributes();
 
-    expect(attrs.cellStyle.renderHTML?.({cellStyle: 'para'})).toStrictEqual({
+    expect(attrs.cellStyle.renderHTML?.({ cellStyle: 'para' })).toStrictEqual({
       'data-cell-style': 'para',
     });
     expect(
-      attrs.cellStyle.renderHTML?.({cellStyle: 'vertical-align: top;'})
+      attrs.cellStyle.renderHTML?.({ cellStyle: 'vertical-align: top;' })
     ).toStrictEqual({
       'data-cell-style': 'vertical-align: top;',
       style: 'vertical-align: top;',
@@ -189,7 +194,6 @@ describe('TableCellEx Extension', () => {
 
     expect(html).toContain('background-color: red');
   });
-
 
   test('should render nested color value when vignette is false', () => {
     // Add backgroundColor as object
@@ -346,20 +350,38 @@ describe('TableCellEx Extension', () => {
     const attrs = getTableCellExtensionAttributes();
 
     expect(attrs.fontName.renderHTML?.({ fontName: null })).toStrictEqual({});
-    expect(attrs.paddingLeft.renderHTML?.({ paddingLeft: null })).toStrictEqual({});
-    expect(attrs.backgroundColor.renderHTML?.({ backgroundColor: null })).toStrictEqual({});
-    expect(attrs.borderLeft.renderHTML?.({ borderLeft: null })).toStrictEqual({});
-    expect(attrs.borderRight.renderHTML?.({ borderRight: null })).toStrictEqual({});
+    expect(attrs.paddingLeft.renderHTML?.({ paddingLeft: null })).toStrictEqual(
+      {}
+    );
+    expect(
+      attrs.backgroundColor.renderHTML?.({ backgroundColor: null })
+    ).toStrictEqual({});
+    expect(attrs.borderLeft.renderHTML?.({ borderLeft: null })).toStrictEqual(
+      {}
+    );
+    expect(attrs.borderRight.renderHTML?.({ borderRight: null })).toStrictEqual(
+      {}
+    );
     expect(attrs.borderTop.renderHTML?.({ borderTop: null })).toStrictEqual({});
-    expect(attrs.borderBottom.renderHTML?.({ borderBottom: null })).toStrictEqual({});
-    expect(attrs.borderColor.renderHTML?.({ borderColor: null })).toStrictEqual({});
+    expect(
+      attrs.borderBottom.renderHTML?.({ borderBottom: null })
+    ).toStrictEqual({});
+    expect(attrs.borderColor.renderHTML?.({ borderColor: null })).toStrictEqual(
+      {}
+    );
     expect(attrs.cellStyle.renderHTML?.({ cellStyle: null })).toStrictEqual({});
     expect(attrs.cellWidth.renderHTML?.({ cellWidth: null })).toStrictEqual({});
     expect(attrs.fontSize.renderHTML?.({ fontSize: null })).toStrictEqual({});
-    expect(attrs.letterSpacing.renderHTML?.({ letterSpacing: null })).toStrictEqual({});
+    expect(
+      attrs.letterSpacing.renderHTML?.({ letterSpacing: null })
+    ).toStrictEqual({});
     expect(attrs.marginTop.renderHTML?.({ marginTop: null })).toStrictEqual({});
-    expect(attrs.marginBottom.renderHTML?.({ marginBottom: null })).toStrictEqual({});
-    expect(attrs.verticalAlign.renderHTML?.({ verticalAlign: null })).toStrictEqual({});
+    expect(
+      attrs.marginBottom.renderHTML?.({ marginBottom: null })
+    ).toStrictEqual({});
+    expect(
+      attrs.verticalAlign.renderHTML?.({ verticalAlign: null })
+    ).toStrictEqual({});
   });
 
   test('should render optional inline styles from table cell attributes', () => {
@@ -369,40 +391,96 @@ describe('TableCellEx Extension', () => {
       fontName: 'Arial',
       style: 'font-family: Arial;',
     });
-    expect(attrs.paddingLeft.renderHTML?.({ paddingLeft: '4px' })).toStrictEqual({
+    expect(
+      attrs.paddingLeft.renderHTML?.({ paddingLeft: '4px' })
+    ).toStrictEqual({
       style: 'padding-left: 4px;',
     });
-    expect(attrs.borderLeft.renderHTML?.({ borderLeft: '1px solid red' })).toStrictEqual({
+    expect(
+      attrs.borderLeft.renderHTML?.({ borderLeft: '1px solid red' })
+    ).toStrictEqual({
       style: 'border-left: 1px solid red;',
     });
-    expect(attrs.borderRight.renderHTML?.({ borderRight: '2px solid blue' })).toStrictEqual({
+    expect(
+      attrs.borderRight.renderHTML?.({ borderRight: '2px solid blue' })
+    ).toStrictEqual({
       style: 'border-right: 2px solid blue;',
     });
-    expect(attrs.borderTop.renderHTML?.({ borderTop: '3px solid green' })).toStrictEqual({
+    expect(
+      attrs.borderTop.renderHTML?.({ borderTop: '3px solid green' })
+    ).toStrictEqual({
       style: 'border-top: 3px solid green;',
     });
-    expect(attrs.borderBottom.renderHTML?.({ borderBottom: '4px solid black' })).toStrictEqual({
+    expect(
+      attrs.borderBottom.renderHTML?.({ borderBottom: '4px solid black' })
+    ).toStrictEqual({
       style: 'border-bottom: 4px solid black;',
     });
-    expect(attrs.borderColor.renderHTML?.({ borderColor: 'purple' })).toStrictEqual({
+    expect(
+      attrs.borderColor.renderHTML?.({ borderColor: 'purple' })
+    ).toStrictEqual({
       style: 'border-color: purple;',
     });
-    expect(attrs.borderLeftColor.renderHTML?.({ borderLeftColor: 'red' })).toStrictEqual({
+    expect(
+      attrs.borderLeftColor.renderHTML?.({ borderLeftColor: 'red' })
+    ).toStrictEqual({
       style: 'border-left-color: red;',
     });
-    expect(attrs.borderRightColor.renderHTML?.({ borderRightColor: 'blue' })).toStrictEqual({
+    expect(
+      attrs.borderRightColor.renderHTML?.({ borderRightColor: 'blue' })
+    ).toStrictEqual({
       style: 'border-right-color: blue;',
     });
-    expect(attrs.borderTopColor.renderHTML?.({ borderTopColor: 'green' })).toStrictEqual({
+    expect(
+      attrs.borderTopColor.renderHTML?.({ borderTopColor: 'green' })
+    ).toStrictEqual({
       style: 'border-top-color: green;',
     });
-    expect(attrs.borderBottomColor.renderHTML?.({ borderBottomColor: 'purple' })).toStrictEqual({
+    expect(
+      attrs.borderBottomColor.renderHTML?.({ borderBottomColor: 'purple' })
+    ).toStrictEqual({
       style: 'border-bottom-color: purple;',
     });
-    expect(attrs.verticalAlign.renderHTML?.({ verticalAlign: 'middle' })).toStrictEqual({
+    expect(
+      attrs.verticalAlign.renderHTML?.({ verticalAlign: 'middle' })
+    ).toStrictEqual({
       verticalAlign: 'middle',
       valign: 'middle',
       style: 'vertical-align: middle;',
     });
+  });
+
+  test('should render legacy compat attrs (className/fullSize/vAlign)', () => {
+    const attrs = getTableCellExtensionAttributes();
+
+    expect(attrs.className.renderHTML?.({ className: 'para' })).toStrictEqual({
+      class: 'para',
+    });
+    expect(attrs.className.renderHTML?.({ className: null })).toStrictEqual({});
+    expect(attrs.fullSize.renderHTML?.({ fullSize: 1 })).toStrictEqual({
+      fullSize: '1',
+    });
+    expect(attrs.fullSize.renderHTML?.({ fullSize: 0 })).toStrictEqual({});
+    expect(attrs.vAlign.renderHTML?.({ vAlign: 'middle' })).toStrictEqual({
+      vAlign: 'middle',
+    });
+    expect(attrs.vAlign.renderHTML?.({ vAlign: null })).toStrictEqual({});
+  });
+
+  test('should parse vAlign and fullSize from HTML', () => {
+    editor.commands.setContent(
+      '<table><tr><td vAlign="bottom" fullSize="1" class="para">Cell</td></tr></table>'
+    );
+
+    let cell: PMNode | null = null;
+    editor.state.doc.descendants((node: PMNode) => {
+      if (node.type.name === 'tableCell') {
+        cell = node;
+      }
+    });
+
+    expect(cell?.attrs.vAlign).toBe('bottom');
+    expect(cell?.attrs.fullSize).toBe(1);
+    expect(cell?.attrs.className).toBe('para');
   });
 });

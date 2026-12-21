@@ -3,10 +3,10 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {baseKeymap, toggleMark} from 'prosemirror-commands';
-import {undo, redo} from 'prosemirror-history';
-import {keymap} from 'prosemirror-keymap';
-import {MarkSpec, MarkType} from 'prosemirror-model';
+import {baseKeymap, toggleMark} from '@tiptap/pm/commands';
+import {undo, redo} from '@tiptap/pm/history';
+import {keymap} from '@tiptap/pm/keymap';
+import {MarkSpec, MarkType} from '@tiptap/pm/model';
 
 const keymapPlugin = () =>
   keymap({

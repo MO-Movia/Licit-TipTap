@@ -6,7 +6,6 @@
 import convertToCSSPTValue, { PX_TO_PT_RATIO } from './convertToCSSPTValue';
 
 describe('convertToCSSPTValue', () => {
-
   it('should convert px to pt correctly', () => {
     const pxValue = '10px';
     const expectedPtValue = 10 * PX_TO_PT_RATIO; // 10px should convert to pt using the PX_TO_PT_RATIO

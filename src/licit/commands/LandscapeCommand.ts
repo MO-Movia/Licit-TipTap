@@ -3,11 +3,11 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState, TextSelection, Transaction } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
-import { wrapIn } from 'prosemirror-commands';
-import { Transform } from 'prosemirror-transform';
-import { NodeType, ResolvedPos } from 'prosemirror-model';
+import { EditorState, TextSelection, Transaction } from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
+import { wrapIn } from '@tiptap/pm/commands';
+import { Transform } from '@tiptap/pm/transform';
+import { NodeType, ResolvedPos } from '@tiptap/pm/model';
 import { UICommand } from '../../core';
 
 // Simple SVG icon for Landscape
@@ -28,7 +28,7 @@ export class LandscapeCommand extends UICommand{
 
     execute = (
         state: EditorState,
-        dispatch?: (tr: Transaction) => void,
+        dispatch?: (tr: Transform) => void,
         _view?: EditorView
     ): boolean => {
         return this.toggleLandscape(state, dispatch);
@@ -92,9 +92,9 @@ waitForUserInput = (): Promise<null> => Promise.resolve(null);
         $from: ResolvedPos,
         $to: ResolvedPos
     ): boolean {
-        const tableDepth = this.findSharedTableDepth($from, $to);
-        if (tableDepth > -1) {
-            return this.wrapTableInLandscape(state, dispatch, type, tableDepth);
+        const wrapperDepth = this.findSharedLandscapeWrapperDepth($from, $to);
+        if (wrapperDepth > -1) {
+            return this.wrapNodeInLandscape(state, dispatch, type, wrapperDepth);
         }
 
         const listDepth = this.findListDepth($from);
@@ -187,6 +187,46 @@ waitForUserInput = (): Promise<null> => Promise.resolve(null);
         return -1;
     }
 
+    private findSharedLandscapeWrapperDepth(
+        $from: ResolvedPos,
+        $to: ResolvedPos
+    ): number {
+        const enhancedFigureDepth = this.findSharedEnhancedFigureDepth(
+            $from,
+            $to
+        );
+        if (enhancedFigureDepth > -1) {
+            return enhancedFigureDepth;
+        }
+
+        return this.findSharedTableDepth($from, $to);
+    }
+
+    /**
+     * Finds the nearest `enhanced_table_figure` ancestor that fully contains
+     * the selection. Wrapping the whole figure (not just its inner table)
+     * keeps the CAPCO container inside the landscape control.
+     */
+    private findSharedEnhancedFigureDepth(
+        $from: ResolvedPos,
+        $to: ResolvedPos
+    ): number {
+        for (let d = $from.depth; d > 0; d--) {
+            const node = $from.node(d);
+            if (node.type.name !== 'enhanced_table_figure') {
+                continue;
+            }
+
+            const figureStart = $from.before(d);
+            const figureEnd = $from.after(d);
+            if ($to.pos >= figureStart && $to.pos <= figureEnd) {
+                return d;
+            }
+        }
+
+        return -1;
+    }
+
     private findSharedTableDepth(
         $from: ResolvedPos,
         $to: ResolvedPos
@@ -254,26 +294,26 @@ waitForUserInput = (): Promise<null> => Promise.resolve(null);
         return true;
     }
 
-    private wrapTableInLandscape(
+    private wrapNodeInLandscape(
         state: EditorState,
         dispatch: ((tr: Transaction) => void) | undefined,
         type: NodeType,
-        tableDepth: number
+        nodeDepth: number
     ): boolean {
         const { $from } = state.selection;
-        const tableNode = $from.node(tableDepth);
-        const parent = $from.node(tableDepth - 1);
-        const index = $from.index(tableDepth - 1);
+        const node = $from.node(nodeDepth);
+        const parent = $from.node(nodeDepth - 1);
+        const index = $from.index(nodeDepth - 1);
 
         if (!parent.canReplaceWith(index, index + 1, type)) {
             return false;
         }
 
         if (dispatch) {
-            const tableStart = $from.before(tableDepth);
-            const tableEnd = $from.after(tableDepth);
-            const landscapeNode = type.create(null, tableNode.copy(tableNode.content));
-            let tr = state.tr.replaceRangeWith(tableStart, tableEnd, landscapeNode);
+            const nodeStart = $from.before(nodeDepth);
+            const nodeEnd = $from.after(nodeDepth);
+            const landscapeNode = type.create(null, node.copy(node.content));
+            let tr = state.tr.replaceRangeWith(nodeStart, nodeEnd, landscapeNode);
             const mappedPos = tr.mapping.map($from.pos);
             const safePos = Math.min(Math.max(0, mappedPos), tr.doc.content.size);
             tr = tr.setSelection(TextSelection.near(tr.doc.resolve(safePos)));

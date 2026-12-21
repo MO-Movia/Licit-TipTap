@@ -3,10 +3,10 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState } from 'prosemirror-state';
+import { EditorState } from '@tiptap/pm/state';
 import HistoryRedoCommand from './historyRedoCommand';
-import { Editor } from '@tiptap/react';
-import { Transform } from 'prosemirror-transform';
+import { Editor } from '@tiptap/core';
+import { Transform } from '@tiptap/pm/transform';
 
 describe('HistoryRedoCommand', () => {
   let hisrdcommand: HistoryRedoCommand;
@@ -37,8 +37,8 @@ describe('HistoryRedoCommand', () => {
 
   describe('execute', () => {
     it('should call redo when editor is available', () => {
-      const mockRedo = jest.fn();
-      jest.spyOn(hisrdcommand, 'getEditor').mockReturnValue({
+      const mockRedo = vi.fn();
+      vi.spyOn(hisrdcommand, 'getEditor').mockReturnValue({
         commands: { redo: mockRedo },
       } as unknown as Editor);
 
@@ -51,7 +51,7 @@ describe('HistoryRedoCommand', () => {
     });
 
     it('should handle null editor gracefully', () => {
-      jest.spyOn(hisrdcommand, 'getEditor').mockReturnValue(null);
+      vi.spyOn(hisrdcommand, 'getEditor').mockReturnValue(null);
 
       const mockState = {
         history$: { undone: { eventCount: 1 } },

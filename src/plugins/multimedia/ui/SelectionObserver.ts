@@ -55,11 +55,16 @@ function resolveSelectionValue(el: Element): SelectionValue {
   return EMPTY_SELECTION_VALUE;
 }
 
+type Observable = {
+  target: Element;
+  // Element/document the listeners are attached to — may differ from
+  // `target` (e.g. `selectionchange` only fires on `document`).
+  listenTarget?: EventTarget;
+  selection: SelectionValue;
+};
+
 export class SelectionObserver {
-  _observables: {
-    target: Element;
-    selection: SelectionValue;
-  }[] = [];
+  _observables: Observable[] = [];
   _callback: Callback;
 
   constructor(callback: Callback) {
@@ -68,26 +73,35 @@ export class SelectionObserver {
 
   disconnect(): void {
     for (const obj of this._observables) {
-      const el = obj.target;
+      const el = obj.listenTarget ?? obj.target;
       el.removeEventListener('click', this._check, false);
       el.removeEventListener('selectionchange', this._check, false);
     };
     this._observables = [];
   }
 
-  observe(el: Element): void {
+  /**
+   * Starts observing `el` for selection changes.
+   * @param el - Element used to resolve the selection value.
+   * @param listenTarget - Element/document the DOM listeners are attached
+   *   to; defaults to `el`. Pass `el.ownerDocument` so `selectionchange`
+   *   (a document-only event) is actually delivered.
+   */
+  observe(el: Element, listenTarget?: EventTarget): void {
     if (this._observables.some((obs) => obs.target === el)) {
       // Already observed.
       return;
     }
 
+    const listener = listenTarget ?? el;
     const obj = {
       target: el,
+      listenTarget: listener,
       selection: resolveSelectionValue(el),
     };
 
-    el.addEventListener('click', this._check, false);
-    el.addEventListener('selectionchange', this._check, false);
+    listener.addEventListener('click', this._check, false);
+    listener.addEventListener('selectionchange', this._check, false);
     this._observables.push(obj);
   }
 
@@ -98,9 +112,10 @@ export class SelectionObserver {
   _onClick = (): void => {
     const callback = this._callback;
     this._observables = this._observables.map((obj) => {
-      const {target} = obj;
+      const {target, listenTarget} = obj;
       return {
         target,
+        listenTarget,
         selection: resolveSelectionValue(target),
       };
     });
@@ -111,7 +126,7 @@ export class SelectionObserver {
     let changed = false;
     const callback = this._callback;
     this._observables = this._observables.map((obj) => {
-      const {target, selection} = obj;
+      const {target, selection, listenTarget} = obj;
       const $selection = resolveSelectionValue(target);
       if (
         selection.from === $selection.from &&
@@ -122,6 +137,7 @@ export class SelectionObserver {
       changed = true;
       return {
         target,
+        listenTarget,
         selection: $selection,
       };
     });

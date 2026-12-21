@@ -3,15 +3,16 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {EditorState, Plugin, PluginKey} from 'prosemirror-state';
-import {EditorView} from 'prosemirror-view';
-import {Node} from 'prosemirror-model';
+import {EditorState, Plugin, PluginKey} from '@tiptap/pm/state';
+import {Extension} from '@tiptap/core';
+import {EditorView} from '@tiptap/pm/view';
+import {Node} from '@tiptap/pm/model';
 
 import { UICommand } from '../../core';
 import {TableBackgroundColorCommand} from './TableBackgroundColorCommand';
 import {TableBorderColorCommand} from './TableBorderColorCommand';
 import {createCommand} from './CreateCommand';
-import {CellSelection, deleteTable, TableView} from 'prosemirror-tables';
+import {CellSelection, deleteTable, TableView} from '@tiptap/pm/tables';
 import {TABLE} from './Constants';
 
 const TABLE_BACKGROUND_COLOR = new TableBackgroundColorCommand();
@@ -153,8 +154,49 @@ const SPEC = {
   },
 };
 
-export class VignetteMenuPlugin extends Plugin {
+/**
+ * Tiptap extension that installs the vignette table context-menu override
+ * (`VignetteView`) as a plugin view.
+ *
+ * Tiptap-native form of the legacy `VignetteMenuPlugin`.
+ * `new VignetteMenuPlugin()` now produces an `Extension` —
+ * consumers pass it through `LicitProps.plugins` unchanged.
+ * @public
+ */
+export class VignetteMenuPlugin extends Extension {
+  /**
+   * The inner ProseMirror plugin registered by `addProseMirrorPlugins`.
+   * Exposed for tests and for call sites that still need the PM-level
+   * `props`/`spec` surface.
+   */
+  readonly pm: Plugin;
+
   constructor() {
-    super(SPEC);
+    super({name: 'vignetteMenu'});
+    this.pm = new Plugin(SPEC);
+    this.config.addProseMirrorPlugins = () => [this.pm];
+  }
+
+  /**
+   * Legacy accessor — the bound `props` of the inner ProseMirror plugin.
+   */
+  get props(): Plugin['props'] {
+    return this.pm.props;
+  }
+
+  /**
+   * Legacy accessor — the `spec` of the inner ProseMirror plugin.
+   */
+  get spec(): Plugin['spec'] {
+    return this.pm.spec;
+  }
+
+  /**
+   * Legacy accessor — resolves this plugin's state from an editor state.
+   * @param state - The editor state.
+   * @returns The plugin state.
+   */
+  getState(state: EditorState): unknown {
+    return this.pm.getState(state);
   }
 }

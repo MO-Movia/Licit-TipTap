@@ -17,18 +17,18 @@ describe('canUseCSSFont', () => {
   beforeEach(() => {
     // Store the original `document.fonts`
     originalFonts = document.fonts;
-    jest.resetModules();
-    jest.restoreAllMocks();
+    vi.resetModules();
+    vi.restoreAllMocks();
   });
 
   afterEach(() => {
     // Restore the original `document.fonts`
     setDocumentFonts(originalFonts);
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it('should return false if FontFaceSet API is not supported (doc.fonts is undefined)', async () => {
-    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     setDocumentFonts(undefined);
 
     const result = await canUseCSSFont('NoFontsAPI');
@@ -38,11 +38,11 @@ describe('canUseCSSFont', () => {
   });
 
   it('should return false if doc.fonts.check is missing', async () => {
-    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     setDocumentFonts({
       status: 'loaded',
       ready: Promise.resolve(),
-      values: jest.fn(),
+      values: vi.fn(),
     } as unknown as FontFaceSet);
 
     const result = await canUseCSSFont('NoCheckFont');
@@ -52,11 +52,11 @@ describe('canUseCSSFont', () => {
   });
 
   it('should return false if doc.fonts.status is missing', async () => {
-    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     setDocumentFonts({
-      check: jest.fn(),
+      check: vi.fn(),
       ready: Promise.resolve(),
-      values: jest.fn(),
+      values: vi.fn(),
     } as unknown as FontFaceSet);
 
     const result = await canUseCSSFont('NoStatusFont');
@@ -66,9 +66,9 @@ describe('canUseCSSFont', () => {
   });
 
   it('should return false if doc.fonts.values is missing', async () => {
-    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     setDocumentFonts({
-      check: jest.fn(),
+      check: vi.fn(),
       status: 'loaded',
       ready: Promise.resolve(),
     } as unknown as FontFaceSet);
@@ -80,11 +80,11 @@ describe('canUseCSSFont', () => {
   });
 
   it("should return false if 'ready' is not present in doc.fonts", async () => {
-    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     setDocumentFonts({
-      check: jest.fn(),
+      check: vi.fn(),
       status: 'loaded',
-      values: jest.fn(),
+      values: vi.fn(),
     } as unknown as FontFaceSet);
 
     const result = await canUseCSSFont('NoReadyFont');
@@ -96,10 +96,10 @@ describe('canUseCSSFont', () => {
   it('should return true if the requested font is available', async () => {
     const mockFont = { family: 'AvailableFont' } as unknown as FontFace;
     const mockFonts: Partial<FontFaceSet> = {
-      check: jest.fn(),
+      check: vi.fn(),
       status: 'loaded',
       ready: Promise.resolve({} as FontFaceSet),
-      values: jest.fn(() => new Set([mockFont]).values()),
+      values: vi.fn(() => new Set([mockFont]).values()),
     };
 
     setDocumentFonts(mockFonts as FontFaceSet);
@@ -111,10 +111,10 @@ describe('canUseCSSFont', () => {
 
   it('should return false if the font set is empty', async () => {
     const mockFonts: Partial<FontFaceSet> = {
-      check: jest.fn(),
+      check: vi.fn(),
       status: 'loaded',
       ready: Promise.resolve({} as FontFaceSet),
-      values: jest.fn(() => new Set<FontFace>().values()),
+      values: vi.fn(() => new Set<FontFace>().values()),
     };
 
     setDocumentFonts(mockFonts as FontFaceSet);
@@ -126,10 +126,10 @@ describe('canUseCSSFont', () => {
   it('should return false if the font set contains other fonts but not the requested one', async () => {
     const otherFont = { family: 'SomeOtherFont' } as unknown as FontFace;
     const mockFonts: Partial<FontFaceSet> = {
-      check: jest.fn(),
+      check: vi.fn(),
       status: 'loaded',
       ready: Promise.resolve({} as FontFaceSet),
-      values: jest.fn(() => new Set([otherFont]).values()),
+      values: vi.fn(() => new Set([otherFont]).values()),
     };
 
     setDocumentFonts(mockFonts as FontFaceSet);
@@ -142,14 +142,14 @@ describe('canUseCSSFont', () => {
     let status = 'loading';
 
     setDocumentFonts({
-      check: jest.fn().mockReturnValue(true),
+      check: vi.fn().mockReturnValue(true),
       ready: Promise.resolve().then(() => {
         status = 'loaded'; // Simulate async status update
       }),
       get status() {
         return status;
       },
-      values: jest.fn().mockReturnValue([{ family: 'LoadingFont' }]),
+      values: vi.fn().mockReturnValue([{ family: 'LoadingFont' }]),
     } as unknown as FontFaceSet);
 
     const result = await canUseCSSFont('LoadingFont');
@@ -157,7 +157,7 @@ describe('canUseCSSFont', () => {
   });
 
   it("should use setTimeout and wait for status to change from 'loading' to 'loaded'", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
 
     let status = 'loading';
     const FONT_NAME = 'DelayedFont';
@@ -170,12 +170,12 @@ describe('canUseCSSFont', () => {
     );
 
     const mockFonts = {
-      check: jest.fn().mockReturnValue(true),
+      check: vi.fn().mockReturnValue(true),
       ready: readyPromise,
       get status() {
         return status;
       },
-      values: jest.fn().mockReturnValue([{ family: FONT_NAME }]),
+      values: vi.fn().mockReturnValue([{ family: FONT_NAME }]),
     };
 
     setDocumentFonts(mockFonts as unknown as FontFaceSet);
@@ -186,9 +186,9 @@ describe('canUseCSSFont', () => {
     await Promise.resolve(); // let the check() run once
     expect(mockFonts.status).toBe('loading');
 
-    jest.advanceTimersByTime(loadDelay - 1);
+    vi.advanceTimersByTime(loadDelay - 1);
     status = 'loaded';
-    jest.advanceTimersByTime(1);
+    vi.advanceTimersByTime(1);
 
     await Promise.resolve();
     await Promise.resolve();
@@ -198,22 +198,22 @@ describe('canUseCSSFont', () => {
     expect(result).toBe(true);
     expect(mockFonts.values).toHaveBeenCalledTimes(1);
 
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it("should retry via setTimeout multiple times while status remains 'loading'", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
 
     let status = 'loading';
     const FONT_NAME = 'MultiRetryFont';
 
     const mockFonts = {
-      check: jest.fn().mockReturnValue(true),
+      check: vi.fn().mockReturnValue(true),
       ready: Promise.resolve(),
       get status() {
         return status;
       },
-      values: jest.fn().mockReturnValue([{ family: FONT_NAME }]),
+      values: vi.fn().mockReturnValue([{ family: FONT_NAME }]),
     };
 
     setDocumentFonts(mockFonts as unknown as FontFaceSet);
@@ -225,16 +225,16 @@ describe('canUseCSSFont', () => {
     await Promise.resolve();
 
     // First retry: still loading
-    jest.advanceTimersByTime(350);
+    vi.advanceTimersByTime(350);
     expect(status).toBe('loading');
 
     // Second retry: still loading
-    jest.advanceTimersByTime(350);
+    vi.advanceTimersByTime(350);
     expect(status).toBe('loading');
 
     // Flip to loaded and let the next setTimeout fire
     status = 'loaded';
-    jest.advanceTimersByTime(350);
+    vi.advanceTimersByTime(350);
 
     await Promise.resolve();
     await Promise.resolve();
@@ -244,18 +244,18 @@ describe('canUseCSSFont', () => {
     expect(result).toBe(true);
     expect(mockFonts.values).toHaveBeenCalledTimes(1);
 
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it('should resolve to false and log an error if doc.fonts.ready rejects', async () => {
-    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const failure = new Error('Font loading failed');
 
     const mockFonts: Partial<FontFaceSet> = {
-      check: jest.fn(),
+      check: vi.fn(),
       status: 'loaded',
       ready: Promise.reject(failure),
-      values: jest.fn(() => new Set<FontFace>().values()),
+      values: vi.fn(() => new Set<FontFace>().values()),
     };
 
     setDocumentFonts(mockFonts as FontFaceSet);
@@ -276,10 +276,10 @@ describe('canUseCSSFont', () => {
     const mockFont = { family: FONT_NAME } as unknown as FontFace;
 
     const mockFonts: Partial<FontFaceSet> = {
-      check: jest.fn(() => true),
+      check: vi.fn(() => true),
       status: 'loaded',
       ready: Promise.resolve({} as FontFaceSet),
-      values: jest.fn(() => [mockFont].values()),
+      values: vi.fn(() => [mockFont].values()),
     };
 
     setDocumentFonts(mockFonts as FontFaceSet);
@@ -304,10 +304,10 @@ describe('canUseCSSFont', () => {
     const FONT_NAME = 'CachedFalseFont';
 
     const mockFonts: Partial<FontFaceSet> = {
-      check: jest.fn(() => false),
+      check: vi.fn(() => false),
       status: 'loaded',
       ready: Promise.resolve({} as FontFaceSet),
-      values: jest.fn(() => new Set<FontFace>().values()),
+      values: vi.fn(() => new Set<FontFace>().values()),
     };
 
     setDocumentFonts(mockFonts as FontFaceSet);
@@ -329,10 +329,10 @@ describe('canUseCSSFont', () => {
     const mockFontA = { family: FONT_A } as unknown as FontFace;
 
     const mockFonts: Partial<FontFaceSet> = {
-      check: jest.fn(() => true),
+      check: vi.fn(() => true),
       status: 'loaded',
       ready: Promise.resolve({} as FontFaceSet),
-      values: jest.fn(() => [mockFontA].values()),
+      values: vi.fn(() => [mockFontA].values()),
     };
 
     setDocumentFonts(mockFonts as FontFaceSet);
@@ -347,7 +347,7 @@ describe('canUseCSSFont', () => {
   });
 
   it('should handle callback', async () => {
-    const callback = jest.fn();
+    const callback = vi.fn();
     // wait out micro-queue
     await new Promise<void>((resolve) => {
       callback.mockImplementation(resolve);

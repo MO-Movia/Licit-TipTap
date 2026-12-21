@@ -37,7 +37,7 @@ export function toCSSColor(source: string): string {
     }
     const rgba = color.toString();
     ColorMaping[source] = rgba.toString();
-    return rgba as string;
+    return rgba;
   }
 
   let hex = '';

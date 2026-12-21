@@ -3,8 +3,8 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Plugin, PluginKey} from 'prosemirror-state';
-import {keymap} from 'prosemirror-keymap';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { keymap } from '@tiptap/pm/keymap';
 import {
   makeKeyMap,
   makeKeyMapWithCommon,
@@ -12,13 +12,15 @@ import {
   createKeyMapPlugin,
 } from './KeyCommand';
 
-jest.mock('prosemirror-keymap', () => ({
-  keymap: jest.fn((map) => ({spec: {map}, keymapCreated: true})),
-}));
+vi.mock('@tiptap/pm/keymap', () =>
+  mockModule(() => ({
+    keymap: vi.fn((map) => ({ spec: { map }, keymapCreated: true })),
+  }))
+);
 
 describe('keymap-utils', () => {
   afterEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   describe('makeKeyMap', () => {
@@ -67,7 +69,7 @@ describe('keymap-utils', () => {
 
   describe('setPluginKey', () => {
     it('should set PluginKey on plugin.spec and return the plugin', () => {
-      const plugin = {spec: {}} as unknown as Plugin;
+      const plugin = { spec: {} } as Plugin;
       const result = setPluginKey(plugin, 'testKey');
 
       expect(result).toBe(plugin);
@@ -75,17 +77,17 @@ describe('keymap-utils', () => {
     });
 
     it('should return plugin unchanged if spec is missing', () => {
-      const plugin = {} as unknown as Plugin;
+      const plugin = {} as Plugin;
       const result = setPluginKey(plugin, 'noSpec');
       expect(result).toBe(plugin);
-      const pluginWithoutSpec = plugin as Plugin & {spec?: unknown};
+      const pluginWithoutSpec = plugin as Plugin & { spec?: unknown };
       expect(pluginWithoutSpec.spec).toBeUndefined();
     });
   });
 
   describe('createKeyMapPlugin', () => {
     it('should create keymap plugin and set PluginKey', () => {
-      const fakeMap = {'Mod-b': jest.fn()};
+      const fakeMap = { 'Mod-b': vi.fn() };
       const result = createKeyMapPlugin(fakeMap, 'bold');
 
       // ensure keymap() was called
@@ -100,8 +102,8 @@ describe('keymap-utils', () => {
   describe('createKeyMapPlugin — array branch', () => {
     it('should create plugins when pluginKeyMap is an array', () => {
       const fakeArray = [
-        {map: {'Mod-b': jest.fn()}, name: 'bold'},
-        {map: {'Mod-i': jest.fn()}, name: 'italic'},
+        { map: { 'Mod-b': vi.fn() }, name: 'bold' },
+        { map: { 'Mod-i': vi.fn() }, name: 'italic' },
       ];
 
       const result = createKeyMapPlugin(fakeArray, '');
@@ -111,11 +113,11 @@ describe('keymap-utils', () => {
     });
   });
   it('should use the default plugin name when none is provided', () => {
-    const fakeMap = {'Mod-u': jest.fn()};
+    const fakeMap = { 'Mod-u': vi.fn() };
     const result = createKeyMapPlugin(fakeMap);
 
     const pluginWithSpec = result[0] as Plugin & {
-      spec: {key?: PluginKey};
+      spec: { key?: PluginKey };
       key?: string;
     };
 

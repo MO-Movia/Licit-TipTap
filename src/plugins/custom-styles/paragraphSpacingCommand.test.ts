@@ -9,9 +9,9 @@ import {
 } from './ParagraphSpacingCommand';
 import * as paragraphspacingcommand from './ParagraphSpacingCommand';
 import { schema } from 'prosemirror-schema-basic';
-import { TextSelection, EditorState, Transaction } from 'prosemirror-state';
-import { Node, Schema } from 'prosemirror-model';
-import { Transform, StepResult, Mapping } from 'prosemirror-transform';
+import { TextSelection, EditorState, Transaction } from '@tiptap/pm/state';
+import { Node, Schema } from '@tiptap/pm/model';
+import { Transform, StepResult, Mapping } from '@tiptap/pm/transform';
 
 describe('paragraphspacingcommand', () => {
   it('should handle setParagraphSpacing', () => {
@@ -38,7 +38,10 @@ describe('paragraphspacingcommand', () => {
     };
 
     expect(
-      setParagraphSpacing(trmock, mockschema as unknown as Schema)
+      setParagraphSpacing(
+        trmock as unknown as Transform,
+        mockschema as unknown as Schema
+      )
     ).toBeDefined();
   });
   it('should handle setParagraphSpacing (case 2)', () => {
@@ -64,7 +67,10 @@ describe('paragraphspacingcommand', () => {
       },
     };
     expect(
-      setParagraphSpacing(trmock, mockschema as unknown as Schema)
+      setParagraphSpacing(
+        trmock as unknown as Transform,
+        mockschema as unknown as Schema
+      )
     ).toBeDefined();
   });
   it('should handle setParagraphSpacing of unknown selection', () => {
@@ -77,7 +83,9 @@ describe('paragraphspacingcommand', () => {
     // Mock schema object with required nodes
     const mockschema = {} as Schema;
 
-    expect(setParagraphSpacing(trmock, mockschema)).toBeDefined();
+    expect(
+      setParagraphSpacing(trmock as unknown as Transform, mockschema)
+    ).toBeDefined();
   });
 });
 describe('ParagraphSpacingCommand', () => {
@@ -88,7 +96,7 @@ describe('ParagraphSpacingCommand', () => {
     expect(command._isAfter).toBe(true);
   });
   it('should handle execute', () => {
-    jest.spyOn(paragraphspacingcommand, 'setParagraphSpacing').mockReturnValue({
+    vi.spyOn(paragraphspacingcommand, 'setParagraphSpacing').mockReturnValue({
       docChanged: true,
       doc: new Node(),
       steps: [],
@@ -161,9 +169,9 @@ describe('ParagraphSpacingCommand', () => {
       clearIncompatible: function (): Transform {
         throw new Error('Function not implemented.');
       },
-      changedRange: function (): { from: number; to: number; } | null {
+      changedRange: function (): { from: number; to: number } | null {
         throw new Error('Function not implemented.');
-      }
+      },
     });
     const doc = schema.node('doc', null, [
       schema.node('paragraph'),
@@ -194,13 +202,13 @@ describe('ParagraphSpacingCommand', () => {
     );
     expect(psc).toBeDefined();
   });
-    it('should return the same transform', () => {
+  it('should return the same transform', () => {
     const initialState = {} as EditorState;
     const initialTransform = {} as Transform;
-    const resultingTransform = new ParagraphSpacingCommand('', true).executeCustomStyleForTable(
-      initialState,
-      initialTransform
-    );
+    const resultingTransform = new ParagraphSpacingCommand(
+      '',
+      true
+    ).executeCustomStyleForTable(initialState, initialTransform);
     expect(resultingTransform).toBe(initialTransform);
   });
   it('should handle execute when tr.docChanged is true', () => {

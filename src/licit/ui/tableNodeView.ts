@@ -3,30 +3,26 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Node as ProseMirrorNode } from 'prosemirror-model';
-import { TextSelection } from 'prosemirror-state';
-import { TableView } from 'prosemirror-tables';
-import { EditorView } from 'prosemirror-view';
+import { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { TextSelection } from '@tiptap/pm/state';
+import { TableView } from '@tiptap/pm/tables';
+import { EditorView } from '@tiptap/pm/view';
 
-import { atAnchorBottomLeft, createPopUp, PopUpHandle } from '../../commands';
-import {
-  BlockControlMenu,
-  BlockControlMenuItem,
-  createBlockControlHandle,
-  getBlockControlIcon,
-} from './blockControls';
+import { getUiHost } from '../uiHost';
+import type { UiHandle, UiMenuItem } from '../uiHost';
 import { normalizeCssSize, normalizeValue } from '../extensions/table.utils';
 import { openTableStylePicker } from './tableStylePicker';
 
-const FRAMESET_BODY_CLASSNAME = 'czi-editor-frame-body';
 const ENHANCED_TABLE_FIGURE = 'enhanced_table_figure';
 const ENHANCED_TABLE_FIGURE_BODY = 'enhanced_table_figure_body';
+const TITLE_STYLE_NAMES = new Set(['chFigureTitle', 'chTableTitle']);
 
 export class LicitTableNodeView extends TableView {
   private readonly _view?: EditorView;
   private readonly _menuButton: HTMLElement;
-  private _menu?: PopUpHandle;
-  private _stylePicker?: PopUpHandle;
+  private _handle?: UiHandle;
+  private _menu?: UiHandle;
+  private _stylePicker?: UiHandle;
   private _tablePos: number | null = null;
   private _node: ProseMirrorNode;
 
@@ -40,10 +36,17 @@ export class LicitTableNodeView extends TableView {
     this._node = node;
     this._applyTableAttributes(node);
     this._wrapTableView();
-    this._menuButton = createBlockControlHandle({
-      label: 'Table options',
-      onClick: this._onMenuClick,
-    });
+    this._menuButton = document.createElement('div');
+    this._menuButton.className =
+      'licit-block-control-anchor handle-hidden-on-hover';
+    this._handle =
+      this._view
+        ? getUiHost(this._view.state)?.attachNodeHandle?.({
+            container: this._menuButton,
+            label: 'Table options',
+            onTrigger: this._onMenuClick,
+          }) ?? undefined
+        : undefined;
     this._syncMenuButtonVisibility();
   }
 
@@ -80,13 +83,15 @@ export class LicitTableNodeView extends TableView {
 
   destroy(): void {
     this._closeMenu();
+    this._handle?.destroy?.();
+    this._handle = undefined;
     this._menuButton.remove();
   }
 
   private _wrapTableView(): void {
     const tableWrapper = this.dom;
     const tableControl = document.createElement('div');
-    tableControl.className = 'czi-table-control has-hover-handle';
+    tableControl.className = 'ltt-table-control has-hover-handle';
     tableControl.appendChild(tableWrapper);
     this.dom = tableControl;
   }
@@ -170,36 +175,25 @@ export class LicitTableNodeView extends TableView {
     }
   }
 
-  private readonly _onMenuClick = (event: Event): void => {
-    event.preventDefault();
-    event.stopPropagation();
-
+  private readonly _onMenuClick = (anchor: HTMLElement): void => {
     if (this._menu) {
       this._closeMenu();
       return;
     }
 
     this._tablePos = this._getCurrentTablePos();
-    if (this._tablePos === null || this._isInsideEnhancedTableFigure()) {
+    if (this._tablePos === null || this._isInsideEnhancedTableFigure() || !this._view) {
       this._closeMenu();
       return;
     }
-    this._menu = createPopUp(
-      BlockControlMenu,
-      {
-        close: this._closeMenu,
+    this._menu =
+      getUiHost(this._view.state)?.openMenu?.({
+        anchor,
         items: this._getMenuItems(),
-      },
-      {
-        anchor: this._menuButton,
-        autoDismiss: true,
-        container: this.dom.closest(`.${FRAMESET_BODY_CLASSNAME}`),
-        position: atAnchorBottomLeft,
         onClose: () => {
           this._menu = undefined;
         },
-      }
-    );
+      }) ?? undefined;
   };
 
   private readonly _closeMenu = (): void => {
@@ -211,25 +205,25 @@ export class LicitTableNodeView extends TableView {
     menu?.close?.(undefined);
   };
 
-  private _getMenuItems(): BlockControlMenuItem[] {
-    const items: BlockControlMenuItem[] = [
+  private _getMenuItems(): UiMenuItem[] {
+    const items: UiMenuItem[] = [
       {
         id: 'insert-above',
         label: 'Insert Paragraph Above',
-        icon: getBlockControlIcon('insertAbove', 'Insert Paragraph Above'),
-        action: () => this._insertParagraph('above'),
+        icon: 'insertAbove',
+        onClick: () => this._insertParagraph('above'),
       },
       {
         id: 'insert-below',
         label: 'Insert Paragraph Below',
-        icon: getBlockControlIcon('insertBelow', 'Insert Paragraph Below'),
-        action: () => this._insertParagraph('below'),
+        icon: 'insertBelow',
+        onClick: () => this._insertParagraph('below'),
       },
       {
         id: 'delete',
         label: 'Delete',
-        icon: getBlockControlIcon('delete', 'Delete'),
-        action: () => this._deleteTable(),
+        icon: 'delete',
+        onClick: () => this._deleteTable(),
       },
     ];
 
@@ -237,9 +231,8 @@ export class LicitTableNodeView extends TableView {
       items.splice(2, 0, {
         id: 'apply-style',
         label: 'Apply Style',
-        icon: getBlockControlIcon('style', 'Apply Style'),
-        action: (anchor) => this._openStylePicker(anchor),
-        onHover: (anchor) => this._openStylePicker(anchor),
+        icon: 'style',
+        onClick: () => this._openStylePicker(this._menuButton),
       });
     }
 
@@ -299,14 +292,70 @@ export class LicitTableNodeView extends TableView {
       return;
     }
 
+    const posAfterTable = tableInfo.pos + tableInfo.node.nodeSize;
     const insertPos =
       placement === 'above'
-        ? tableInfo.pos
-        : tableInfo.pos + tableInfo.node.nodeSize;
+        ? this._getTitleAdjustedPositionBefore(tableInfo.pos - 1, tableInfo.pos)
+        : this._getTitleAdjustedPositionAfter(posAfterTable);
     let tr = view.state.tr.insert(insertPos, paragraph);
     tr = tr.setSelection(TextSelection.create(tr.doc, insertPos + 1));
     view.dispatch(tr.scrollIntoView());
     view.focus();
+  }
+
+  /**
+   * When the paragraph directly above the table is a figure/table title
+   * (`chFigureTitle`/`chTableTitle`), inserting "above" must land before the
+   * title so the new paragraph does not split the title from its table.
+   */
+  private _getTitleAdjustedPositionBefore(
+    resolvePos: number,
+    fallbackPos: number
+  ): number {
+    const view = this._view;
+    const docSize = view?.state.doc.content.size;
+    if (
+      !view ||
+      typeof docSize !== 'number' ||
+      resolvePos < 0 ||
+      resolvePos > docSize
+    ) {
+      return fallbackPos;
+    }
+
+    const $pos = view.state.doc.resolve(resolvePos);
+    const styleName = $pos.parent?.attrs?.styleName;
+    if (!TITLE_STYLE_NAMES.has(styleName)) {
+      return fallbackPos;
+    }
+
+    return resolvePos - ($pos.parentOffset + $pos.depth);
+  }
+
+  /**
+   * When the node directly below the table is a figure/table title, inserting
+   * "below" must land after it so the title stays attached to the table.
+   */
+  private _getTitleAdjustedPositionAfter(resolvePos: number): number {
+    const view = this._view;
+    const docSize = view?.state.doc.content.size;
+    if (
+      !view ||
+      typeof docSize !== 'number' ||
+      resolvePos < 0 ||
+      resolvePos > docSize
+    ) {
+      return resolvePos;
+    }
+
+    const $pos = view.state.doc.resolve(resolvePos);
+    const nodeAfter = $pos.nodeAfter;
+    const styleName = nodeAfter?.attrs?.styleName;
+    if (!TITLE_STYLE_NAMES.has(styleName)) {
+      return resolvePos;
+    }
+
+    return resolvePos + (nodeAfter?.nodeSize || 0);
   }
 
   private _deleteTable(): void {

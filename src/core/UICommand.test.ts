@@ -3,12 +3,12 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {UICommand} from './UICommand';
-import {EditorState, Transaction} from 'prosemirror-state';
-import {createEditor, doc, p} from 'jest-prosemirror';
-import {Node} from 'prosemirror-model';
-import {Transform} from 'prosemirror-transform';
-import {EditorView} from 'prosemirror-view';
+import { UICommand } from './UICommand';
+import { EditorState, Transaction } from '@tiptap/pm/state';
+import { createEditor, doc, p } from '../test-utils/prosemirrorTestEnv';
+import { Node } from '@tiptap/pm/model';
+import { Transform } from '@tiptap/pm/transform';
+import { EditorView } from '@tiptap/pm/view';
 
 class MockUICommand extends UICommand {
   waitForUserInput(): Promise<unknown> {
@@ -31,13 +31,13 @@ describe('UICommand', () => {
   const editor = createEditor(doc(p('<cursor>')));
   const uiCmd: UICommand = new MockUICommand();
   beforeAll(() => {
-    jest.spyOn(console, 'error').mockImplementation(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {
       return;
     });
   });
 
   afterAll(() => {
-    jest.spyOn(console, 'error').mockImplementation(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {
       return true;
     });
   });
@@ -66,13 +66,13 @@ describe('UICommand', () => {
 
   describe('dryRunEditorStateProxyGetter', () => {
     let tr: Transaction;
-    let state: {tr: Transaction; other: Transaction};
+    let state: { tr: Transaction; other: Transaction };
     let uiCmd: UICommand;
 
     beforeEach(() => {
       tr = new Transaction({} as unknown as Node);
-      jest.spyOn(tr, 'setMeta').mockImplementation(() => tr);
-      state = {tr, other: tr};
+      vi.spyOn(tr, 'setMeta').mockImplementation(() => tr);
+      state = { tr, other: tr };
       uiCmd = new MockUICommand();
     });
 
@@ -100,7 +100,9 @@ describe('UICommand', () => {
 
     describe('when `tr` is not a transaction instance', () => {
       it('should return the raw value without setting dryrun metadata', () => {
-        const nonTransactionState = {tr: 'not-a-transaction'} as unknown as EditorState;
+        const nonTransactionState = {
+          tr: 'not-a-transaction',
+        } as unknown as EditorState;
 
         expect(
           uiCmd.dryRunEditorStateProxyGetter(nonTransactionState, 'tr')
@@ -120,11 +122,11 @@ describe('UICommand', () => {
 
   describe('execute', () => {
     it('should execute and notify after successful asynchronous execution', async () => {
-      const waitForUserInputSpy = jest
+      const waitForUserInputSpy = vi
         .spyOn(uiCmd, 'waitForUserInput')
         .mockResolvedValue({});
-      jest.spyOn(uiCmd, 'executeWithUserInput').mockReturnValue(true);
-      const onExecuted = jest.fn();
+      vi.spyOn(uiCmd, 'executeWithUserInput').mockReturnValue(true);
+      const onExecuted = vi.fn();
 
       const state_ = {} as unknown as EditorState;
 
@@ -136,9 +138,9 @@ describe('UICommand', () => {
     });
 
     it('should not notify when asynchronous execution is cancelled', async () => {
-      jest.spyOn(uiCmd, 'waitForUserInput').mockResolvedValue(undefined);
-      jest.spyOn(uiCmd, 'executeWithUserInput').mockReturnValue(false);
-      const onExecuted = jest.fn();
+      vi.spyOn(uiCmd, 'waitForUserInput').mockResolvedValue(undefined);
+      vi.spyOn(uiCmd, 'executeWithUserInput').mockReturnValue(false);
+      const onExecuted = vi.fn();
 
       uiCmd.execute(
         {} as EditorState,
@@ -155,7 +157,7 @@ describe('UICommand', () => {
 
   describe('isEnabled', () => {
     it('should call dryRun and execute with the correct arguments', () => {
-      const spy = jest.spyOn(uiCmd, 'execute');
+      const spy = vi.spyOn(uiCmd, 'execute');
       uiCmd.isEnabled(
         {} as unknown as EditorState,
         {} as unknown as EditorView
@@ -167,9 +169,7 @@ describe('UICommand', () => {
   describe('dryRun', () => {
     it('should fall back to the original state when Proxy is unavailable', () => {
       const originalProxy = window.Proxy;
-      const executeSpy = jest
-        .spyOn(uiCmd, 'execute')
-        .mockReturnValue(true);
+      const executeSpy = vi.spyOn(uiCmd, 'execute').mockReturnValue(true);
 
       Object.defineProperty(window, 'Proxy', {
         configurable: true,
@@ -191,15 +191,13 @@ describe('UICommand', () => {
     });
 
     it('should return false and log error when execute throws', () => {
-      const errorSpy = jest
+      const errorSpy = vi
         .spyOn(console, 'error')
         .mockImplementation(() => undefined);
       const cmd = new MockUICommand();
-      jest
-        .spyOn(cmd, 'execute')
-        .mockImplementation(() => {
-          throw new Error('TransformError: Invalid content for node');
-        });
+      vi.spyOn(cmd, 'execute').mockImplementation(() => {
+        throw new Error('TransformError: Invalid content for node');
+      });
 
       const result = cmd.dryRun(editor.state);
 

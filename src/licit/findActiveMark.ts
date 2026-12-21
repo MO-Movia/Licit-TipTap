@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Mark, MarkType, Node } from 'prosemirror-model';
+import { Mark, MarkType, Node } from '@tiptap/pm/model';
 
 export default function findActiveMark(
   doc: Node,

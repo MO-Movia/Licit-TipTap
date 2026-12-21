@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState } from 'prosemirror-state';
+import { EditorState } from '@tiptap/pm/state';
 
 import { MarkToggleCommand } from '../../commands';
 

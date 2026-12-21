@@ -3,32 +3,22 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-jest.mock('./ui/Icon', () => ({
-  __esModule: true,
-  Icon: {
-    get: jest.fn(() => null),
-  },
-}));
-
-import { createEditor, doc, p } from 'jest-prosemirror';
+import { createEditor, doc, p } from '../../test-utils/prosemirrorTestEnv';
 import * as CustStyl from './customStyle';
-import { CustomstyleDropDownCommand } from './ui/CustomstyleDropDownCommand';
-import { uuid } from './ui/Uuid';
+import { CustomstyleDropDownCommand } from './CustomstyleDropDownCommand';
+import { uuid } from '../../commands';
 import {
+  CustomstyleExtension,
   CustomstylePlugin,
   resetTheDefaultStyleNameToNone,
   setNodeAttrs,
   applyStyleForNextParagraph,
-  nodeAssignment,
   onInitAppendTransaction,
   onUpdateAppendTransaction,
   applyNormalIfNoStyle,
-  remapCounterFlags,
   applyStyleForPreviousEmptyParagraph,
-  applyStyles,
   applyStyleForEmptyParagraph,
   isDocChanged,
-  applyHangingIndentTransform,
 } from './index';
 import { builders } from 'prosemirror-test-builder';
 import {
@@ -38,19 +28,17 @@ import {
   Selection,
   TextSelection,
   Transaction,
-} from 'prosemirror-state';
+} from '@tiptap/pm/state';
 import {
-  setStyles,
   getCustomStyleByName,
   isCustomStyleExists,
-  isStylesLoaded,
   getCustomStyleByLevel,
   getHidenumberingFlag,
-  setHidenumberingFlag,
+  syncCustomStyleRenderState,
 } from './customStyle';
-import { Schema, Mark, Node, ResolvedPos, Fragment } from 'prosemirror-model';
+import { Schema, Mark, Node, ResolvedPos, Fragment } from '@tiptap/pm/model';
 import { isTransparent, toCSSColor } from './toCSSColor';
-import { EditorView } from 'prosemirror-view';
+import { EditorView } from '@tiptap/pm/view';
 import * as DOMfunc from './CustomStyleNodeSpec';
 
 import { CustomStyleCommand } from './CustomStyleCommand';
@@ -65,7 +53,6 @@ type InitArgs = Parameters<typeof onInitAppendTransaction>;
 type InitTr = InitArgs[1];
 type UpdateArgs = Parameters<typeof onUpdateAppendTransaction>;
 type UpdateTr = UpdateArgs[1];
-type NodeAssignArg = Parameters<typeof nodeAssignment>[0];
 
 const asTr = (value: unknown) => value as Transaction;
 const asSelection = (value: unknown) => value as Selection;
@@ -137,14 +124,17 @@ const styl2 = {
   toc: false,
   isHidden: false,
 };
-const TestCustomStyleRuntime = {
-  saveStyle: jest.fn().mockReturnValue(Promise.resolve([styl, styl2])),
-  getStylesAsync: jest.fn().mockReturnValue(Promise.resolve([styl, styl2])),
-  renameStyle: jest.fn().mockReturnValue(Promise.resolve([styl, styl2])),
-  removeStyle: jest.fn().mockReturnValue(Promise.resolve([styl, styl2])),
-  fetchStyles: jest.fn().mockReturnValue(Promise.resolve([styl, styl2])),
-  buildRoute: jest.fn().mockReturnValue(Promise.resolve([styl, styl2])),
+const testStyleOptions = {
+  styles: [styl, styl2],
 };
+
+function primeStyles(styles: Style[], hideNumbering = false): void {
+  syncCustomStyleRenderState({
+    styles,
+    canEditStyles: false,
+    hideNumbering,
+  });
+}
 
 const mockSchema = new Schema({
   nodes: {
@@ -302,13 +292,6 @@ const mockSchema = new Schema({
         return ['span', mark_type_attr, 0];
       },
     },
-
-    'mark-hanging-indent': {
-      attrs: { prefix: { default: 0 } },
-      parseDOM: [{ tag: 'span.hanging' }],
-      toDOM(mark) { return ['span', { class: 'hanging', 'data-prefix': mark.attrs.prefix }, 0]; }
-    },
-    spacer: { attrs: {} }
   },
 });
 
@@ -506,13 +489,13 @@ describe('applyNormalIfNoStyle', () => {
 
 describe('onUpdateAppendTransaction', () => {
   beforeEach(() => {
-    jest
-      .spyOn(ccommand, 'applyLatestStyle')
-      .mockImplementation((_styleName, _nextState, tr) => tr);
+    vi.spyOn(ccommand, 'applyLatestStyle').mockImplementation(
+      (_styleName, _nextState, tr) => tr
+    );
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('hooks run without errors', () => {
@@ -533,7 +516,7 @@ describe('onUpdateAppendTransaction', () => {
   });
 });
 
-jest.fn((tr: unknown) => {
+vi.fn((tr: unknown) => {
   return tr;
 });
 describe('Style Plugin', () => {
@@ -547,8 +530,8 @@ describe('Style Plugin', () => {
     paddingBottom: { default: null },
     paddingTop: { default: null },
   };
-  const plugin = new CustomstylePlugin(TestCustomStyleRuntime, true);
-  const toDOMMock = jest.spyOn(DOMfunc, 'toCustomStyleDOM');
+  const plugin = new CustomstylePlugin({ ...testStyleOptions, hideNumbering: true });
+  const toDOMMock = vi.spyOn(DOMfunc, 'toCustomStyleDOM');
   toDOMMock.mockImplementation(() => {
     return ['p', attrs, 0];
   });
@@ -560,7 +543,7 @@ describe('Style Plugin', () => {
   const view = new EditorView(document.createElement('div'), {
     state,
   });
-  it('customStyle setStyles', () => {
+  it('customStyle command group initialization', () => {
     const newProp = {
       description: 'BIU',
       mode: 0,
@@ -613,19 +596,19 @@ describe('Style Plugin', () => {
         },
       }
     );
-    expect(setStyles(customStyleList)).toBeUndefined();
+    expect(primeStyles(customStyleList)).toBeUndefined();
   });
-  it('should handle getEffectiveSchema', () => {
-    expect(plugin.getEffectiveSchema(mockSchema)).toBeDefined();
+  it('should expose the Tiptap extension form', () => {
+    expect(CustomstyleExtension).toBeDefined();
+    expect(CustomstyleExtension.name).toBe('customstyle');
+    expect(typeof CustomstyleExtension.config.addProseMirrorPlugins).toBe(
+      'function'
+    );
   });
   it('SHOULD HANDLE paste', () => {
     const boundHandlePaste = plugin?.props?.handlePaste?.bind(plugin);
     expect(
-      boundHandlePaste(
-        view,
-        {},
-        { content: { content: [{ attrs: true }] } }
-      )
+      boundHandlePaste(view, {}, { content: { content: [{ attrs: true }] } })
     ).toBeFalsy();
   });
   it('customStyle getCustomStyleByName', () => {
@@ -703,7 +686,7 @@ describe('Style Plugin', () => {
   });
 
   it('getHidenumberingFlag in customstyle', () => {
-    setHidenumberingFlag(true);
+    primeStyles([], true);
     const bOK = getHidenumberingFlag();
     expect(bOK).toEqual(true);
   });
@@ -764,7 +747,7 @@ describe('Style Plugin', () => {
         },
       }
     );
-    setStyles(customstyle);
+    primeStyles(customstyle);
     const levelstyle = getCustomStyleByLevel(2);
     const result = {
       description: '1-Bold-FS',
@@ -845,7 +828,7 @@ describe('Style Plugin', () => {
         },
       }
     );
-    setStyles(customstyle);
+    primeStyles(customstyle);
     const bOK = isCustomStyleExists('BIU');
 
     expect(bOK).toEqual(true);
@@ -903,7 +886,7 @@ describe('Style Plugin', () => {
         },
       }
     );
-    setStyles(customstyle);
+    primeStyles(customstyle);
     const result = getCustomStyleByName('Normal');
     const styleObj = {
       styleName: 'Normal',
@@ -925,7 +908,7 @@ describe('Style Plugin', () => {
     expect(result).toEqual(styleObj);
   });
 
-  it('isStylesLoaded in customstyle', () => {
+  it('synchronizes configured styles for stateless rendering fallbacks', () => {
     const customstyle: Style[] = [];
     const style = {
       description: 'BIU',
@@ -979,10 +962,9 @@ describe('Style Plugin', () => {
         },
       }
     );
-    setStyles(customstyle);
-    const bok = isStylesLoaded();
+    primeStyles(customstyle);
 
-    expect(bok).toEqual(true);
+    expect(getCustomStyleByName('BIU').styleName).toEqual('BIU');
   });
 
   it('getCustomStyleCommands in CustomStyleCommand', () => {
@@ -1041,25 +1023,6 @@ describe('Style Plugin', () => {
     };
     expect(ccommand.getCustomStyleCommands(styleprops1)).toBeDefined();
   });
-
-  it('getMarkByStyleName in CustomStyleCommand', () => {
-    const attrs = {
-      align: { default: null },
-      capco: { default: null },
-      color: { default: null },
-      id: { default: null },
-      indent: { default: null },
-      lineSpacing: { default: null },
-      paddingBottom: { default: null },
-      paddingTop: { default: null },
-    };
-    const toDOMMock = jest.spyOn(DOMfunc, 'toCustomStyleDOM');
-    toDOMMock.mockImplementation(() => {
-      return ['p', attrs, 0];
-    });
-    const effSchema = mockSchema;
-    expect(ccommand.getMarkByStyleName('BIU', effSchema)).toBeDefined();
-  });
 });
 describe('UI', () => {
   it('Should get customstyle', () => {
@@ -1107,8 +1070,8 @@ describe('UI', () => {
 describe('Style Plugin Execute', () => {
   const testData = ['none', 'newstyle', 'editall', 'clearstyle'];
   test.each(testData)('myFunc work correctly for %s', (val) => {
-    jest.spyOn(DOMfunc, 'toCustomStyleDOM').mockReturnValue(['p', attrs, 0]);
-    const plugin = new CustomstylePlugin(TestCustomStyleRuntime, false);
+    vi.spyOn(DOMfunc, 'toCustomStyleDOM').mockReturnValue(['p', attrs, 0]);
+    const plugin = new CustomstylePlugin({ ...testStyleOptions, hideNumbering: false });
     const effSchema = mockSchema;
     const { doc, p } = builders(effSchema, { p: { nodeType: 'paragraph' } });
     const state = EditorState.create({
@@ -1128,8 +1091,7 @@ describe('Style Plugin Execute', () => {
       view.dispatch,
       view as unknown as EditorView
     );
-    const expected =
-      val === 'clearstyle' ? true : val === 'none' ? res : false;
+    const expected = val === 'clearstyle' ? true : val === 'none' ? res : false;
     expect(res).toStrictEqual(expected);
   });
 });
@@ -1144,32 +1106,28 @@ describe('Custom Style Plugin pass', () => {
   const newNode = document.createElement('div');
   observedElement.appendChild(newNode); // This will trigger the docChange event
 
-  jest.mock('./index', () => {
-    const originalModule = jest.requireActual<Record<string, unknown>>('./index');
-    return {
-      ...originalModule,
-      __esModule: true,
-      default: {
-        ...(originalModule.default as Record<string, unknown>),
-        isDocChanged: jest.fn(() => true),
-      },
-    };
-  });
-  const plugin = new CustomstylePlugin(TestCustomStyleRuntime);
+  vi.doMock('./index', () =>
+    mockModule(async () => {
+      const originalModule = await vi.importActual('./index');
+      return {
+        ...originalModule,
+        __esModule: true,
+        default: {
+          ...(originalModule.default as Record<string, unknown>),
+          isDocChanged: vi.fn(() => true),
+        },
+      };
+    })
+  );
+  const plugin = new CustomstylePlugin(testStyleOptions);
   const editor = createEditor(doc(p('<cursor>')), {
     plugins: [plugin],
   });
-  ///////jk
-  const isStylesLoadedMock = jest.spyOn(CustStyl, 'isStylesLoaded');
-  isStylesLoadedMock.mockImplementation(() => {
-    return true;
-  });
-
   const state = EditorState.create({
     doc: doc(p('Hello World!!!')),
     schema: mockSchema,
     selection: editor.selection,
-    plugins: [new CustomstylePlugin(TestCustomStyleRuntime)],
+    plugins: [new CustomstylePlugin(testStyleOptions)],
   });
 
   const selection = TextSelection.create(editor.view.state.doc, 0, 0);
@@ -1180,7 +1138,7 @@ describe('Custom Style Plugin pass', () => {
 
   it('Test 1', () => {
     const props = {
-      dispatch: () => { },
+      dispatch: () => {},
       editorState: state,
       editorView: editor.view,
     };
@@ -1238,15 +1196,7 @@ describe('Cus Style Plugin-Pass', () => {
     isHidden: false,
   };
 
-  const styleruntime = {
-    saveStyle: jest.fn().mockReturnValue(Promise.resolve([styl, styl2])),
-    getStylesAsync: jest.fn().mockReturnValue(Promise.resolve([styl, styl2])),
-    renameStyle: jest.fn().mockReturnValue(Promise.resolve([styl, styl2])),
-    removeStyle: jest.fn().mockReturnValue(Promise.resolve([styl, styl2])),
-    fetchStyles: jest.fn().mockReturnValue(Promise.resolve([styl, styl2])),
-    buildRoute: jest.fn().mockReturnValue(Promise.resolve([styl, styl2])),
-  };
-  const plugin = new CustomstylePlugin(styleruntime, true);
+  const plugin = new CustomstylePlugin({ styles: [styl, styl2], hideNumbering: true });
 
   const mockSchema = {
     nodes: {
@@ -1789,12 +1739,9 @@ describe('Cus Style Plugin-Pass', () => {
   it('should be defined', () => {
     expect(plugin).toBeDefined();
   });
-  it('should handle initButtonCommands', () => {
-    expect(plugin.initButtonCommands()).toBeDefined();
-  });
 
   it('resetTheDefaultStyleNameToNone should return RESERVED_STYLE_NONE when styleName is default', () => {
-    expect(resetTheDefaultStyleNameToNone('Default')).toBe('Normal');
+    expect(resetTheDefaultStyleNameToNone('Default')).toBe('None');
   });
   it('should return newAttrs when RESERVED_STYLE_NONE  is nextLineStyle', () => {
     const newattrs = {
@@ -1813,21 +1760,15 @@ describe('Cus Style Plugin-Pass', () => {
       capco: null,
       color: null,
       id: '',
-      indent: undefined,
+      indent: null,
       lineSpacing: '125%',
       paddingBottom: null,
       paddingTop: null,
       styleName: 'Normal',
-      overriddenAlign: null,
-      overriddenAlignValue: null,
-      overriddenIndent: null,
-      overriddenIndentValue: null,
-      overriddenLineSpacing: null,
-      overriddenLineSpacingValue: null,
     });
   });
   it('should return newAttrs when RESERVED_STYLE_NONE  is not nextLineStyle', () => {
-    jest.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
       styles: { indent: '10', align: 'left', lineHeight: '10' },
       styleName: '',
     });
@@ -1847,21 +1788,15 @@ describe('Cus Style Plugin-Pass', () => {
       capco: null,
       color: null,
       id: '',
-      indent: '10',
-      lineSpacing: '125%',
+      indent: null,
+      lineSpacing: null,
       paddingBottom: null,
       paddingTop: null,
       styleName: 'test',
-      overriddenAlign: null,
-      overriddenAlignValue: null,
-      overriddenIndent: null,
-      overriddenIndentValue: null,
-      overriddenLineSpacing: null,
-      overriddenLineSpacingValue: null,
     });
   });
   it('should return newAttrs when RESERVED_STYLE_NONE  is not nextLineStyle branch coverage', () => {
-    jest.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
       styles: { indent: '10', align: 'left', lineHeight: '' },
       styleName: '',
     });
@@ -1882,22 +1817,16 @@ describe('Cus Style Plugin-Pass', () => {
       capco: null,
       color: null,
       id: '',
-      indent: '10',
-      lineSpacing: '125%',
+      indent: null,
+      lineSpacing: null,
       paddingBottom: null,
       paddingTop: null,
       styleName: 'test',
       innerLink: null,
-      overriddenAlign: null,
-      overriddenAlignValue: null,
-      overriddenIndent: null,
-      overriddenIndentValue: null,
-      overriddenLineSpacing: null,
-      overriddenLineSpacingValue: null,
     });
   });
   it('should handle setNodeAttrs when nextLineStyleName is null', () => {
-    jest.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
       styles: { indent: '10', align: 'left', lineHeight: '' },
       styleName: '',
     });
@@ -1915,9 +1844,9 @@ describe('Cus Style Plugin-Pass', () => {
     expect(setNodeAttrs(null, newattrs)).toStrictEqual(newattrs);
   });
   it('should handle setNodeAttrs when nextLineStyleName is Normal', () => {
-    jest
-      .spyOn(CustStyl, 'getCustomStyleByName')
-      .mockReturnValue('Normal' as unknown as Style);
+    vi.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue(
+      'Normal' as unknown as Style
+    );
     const newattrs = {
       align: 'left',
       color: null,
@@ -1933,7 +1862,7 @@ describe('Cus Style Plugin-Pass', () => {
   });
 
   it('should handle applyStyleForNextParagraph', () => {
-    jest.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
       styles: {
         indent: '10',
         align: 'left',
@@ -1942,11 +1871,6 @@ describe('Cus Style Plugin-Pass', () => {
       },
       styleName: '',
     });
-    jest
-      .spyOn(ccommand, 'getMarkByStyleName')
-      .mockReturnValue([
-        { type: 'mark-font-type', attrs: { name: 'Arial', overridden: false } },
-      ] as unknown as []);
     const schema1 = new Schema({
       nodes: {
         doc: {
@@ -2547,7 +2471,7 @@ describe('Cus Style Plugin-Pass', () => {
         mockview as unknown as ApplyNextView
       )
     ).toBeDefined();
-    jest.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
       styles: {
         indent: '10',
         align: 'left',
@@ -2556,11 +2480,21 @@ describe('Cus Style Plugin-Pass', () => {
       },
       styleName: '',
     });
+    // When no next-paragraph context applies, the incoming tr is
+    // propagated unchanged (it used to be dropped via a null return).
     expect(
       applyStyleForNextParagraph(
         prevstate1 as unknown as ApplyNextState,
         nextstate1 as unknown as ApplyNextState,
         transaction1,
+        mockview as unknown as ApplyNextView
+      )
+    ).toBe(transaction1);
+    expect(
+      applyStyleForNextParagraph(
+        prevstate1 as unknown as ApplyNextState,
+        nextstate1 as unknown as ApplyNextState,
+        null,
         mockview as unknown as ApplyNextView
       )
     ).toBeNull();
@@ -2569,28 +2503,16 @@ describe('Cus Style Plugin-Pass', () => {
         prevstate1 as unknown as ApplyNextState,
         nextstate1 as unknown as ApplyNextState,
         null,
-        mockview as unknown as ApplyNextView
-      )
-    ).toBeDefined();
-    expect(
-      applyStyleForNextParagraph(
-        prevstate1 as unknown as ApplyNextState,
-        nextstate1 as unknown as ApplyNextState,
-        null,
         null
       )
-    ).toBeDefined();
+    ).toBeNull();
     expect(
-      applyStyleForNextParagraph(
-        {},
-        {},
-        {} as unknown as ApplyNextTr,
-        { input: { lastKeyCode: 10 } }
-      )
+      applyStyleForNextParagraph({}, {}, {} as unknown as ApplyNextTr, {
+        input: { lastKeyCode: 10 },
+      })
     ).toBeDefined();
-    expect(nodeAssignment(prevstate as unknown as NodeAssignArg)).toBeDefined();
-    const spymhod = jest.spyOn(ccommand, 'getStyleLevel').mockReturnValue(2);
-    jest.spyOn(CustStyl, 'getCustomStyleByLevel').mockReturnValue({
+    const spymhod = vi.spyOn(ccommand, 'getStyleLevel').mockReturnValue(2);
+    vi.spyOn(CustStyl, 'getCustomStyleByLevel').mockReturnValue({
       styles: {
         indent: '10',
         align: 'left',
@@ -2601,7 +2523,7 @@ describe('Cus Style Plugin-Pass', () => {
     spymhod.mockClear();
   });
   it('should handle function manageHierarchyOnDelete nodesBeforeSelection.length > 0', () => {
-    jest.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
       styles: {
         indent: '10',
         align: 'left',
@@ -2610,11 +2532,6 @@ describe('Cus Style Plugin-Pass', () => {
       },
       styleName: '',
     });
-    jest
-      .spyOn(ccommand, 'getMarkByStyleName')
-      .mockReturnValue([
-        { type: 'mark-font-type', attrs: { name: 'Arial', overridden: false } },
-      ] as unknown as []);
     const schema1 = new Schema({
       nodes: {
         doc: {
@@ -3201,7 +3118,7 @@ describe('Cus Style Plugin-Pass', () => {
         mockview as unknown as ApplyNextView
       )
     ).toBeDefined();
-    jest.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
       styles: {
         indent: '10',
         align: 'left',
@@ -3210,11 +3127,21 @@ describe('Cus Style Plugin-Pass', () => {
       },
       styleName: '',
     });
+    // When no next-paragraph context applies, the incoming tr is
+    // propagated unchanged (it used to be dropped via a null return).
     expect(
       applyStyleForNextParagraph(
         prevstate1 as unknown as ApplyNextState,
         nextstate1 as unknown as ApplyNextState,
         transaction1,
+        mockview as unknown as ApplyNextView
+      )
+    ).toBe(transaction1);
+    expect(
+      applyStyleForNextParagraph(
+        prevstate1 as unknown as ApplyNextState,
+        nextstate1 as unknown as ApplyNextState,
+        null,
         mockview as unknown as ApplyNextView
       )
     ).toBeNull();
@@ -3223,28 +3150,16 @@ describe('Cus Style Plugin-Pass', () => {
         prevstate1 as unknown as ApplyNextState,
         nextstate1 as unknown as ApplyNextState,
         null,
-        mockview as unknown as ApplyNextView
-      )
-    ).toBeDefined();
-    expect(
-      applyStyleForNextParagraph(
-        prevstate1 as unknown as ApplyNextState,
-        nextstate1 as unknown as ApplyNextState,
-        null,
         null
       )
-    ).toBeDefined();
+    ).toBeNull();
     expect(
-      applyStyleForNextParagraph(
-        {},
-        {},
-        {} as unknown as ApplyNextTr,
-        { input: { lastKeyCode: 10 } }
-      )
+      applyStyleForNextParagraph({}, {}, {} as unknown as ApplyNextTr, {
+        input: { lastKeyCode: 10 },
+      })
     ).toBeDefined();
-    expect(nodeAssignment(prevstate as unknown as NodeAssignArg)).toBeDefined();
-    const spymhod = jest.spyOn(ccommand, 'getStyleLevel').mockReturnValue(2);
-    jest.spyOn(CustStyl, 'getCustomStyleByLevel').mockReturnValue({
+    const spymhod = vi.spyOn(ccommand, 'getStyleLevel').mockReturnValue(2);
+    vi.spyOn(CustStyl, 'getCustomStyleByLevel').mockReturnValue({
       styles: {
         indent: '10',
         align: 'left',
@@ -3256,7 +3171,7 @@ describe('Cus Style Plugin-Pass', () => {
     spymhod.mockClear();
   });
   it('should handle applyStyleForNextParagraph (case 2)', () => {
-    jest.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
       styles: {
         indent: '10',
         align: 'left',
@@ -3265,11 +3180,6 @@ describe('Cus Style Plugin-Pass', () => {
       },
       styleName: '',
     });
-    jest
-      .spyOn(ccommand, 'getMarkByStyleName')
-      .mockReturnValue([
-        { type: 'mark-font-type', attrs: { name: 'Arial', overridden: false } },
-      ] as unknown as []);
     const schema1 = new Schema({
       nodes: {
         doc: {
@@ -3869,7 +3779,7 @@ describe('Cus Style Plugin-Pass', () => {
         mockview as unknown as ApplyNextView
       )
     ).toBeDefined();
-    jest.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
+    vi.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
       styles: {
         indent: '10',
         align: 'left',
@@ -3878,11 +3788,21 @@ describe('Cus Style Plugin-Pass', () => {
       },
       styleName: '',
     });
+    // When no next-paragraph context applies, the incoming tr is
+    // propagated unchanged (it used to be dropped via a null return).
     expect(
       applyStyleForNextParagraph(
         prevstate1 as unknown as ApplyNextState,
         nextstate1 as unknown as ApplyNextState,
         transaction1,
+        mockview as unknown as ApplyNextView
+      )
+    ).toBe(transaction1);
+    expect(
+      applyStyleForNextParagraph(
+        prevstate1 as unknown as ApplyNextState,
+        nextstate1 as unknown as ApplyNextState,
+        null,
         mockview as unknown as ApplyNextView
       )
     ).toBeNull();
@@ -3891,28 +3811,16 @@ describe('Cus Style Plugin-Pass', () => {
         prevstate1 as unknown as ApplyNextState,
         nextstate1 as unknown as ApplyNextState,
         null,
-        mockview as unknown as ApplyNextView
-      )
-    ).toBeDefined();
-    expect(
-      applyStyleForNextParagraph(
-        prevstate1 as unknown as ApplyNextState,
-        nextstate1 as unknown as ApplyNextState,
-        null,
         null
       )
-    ).toBeDefined();
+    ).toBeNull();
     expect(
-      applyStyleForNextParagraph(
-        {},
-        {},
-        {} as unknown as ApplyNextTr,
-        { input: { lastKeyCode: 10 } }
-      )
+      applyStyleForNextParagraph({}, {}, {} as unknown as ApplyNextTr, {
+        input: { lastKeyCode: 10 },
+      })
     ).toBeDefined();
-    expect(nodeAssignment(prevstate as unknown as NodeAssignArg)).toBeDefined();
-    const spymhod = jest.spyOn(ccommand, 'getStyleLevel').mockReturnValue(2);
-    jest.spyOn(CustStyl, 'getCustomStyleByLevel').mockReturnValue({
+    const spymhod = vi.spyOn(ccommand, 'getStyleLevel').mockReturnValue(2);
+    vi.spyOn(CustStyl, 'getCustomStyleByLevel').mockReturnValue({
       styles: {
         indent: '10',
         align: 'left',
@@ -3926,17 +3834,12 @@ describe('Cus Style Plugin-Pass', () => {
 });
 
 describe('onInitAppendTransaction', () => {
-  it('should handle onInitAppendTransaction when isStylesLoaded = false', () => {
-    jest.spyOn(CustStyl, 'isStylesLoaded').mockReturnValue(false);
+  it('returns no transaction when initial state has no transaction', () => {
     expect(
-      onInitAppendTransaction(
-        { loaded: false },
-        {} as unknown as InitTr,
-        {}
-      )
-    ).toStrictEqual({});
+      onInitAppendTransaction({ loaded: false }, {} as unknown as InitTr, {})
+    ).toBeNull();
   });
-  it('should handle onInitAppendTransaction when isStylesLoaded = true', () => {
+  it('handles the initial style normalization pass', () => {
     const linkmark = new Mark();
     const mockschema = new Schema({
       nodes: {
@@ -4007,7 +3910,6 @@ describe('onInitAppendTransaction', () => {
         },
       } as unknown as ResolvedPos;
     };
-    jest.spyOn(CustStyl, 'isStylesLoaded').mockReturnValue(true);
     const setSelection = () => {
       return asTr({
         curSelection: { $anchor: { pos: 1 }, $head: { pos: 3 } },
@@ -4656,12 +4558,6 @@ describe('onUpdateAppendTransaction (group 2)', () => {
   });
 });
 
-describe('remapCounterFlags', () => {
-  it('should handle remapCounterFlags', () => {
-    const tr = asTr({ doc: { attrs: { counterFlags: { key: {} } } } });
-    expect(remapCounterFlags(tr)).toBeUndefined();
-  });
-});
 describe('applyStyleForPreviousEmptyParagraph', () => {
   it('should handle applyStyleForPreviousEmptyParagraph', () => {
     const linkmark = new Mark();
@@ -4758,27 +4654,17 @@ describe('applyStyleForPreviousEmptyParagraph', () => {
     ).toBeDefined();
   });
 });
-describe('applyStyles', () => {
-  it('should handle applyStyles', () => {
-    expect(applyStyles({ tr: {} } as EditorState)).toStrictEqual({});
-  });
-});
 describe('applyStyleForEmptyParagraph', () => {
   it('should handle applyStyleForEmptyParagraph', () => {
     expect(
-      applyStyleForEmptyParagraph(
-        { tr: {} as unknown as Transaction },
-        null
-      )
+      applyStyleForEmptyParagraph({ tr: {} as unknown as Transaction }, null)
     ).toStrictEqual({});
   });
 });
 describe('isDocChanged', () => {
   it('should handle isDocChanged', () => {
     expect(
-      isDocChanged([
-        { docChanged: true } as unknown as Transaction,
-      ])
+      isDocChanged([{ docChanged: true } as unknown as Transaction])
     ).toBeTruthy();
   });
 });
@@ -4800,12 +4686,12 @@ describe('applyStyleForNextParagraph', () => {
         isBlock: true,
         attrs: { styleName: 'Normal' },
         content: { size: 0 },
-        descendants: jest.fn(),
+        descendants: vi.fn(),
       };
       const cell = {
         type: { name: 'tableCell' },
         isBlock: true,
-        child: jest.fn(() => previousParagraph),
+        child: vi.fn(() => previousParagraph),
       };
       const row = { type: { name: 'tableRow' }, isBlock: true };
       const table = {
@@ -4816,14 +4702,14 @@ describe('applyStyleForNextParagraph', () => {
       const docNode = { type: { name: 'doc' }, isBlock: true };
       const ancestors = isEicTable
         ? [
-          docNode,
-          { type: { name: 'enhanced_table_figure' }, isBlock: true },
-          { type: { name: 'enhanced_table_figure_body' }, isBlock: true },
-          table,
-          row,
-          cell,
-          nextParagraph,
-        ]
+            docNode,
+            { type: { name: 'enhanced_table_figure' }, isBlock: true },
+            { type: { name: 'enhanced_table_figure_body' }, isBlock: true },
+            table,
+            row,
+            cell,
+            nextParagraph,
+          ]
         : [docNode, table, row, cell, nextParagraph];
       const paragraphDepth = ancestors.length - 1;
       const cellDepth = paragraphDepth - 1;
@@ -4836,12 +4722,12 @@ describe('applyStyleForNextParagraph', () => {
           return depth === cellDepth ? 1 : 0;
         },
       };
-      const setNodeMarkup = jest.fn();
+      const setNodeMarkup = vi.fn();
       const transaction = {
         setNodeMarkup,
       };
       setNodeMarkup.mockReturnValue(transaction);
-      const styleSpy = jest
+      const styleSpy = vi
         .spyOn(CustStyl, 'getCustomStyleByName')
         .mockReturnValue({
           styleName: 'Table body',
@@ -4850,9 +4736,6 @@ describe('applyStyleForNextParagraph', () => {
             nextLineStyleName: 'Normal',
           },
         });
-      const marksSpy = jest
-        .spyOn(ccommand, 'getMarkByStyleName')
-        .mockReturnValue([]);
 
       const previousState = {
         selection: asSelection({ from: 5 }),
@@ -4877,7 +4760,6 @@ describe('applyStyleForNextParagraph', () => {
       );
 
       styleSpy.mockRestore();
-      marksSpy.mockRestore();
     }
   );
 
@@ -4885,7 +4767,7 @@ describe('applyStyleForNextParagraph', () => {
     const paragraph1 = {
       type: { name: 'paragraph' },
       isBlock: true,
-      child() { },
+      child() {},
       childCount: 0,
       attrs: {
         styleName: 'Bold',
@@ -4896,7 +4778,7 @@ describe('applyStyleForNextParagraph', () => {
     const paragraph2 = {
       type: { name: 'paragraph' },
       isBlock: true,
-      child() { },
+      child() {},
       childCount: 0,
       attrs: {
         styleName: 'Bold',
@@ -4938,7 +4820,7 @@ describe('applyStyleForNextParagraph', () => {
           return {
             type: { name: 'paragraph' },
             isBlock: true,
-            child() { },
+            child() {},
             childCount: 0,
             attrs: {
               styleName: 'Bold',
@@ -4955,7 +4837,7 @@ describe('applyStyleForNextParagraph', () => {
           return {
             type: { name: 'paragraph' },
             isBlock: true,
-            child() { },
+            child() {},
             childCount: 0,
             attrs: {
               styleName: 'Bold',
@@ -4985,7 +4867,7 @@ describe('applyStyleForNextParagraph', () => {
         return {
           type: { name: 'paragraph' },
           isBlock: true,
-          child() { },
+          child() {},
           childCount: 0,
           attrs: {
             styleName: 'Bold',
@@ -5007,7 +4889,7 @@ describe('applyStyleForNextParagraph', () => {
         return {
           type: { name: 'paragraph' },
           isBlock: true,
-          child() { },
+          child() {},
           childCount: 0,
           attrs: {
             styleName: 'Bold',
@@ -5056,7 +4938,7 @@ describe('applyStyleForNextParagraph', () => {
           return {
             type: { name: 'paragraph' },
             isBlock: true,
-            child() { },
+            child() {},
             childCount: 0,
             attrs: {
               styleName: 'Bold',
@@ -5073,7 +4955,7 @@ describe('applyStyleForNextParagraph', () => {
           return {
             type: { name: 'paragraph' },
             isBlock: true,
-            child() { },
+            child() {},
             childCount: 0,
             attrs: {
               styleName: 'Bold',
@@ -5094,86 +4976,5 @@ describe('applyStyleForNextParagraph', () => {
         view as unknown as ApplyNextView
       )
     ).toBeDefined();
-  });
-});
-
-function createState(node) {
-  return EditorState.create({
-    doc: mockSchema.node('doc', null, [node]),
-    schema: mockSchema,
-  });
-}
-describe('applyHangingIndentTransform', () => {
-  it('returns tr unchanged if node is null', () => {
-    const state = createState(mockSchema.node('paragraph'));
-    const tr = state.tr;
-    const result = applyHangingIndentTransform(tr, state, null, 0, false);
-    expect(result).toBe(tr); // unchanged
-  });
-
-  it('returns tr unchanged if no spacer mark found', () => {
-    const textNode = mockSchema.text('hello');
-    const para = mockSchema.node('paragraph', null, [textNode]);
-    const state = createState(para);
-    const tr = state.tr;
-    const result = applyHangingIndentTransform(tr, state, para, 0, false);
-    expect(result).toBe(tr);
-  });
-
-  it('wraps first spacer with prefix:0 and text after with prefix:1', () => {
-    const spacer = mockSchema.text(' ', [mockSchema.mark('spacer')]);
-    const textNode = mockSchema.text('after');
-    const para = mockSchema.node('paragraph', null, [spacer, textNode]);
-    const state = createState(para);
-    const tr = state.tr;
-
-    const result = applyHangingIndentTransform(tr, state, para, 0, false);
-
-    expect(result?.doc.toString()).toBeDefined();
-    const newPara = result?.doc.firstChild;
-    expect(newPara?.textContent).toBeDefined();
-    // first child got prefix:0 mark removed spacer
-    expect(newPara?.firstChild.marks.some(m => m.type.name === 'mark-hanging-indent')).toBeDefined();
-  });
-
-  it('flushes queued children before spacer with prefix:0', () => {
-    const textBefore = mockSchema.text('before');
-    const spacer = mockSchema.text(' ', [mockSchema.mark('spacer')]);
-    const textAfter = mockSchema.text('after');
-    const para = mockSchema.node('paragraph', null, [textBefore, spacer, textAfter]);
-    const state = createState(para);
-    const tr = state.tr;
-
-    const result = applyHangingIndentTransform(tr, state, para, 0, false);
-
-    const newPara = result?.doc.firstChild;
-    expect(newPara?.childCount).toBeDefined();
-    expect(newPara?.firstChild.text).toBeDefined();
-    expect(newPara?.lastChild.text).toBeDefined();
-  });
-
-  it('special case: only spacer replaced → dummy0 + dummy1', () => {
-    const spacer = mockSchema.text(' ', [mockSchema.mark('spacer')]);
-    const para = mockSchema.node('paragraph', null, [spacer]);
-    const state = createState(para);
-    const tr = state.tr;
-
-    const result = applyHangingIndentTransform(tr, state, para, 0, false);
-    const newPara = result?.doc.firstChild;
-
-    // new paragraph should contain 2 dummy nodes
-    expect(newPara?.childCount).toBeDefined();
-    expect(newPara?.textContent.trim()).toBeDefined();
-  });
-
-  it('special case: only spacer but no hanging mark → dummy1 only', () => {
-    // Case where hasdummy = false
-    const plain = mockSchema.text(' ', [mockSchema.mark('spacer')]);
-    const para = mockSchema.node('paragraph', null, [plain]);
-    const state = createState(para);
-    const tr = state.tr;
-
-    const result = applyHangingIndentTransform(tr, state, para, 0, false);
-    expect(result?.doc.firstChild.childCount).toBeDefined();
   });
 });

@@ -1,83 +1,61 @@
 /**
  * @license MIT
- * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
+ * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import TextSuperMarkSpec from './textSuperMarkSpec'; // Adjust the import path as needed
-import {Mark} from 'prosemirror-model';
+import TextSuperMark from './textSuperMarkSpec';
+import { MARK_SUPER } from '../../commands/MarkNames';
+import type { Mark, DOMOutputSpec } from '@tiptap/pm/model';
 
-describe('TextSuperMarkSpec', () => {
-  describe('parseDOM', () => {
-    it('should parse <sup> tag and return correct overridden value', () => {
-      const parseRules = TextSuperMarkSpec.parseDOM ?? [];
-      const rule = parseRules.find(
-        (
-          r
-        ): r is {
-          tag: string;
-          getAttrs: (dom: HTMLElement) => {overridden: boolean};
-        } => (r as {tag?: string}).tag === 'sup'
-      );
+const parseRules =
+  TextSuperMark.config.parseHTML?.call(TextSuperMark.config) ?? [];
+const renderHTML = (mark: Mark): DOMOutputSpec =>
+  TextSuperMark.config.renderHTML?.call(TextSuperMark.config, {
+    mark,
+    HTMLAttributes: {},
+  }) as DOMOutputSpec;
 
+describe('TextSuperMark', () => {
+  describe('parseHTML', () => {
+    it('has a tag rule for <sup>', () => {
+      const rule = parseRules.find((r) => (r as { tag?: string }).tag === 'sup');
       expect(rule).toBeDefined();
-
-      const mockElement = document.createElement('sup');
-      mockElement.setAttribute('overridden', 'true');
-
-      const attrsTrue = rule.getAttrs(mockElement);
-      expect(attrsTrue).toEqual({overridden: true});
-
-      mockElement.setAttribute('overridden', 'false');
-      const attrsFalse = rule.getAttrs(mockElement);
-      expect(attrsFalse).toEqual({overridden: false});
     });
 
     it('should handle vertical-align style rule for sup', () => {
-      const parseRules = TextSuperMarkSpec.parseDOM ?? [];
       const rule = parseRules.find(
         (
           r
         ): r is {
           style: string;
-          getAttrs: (value: string) => {overridden: boolean};
-        } => (r as {style?: string}).style === 'vertical-align'
+          getAttrs: (value: string) => Record<string, never> | null;
+        } => (r as { style?: string }).style === 'vertical-align'
       );
 
       expect(rule).toBeDefined();
 
       const attrsSup = rule.getAttrs('sup');
-      expect(attrsSup).toEqual({overridden: true});
+      expect(attrsSup).toEqual({});
 
       const attrsOther = rule.getAttrs('baseline');
       expect(attrsOther).toBeNull();
     });
   });
 
-  describe('toDOM', () => {
-    it('should return correct DOM structure when overridden is true', () => {
+  describe('renderHTML', () => {
+    it('should return a bare <sup> element', () => {
       const mockMark = {
-        attrs: {overridden: true},
+        attrs: {},
       } as unknown as Mark;
 
-      if (!TextSuperMarkSpec.toDOM) {
-        throw new Error('SupMarkSpec.toDOM is not defined');
-      }
-
-      const result = TextSuperMarkSpec.toDOM(mockMark, false);
-      expect(result).toEqual(['sup', {overridden: true}, 0]);
+      const result = renderHTML(mockMark);
+      expect(result).toEqual(['sup', 0]);
     });
+  });
 
-    it('should return correct DOM structure when overridden is false', () => {
-      const mockMark = {
-        attrs: {overridden: false},
-      } as unknown as Mark;
-
-      if (!TextSuperMarkSpec.toDOM) {
-        throw new Error('SupMarkSpec.toDOM is not defined');
-      }
-
-      const result = TextSuperMarkSpec.toDOM(mockMark, false);
-      expect(result).toEqual(['sup', {overridden: false}, 0]);
+  describe('extension config', () => {
+    it('is registered under the super mark name', () => {
+      expect(TextSuperMark.name).toBe(MARK_SUPER);
     });
   });
 });

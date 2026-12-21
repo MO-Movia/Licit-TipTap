@@ -3,9 +3,9 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Selection, NodeSelection } from 'prosemirror-state';
-import { Node, NodeType } from 'prosemirror-model';
-import { CellSelection, TableMap } from 'prosemirror-tables';
+import { Selection, NodeSelection } from '@tiptap/pm/state';
+import { Node, NodeType } from '@tiptap/pm/model';
+import { CellSelection, TableMap } from '@tiptap/pm/tables';
 
 // Whether the selection is a node for the node type provided.
 export function isNodeSelectionForNodeType(

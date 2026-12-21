@@ -3,15 +3,23 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import type { MarkSpec, DOMOutputSpec } from 'prosemirror-model';
+import { Mark } from '@tiptap/core';
+import type { DOMOutputSpec } from '@tiptap/pm/model';
+import { MARK_NO_BREAK } from '../../commands/MarkNames';
 
 const NO_WRAP_DOM: DOMOutputSpec = ['nobr', 0];
 
-const TextNoWrapMarkSpec: MarkSpec = {
-  parseDOM: [{ tag: 'nobr' }],
-  toDOM() {
+// TipTap Mark Definition
+const TextNoWrapMark = Mark.create({
+  name: MARK_NO_BREAK,
+
+  parseHTML() {
+    return [{ tag: 'nobr' }];
+  },
+
+  renderHTML() {
     return NO_WRAP_DOM;
   },
-};
+});
 
-export default TextNoWrapMarkSpec;
+export default TextNoWrapMark;

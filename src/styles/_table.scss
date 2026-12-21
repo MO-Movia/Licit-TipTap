@@ -1,0 +1,392 @@
+@use 'config' as cfg;
+
+@include cfg.scoped {
+  // Table Styles
+  & .ProseMirror .tableWrapper {
+    overflow-x: auto;
+  }
+
+  // The table control wraps the table and hosts the block-control menu
+  // trigger. Like the v1 czi-table-control it provides the positioning
+  // context for the absolutely-placed trigger anchor.
+  & .ProseMirror .ltt-table-control {
+    position: relative;
+  }
+
+  // The node-view renders the host's menu trigger into this otherwise
+  // empty anchor. Position it inside the table's top-right corner. Unlike
+  // the v1 tables, v2 tables always span the full editor width
+  // (`width: 100%` below), so the v1 `right: -23px` outside placement
+  // would push the trigger beyond the visible editor edge. Visibility on
+  // hover comes from the generic
+  // .has-hover-handle/.handle-hidden-on-hover rules.
+  & .ProseMirror .ltt-table-control > .licit-block-control-anchor {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    z-index: 25;
+    transition: opacity 120ms ease;
+  }
+
+  & .ProseMirror table {
+    border: 1px solid var(--ltt-table-border-color);
+      border-collapse: collapse;
+      border-spacing: 0;
+      border-width: 0 thin thin 0;
+      margin: 0;
+      overflow: hidden;
+      break-inside: avoid;
+      table-layout: fixed;
+      width: 100%;
+  }
+
+  & .ProseMirror table:has(td[vignette='true']) {
+    border: none;
+  }
+
+  & .ProseMirror td,
+  & .ProseMirror th {
+    background-color: #fff;
+      border: 1px solid var(--ltt-table-border-color);
+      border-width: thin 0 0 thin;
+      box-sizing: border-box;
+      min-width: 1em;
+      padding: 8px;
+      position: relative;
+      vertical-align: top;
+  }
+
+  & .ProseMirror th {
+    background-color: var(--ltt-table-header-background-color);
+      font-weight: bold;
+      text-align: left;
+  }
+
+  & .ProseMirror td[data-cell-text-rotation='clockwise'],
+  & .ProseMirror th[data-cell-text-rotation='clockwise'] {
+    text-align: center;
+      text-orientation: mixed;
+      vertical-align: middle;
+      writing-mode: vertical-rl;
+  }
+
+  & .ProseMirror td[data-cell-text-rotation='rotate-180'],
+  & .ProseMirror th[data-cell-text-rotation='rotate-180'] {
+    text-align: center;
+      transform: rotate(180deg);
+      vertical-align: middle;
+  }
+
+  & .ProseMirror td[data-cell-text-rotation='rotate-270'],
+  & .ProseMirror th[data-cell-text-rotation='rotate-270'] {
+    text-align: center;
+      text-orientation: mixed;
+      transform: rotate(180deg);
+      vertical-align: middle;
+      writing-mode: vertical-rl;
+  }
+
+  & .ProseMirror td[data-cell-font-size] > p,
+  & .ProseMirror th[data-cell-font-size] > p {
+    font-size: var(--ltt-cell-font-size) !important;
+  }
+
+  & .ProseMirror td[data-cell-margin-top] > p,
+  & .ProseMirror th[data-cell-margin-top] > p {
+    margin-top: var(--ltt-cell-margin-top);
+  }
+
+  & .ProseMirror td[data-cell-margin-bottom] > p,
+  & .ProseMirror th[data-cell-margin-bottom] > p {
+    margin-bottom: var(--ltt-cell-margin-bottom);
+  }
+
+  & .ProseMirror .column-resize-handle {
+    background-color: #adf;
+      border: solid 1px #fff;
+      border-width: 0 1px;
+      bottom: 0;
+      position: absolute;
+      right: -2px;
+      top: 0;
+      width: 4px;
+      z-index: 20;
+  }
+
+  & .ProseMirror th:last-child > .column-resize-handle,
+  & .ProseMirror td:last-child > .column-resize-handle {
+    right: 0;
+  }
+
+  & .ProseMirror .column-resize-handle.for-margin-left.for-margin-left {
+    left: 0;
+      right: auto;
+  }
+
+  & .ProseMirror table[data-cover-page='true'] td,
+  & .ProseMirror table[data-cover-page='true'] th {
+    padding: 4px;
+  }
+
+  & .ProseMirror table[data-cover-page='true'] {
+    border-collapse: unset;
+  }
+
+  & table[data-cover-page='true'] .molm-ltt-image-view.align-center {
+    margin: 0 0 -18px;
+  }
+
+  // [FS] IRAD-949 2020-05-27
+  // Rezie cursor position issue fixed.
+  & .ProseMirror .column-resize-handle:focus,
+  & .ProseMirror .column-resize-handle:hover {
+    cursor: ew-resize;
+      cursor: col-resize;
+  }
+
+  & .ltt-table-row-resize-handle {
+    display: block;
+      height: 6px;
+      pointer-events: none;
+      position: absolute;
+      visibility: hidden;
+      z-index: 2147483647;
+  }
+
+  & .ltt-table-row-resize-handle::before {
+    background: #4c9ffe;
+      box-shadow: 0 0 0 1px rgb(255 255 255 / 90%);
+      content: '';
+      height: 2px;
+      left: 0;
+      position: absolute;
+      right: 0;
+      top: 2px;
+  }
+
+  & .ltt-table-row-resize-handle.is-visible {
+    visibility: visible;
+  }
+
+  & .ltt-table-row-resize-grip {
+    background: #fff;
+      border: 1px solid #2563eb;
+      border-radius: 2px;
+      box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
+      box-sizing: border-box;
+      height: 10px;
+      left: -5px;
+      position: absolute;
+      top: -2px;
+      width: 10px;
+  }
+
+  & .ltt-table-row-resize-handle.is-dragging::before {
+    background: #2563eb;
+      height: 3px;
+      top: 1px;
+  }
+
+  // Give selected cells a blue overlay
+  & .ProseMirror .selectedCell::after {
+    background: var(--ltt-selection-highlight-color);
+      inset: 0;
+      content: '';
+      pointer-events: none;
+      position: absolute;
+      z-index: 2;
+  }
+
+  & .ltt-table-details-popup {
+    min-width: 380px;
+      background: #fff;
+      border-radius: 6px;
+      box-shadow: 0 6px 16px rgb(0 0 0 / 15%);
+      font-size: 12px;
+      color: #1f2937;
+  }
+
+  & .ltt-table-details-popup.dark {
+    background: #444;
+      color: #d8d6d6;
+  }
+
+  & .ltt-table-details-header {
+    display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 12px;
+      font-weight: 600;
+      background: #f8fafc;
+      border-bottom: 1px solid #e5e7eb;
+  }
+
+  & .ltt-table-details-header.dark {
+    background: #444;
+      color: #d8d6d6;
+  }
+
+  & .ltt-table-details-close {
+    background: none;
+      border: none;
+      cursor: pointer;
+      font-size: 14px;
+      line-height: 1;
+      color: #555;
+  }
+
+  & .ltt-table-details-close.dark {
+    color: #d8d6d6;
+  }
+
+  & .ltt-table-details-close:hover {
+    color: #000;
+  }
+
+  & .ltt-table-details-close.dark:hover {
+    color: white;
+  }
+
+  & .ltt-table-details-section {
+    padding: 8px 12px;
+  }
+
+  & .ltt-row {
+    display: flex;
+      justify-content: space-between;
+      margin: 4px 0;
+  }
+
+  & .ltt-row span {
+    color: #555;
+  }
+
+  & .ltt-row.dark span {
+    color: #d8d6d6;
+  }
+
+  & .ltt-row strong {
+    font-weight: 600;
+  }
+
+  & .ltt-table-details-subtitle {
+    color: #1f2937;
+      font-size: 11px;
+      font-weight: 600;
+      margin: 6px 0;
+      text-transform: uppercase;
+  }
+
+  & .ltt-table-details-subtitle.dark {
+    color: #d8d6d6;
+  }
+
+  & .ltt-input-row {
+    align-items: center;
+      display: flex;
+      gap: 8px;
+      justify-content: space-between;
+      margin: 6px 0;
+  }
+
+  & .ltt-input-row label {
+    color: #555;
+  }
+
+  & .ltt-input-row.dark label {
+    color: #d8d6d6;
+  }
+
+  & .ltt-input-row input {
+    background: #fff;
+      border: 1px solid #d1d5db;
+      border-radius: 4px;
+      color: #111827;
+      font-size: 12px;
+      padding: 4px 6px;
+      width: 130px;
+  }
+
+  & .ltt-input-row.dark input {
+    background: #5a5a5a;
+      border-color: #666;
+      color: #f3f4f6;
+  }
+
+  & .ltt-input-grid-row {
+    display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin: 6px 0;
+  }
+
+  & .ltt-input-row.grid-item {
+    align-items: flex-start;
+      flex-direction: column;
+      justify-content: flex-start;
+      margin: 0;
+  }
+
+  & .ltt-input-row.grid-item input {
+    box-sizing: border-box;
+      width: 100%;
+  }
+
+  & .ltt-divider {
+    height: 1px;
+      background: #e5e7eb;
+      margin: 4px 0;
+  }
+
+  & .ltt-table-details-actions {
+    border-top: 1px solid #e5e7eb;
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+      padding: 8px 12px 12px;
+  }
+
+  & .ltt-table-details-button {
+    background: #fff;
+      border: 1px solid #d1d5db;
+      border-radius: 4px;
+      color: #111827;
+      cursor: pointer;
+      font-size: 12px;
+      padding: 4px 10px;
+  }
+
+  & .ltt-table-details-button.primary {
+    background: #2563eb;
+      border-color: #1d4ed8;
+      color: #fff;
+  }
+
+  & .ltt-table-details-button.dark {
+    background: #5a5a5a;
+      border-color: #666;
+      color: #f3f4f6;
+  }
+
+  & .ltt-table-details-button.primary.dark {
+    background: #326dce;
+      border-color: #326dce;
+      color: #fff;
+  }
+
+  @media (width <= 520px) {
+  & .ltt-table-details-popup {
+      min-width: 300px;
+    }
+
+  & .ltt-input-grid-row {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media only print {
+  & .ProseMirror table {
+      width: 100% !important;
+    }
+  }
+}

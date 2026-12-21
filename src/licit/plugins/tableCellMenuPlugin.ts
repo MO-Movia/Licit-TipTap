@@ -3,16 +3,17 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {EditorState, Plugin, PluginKey} from 'prosemirror-state';
-import {EditorView} from 'prosemirror-view';
+import {EditorState, Plugin, PluginKey} from '@tiptap/pm/state';
+import {EditorView} from '@tiptap/pm/view';
 
 import findActionableCell from '../findActionableCell';
-import { atAnchorTopRight, createPopUp } from '../../commands';
-import TableCellMenu from '../ui/tableCellMenu';
+import { getUiHost } from '../uiHost';
+import type { UiHandle } from '../uiHost';
+import { TABLE_COMMANDS_GROUP } from '../ui/editorToolbarConfig';
 import bindScrollHandler from '../bindScrollHandler';
 import isElementFullyVisible from '../isElementFullyVisible';
 import {EditorViewEx} from '../constants';
-import {CellSelection} from 'prosemirror-tables';
+import {CellSelection} from '@tiptap/pm/tables';
 
 function findCellElement(node: Node): HTMLElement | null {
   const element =
@@ -22,7 +23,7 @@ function findCellElement(node: Node): HTMLElement | null {
 
 class TableCellTooltipView {
   _cellElement: HTMLElement | null;
-  _popUp = null;
+  _popUp: UiHandle | null = null;
   _scrollHandle = null;
   _menu = null;
 
@@ -52,12 +53,6 @@ class TableCellTooltipView {
     if (result && state.selection instanceof CellSelection) {
       actionNode = state.selection.$anchorCell.node(-1);
     }
-    const viewPops = {
-      editorState: state,
-      editorView: view,
-      pluginView: this,
-      actionNode,
-    };
 
     if (cellEl && !isElementFullyVisible(cellEl)) {
       cellEl = null;
@@ -68,7 +63,7 @@ class TableCellTooltipView {
       popUp?.close();
     } else if (popUp && cellEl === this._cellElement) {
       // Updates the popup.
-      popUp.update(viewPops);
+      popUp.update?.({editorState: state, editorView: view, actionNode});
     } else {
       // Creates a new popup.
       popUp?.close();
@@ -76,12 +71,15 @@ class TableCellTooltipView {
       // [FS] IRAD-1009 2020-07-16
       // Does not allow Table Menu Popuup button in disable mode
       if (!view.disabled) {
-        this._popUp = createPopUp(TableCellMenu, viewPops, {
-          anchor: cellEl,
-          autoDismiss: false,
-          onClose: this._onClose,
-          position: atAnchorTopRight,
-        });
+        this._popUp =
+          getUiHost(state)?.openTableCellMenu?.({
+            anchor: cellEl,
+            editorView: view,
+            editorState: state,
+            commandGroups: TABLE_COMMANDS_GROUP,
+            actionNode,
+            onClose: this._onClose,
+          }) ?? null;
         this._onOpen();
       }
     }

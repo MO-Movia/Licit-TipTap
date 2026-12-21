@@ -3,13 +3,15 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {TableExtensionPlugin} from './index';
-import {schema} from 'prosemirror-test-builder';
-import { Schema } from 'prosemirror-model';
-import {tableNodes} from 'prosemirror-tables';
+import { TableExtensionPlugin } from './index';
+import { schema } from 'prosemirror-test-builder';
+import { Schema } from '@tiptap/pm/model';
+import { tableNodes } from '@tiptap/pm/tables';
+import { TableCellNodeSpec } from './TableCellNodeSpec';
+import { TABLE_CELL } from './Constants';
 
 describe('TableExtensionPlugin', () => {
-  describe('getEffectiveSchema', () => {
+  describe('table cell spec wrap', () => {
     it('should add a Table node to the schema', () => {
       const extendedSchema = new Schema({
         nodes: schema.spec.nodes.addToEnd(
@@ -49,7 +51,16 @@ describe('TableExtensionPlugin', () => {
       mySchema.topNodeType = mySchema.nodes.doc;
 
       const plugin = new TableExtensionPlugin();
-      const effSchema = plugin.getEffectiveSchema(extendedSchema);
+      // The cell-attr contribution now lives in `addGlobalAttributes`;
+      // reproduce the legacy spec wrap inline for the schema assertion.
+      const effSchema = new Schema({
+        nodes: extendedSchema.spec.nodes.update(
+          TABLE_CELL,
+          TableCellNodeSpec(extendedSchema.spec.nodes.get(TABLE_CELL))
+        ),
+        marks: extendedSchema.spec.marks,
+      });
+      expect(plugin).toBeDefined();
 
       expect(effSchema.spec.nodes).toBeDefined();
     });

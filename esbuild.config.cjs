@@ -7,13 +7,14 @@ const entryPoints = [
   'src/core/index.ts',
   'src/commands/index.ts',
   'src/utils/index.ts',
+  'src/import/index.ts',
   'src/plugins/block-control/index.ts',
   'src/plugins/capco/index.ts',
   'src/plugins/change-case/index.ts',
   'src/plugins/citation/index.ts',
   'src/plugins/copy-images/index.ts',
   'src/plugins/custom-styles/index.ts',
-  'src/plugins/export-pdf/index.ts',
+  'src/plugins/dev-tools/index.ts',
   'src/plugins/floating-menu/index.ts',
   'src/plugins/glossary/index.ts',
   'src/plugins/highlight/index.ts',
@@ -30,28 +31,22 @@ const external = [
   // Peer
   '@tiptap/*',
   'orderedmap',
-  'pagedjs',
   'prosemirror-*',
-  'react',
-  'react-*',
   // non-peer
   'axios',
   'browserkeymap',
+  'fast-xml-parser',
+  'jszip',
   'classnames',
   'color',
   'font-awesome',
   'moment',
   'nullthrows',
-  'prop-types',
   'resize-observer-polyfill',
   'smooth-scroll-into-view-if-needed',
   'tippy.js',
   'url',
   'uuid',
-  'y-indexeddb',
-  'y-protocols',
-  'y-webrtc',
-  'yjs',
 ];
 
 // Build function
@@ -69,12 +64,16 @@ async function build() {
       tsconfig: 'tsconfig.prod.json',
       outdir: 'dist',
       bundle: true,
+      // Shared modules must resolve to a single instance across entry
+      // points — without splitting each entry bundles its own copy, and
+      // module-level singletons like PluginKeys diverge (e.g.
+      // RUNTIME_PLUGIN_KEY.getState reads a different state field than
+      // the one the runtime plugin registered under).
+      splitting: true,
       sourcemap: 'linked',
       platform: 'neutral',
       target: 'es2022',
       format: 'esm',
-      jsx: 'automatic',
-      jsxImportSource: 'react',
       logLevel: 'info',
     });
 

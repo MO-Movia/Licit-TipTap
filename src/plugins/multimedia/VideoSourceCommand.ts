@@ -3,19 +3,18 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Fragment, Schema} from 'prosemirror-model';
-import {EditorState, Transaction, TextSelection} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
-import {EditorView} from 'prosemirror-view';
-import React from 'react';
+import {Fragment, Schema} from '@tiptap/pm/model';
+import {EditorState, Transaction, TextSelection} from '@tiptap/pm/state';
+import {Transform} from '@tiptap/pm/transform';
+import {EditorView} from '@tiptap/pm/view';
 import {
   hideCursorPlaceholder,
   showCursorPlaceholder,
 } from './CursorPlaceholderPlugin';
 import {VIDEO} from './Constants';
 import { UICommand } from '../../core';
-import { createPopUp } from '../../commands';
-import {VideoEditorState} from './ui/VideoEditor';
+import { getUiHost } from '../../licit/uiHost';
+import type {VideoEditorState} from './Types';
 
 export function insertIFrame(
   tr: Transform,
@@ -53,9 +52,15 @@ export function insertIFrame(
 }
 
 export class VideoSourceCommand extends UICommand {
-  _popUp = null;
+  _pending = false;
 
-  getEditor(): typeof React.Component {
+  /**
+   * Runs the host prompt that collects the video input. Subclasses provide
+   * the concrete host method (URL entry, upload, ...).
+   * @param _view - The editor view, when available.
+   * @returns The prompt result, or `undefined` on cancel.
+   */
+  promptUserInput(_view?: EditorView): Promise<unknown> {
     throw new Error('Not implemented');
   }
 
@@ -67,9 +72,13 @@ export class VideoSourceCommand extends UICommand {
     state: EditorState,
     dispatch?: (tr: Transform) => void,
     view?: EditorView,
-    _event?: React.SyntheticEvent
+    _event?: Event
   ): Promise<unknown> => {
-    if (this._popUp) {
+    if (this._pending) {
+      return Promise.resolve(undefined);
+    }
+
+    if (!getUiHost(view?.state ?? state)) {
       return Promise.resolve(undefined);
     }
 
@@ -77,17 +86,9 @@ export class VideoSourceCommand extends UICommand {
       dispatch(showCursorPlaceholder(state));
     }
 
-    return new Promise((resolve) => {
-      const props = {runtime: view['runtime']};
-      this._popUp = createPopUp(this.getEditor(), props, {
-        modal: true,
-        onClose: (val) => {
-          if (this._popUp) {
-            this._popUp = null;
-            resolve(val);
-          }
-        },
-      });
+    this._pending = true;
+    return this.promptUserInput(view).finally(() => {
+      this._pending = false;
     });
   };
 

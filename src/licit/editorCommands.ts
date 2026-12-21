@@ -6,12 +6,8 @@
 import DocLayoutCommand from './commands/docLayoutCommand';
 import {
   HeadingCommand,
-  MARK_STRONG,
-  MARK_EM,
-  MARK_STRIKE,
   MARK_SUPER,
   MARK_SUB,
-  MARK_UNDERLINE,
   TextColorCommand,
   TextHighlightCommand,
   TextLineSpacingCommand,
@@ -53,7 +49,7 @@ document.execCommand?.('enableObjectResizing', false, 'false'); //NOSONAR no alt
 document.execCommand?.('enableInlineTableEditing', false, 'false'); //NOSONAR no alternative
 export const CLEAR_FORMAT = new MarksClearCommand();
 export const DOC_LAYOUT = new DocLayoutCommand();
-export const EM = new MarkToggleCommandEx(MARK_EM);
+export const EM = new MarkToggleCommandEx('italic');
 export const H1 = new HeadingCommand(1);
 export const H2 = new HeadingCommand(2);
 export const H3 = new HeadingCommand(3);
@@ -66,8 +62,8 @@ export const HR = new HorizontalRuleCommand();
 export const INDENT_LESS = new IndentLessCommand();
 export const INDENT_MORE = new IndentMoreCommand();
 export const LINK_SET_URL = new LinkSetURLCommand();
-export const STRIKE = new MarkToggleCommandEx(MARK_STRIKE);
-export const STRONG = new MarkToggleCommandEx(MARK_STRONG);
+export const STRIKE = new MarkToggleCommandEx('strike');
+export const STRONG = new MarkToggleCommandEx('bold');
 export const SUPER = new MarkToggleCommandEx(MARK_SUPER);
 export const SUB = new MarkToggleCommandEx(MARK_SUB);
 export const TABLE_ADD_COLUMN_AFTER = new TableAddColumnAfterCommand();
@@ -86,6 +82,10 @@ export const TABLE_MOVE_TO_NEXT_CELL = new TableMoveToNextCellCommand();
 export const TABLE_MOVE_TO_PREV_CELL = new TableMoveToPreviousCellCommand();
 export const TABLE_SPLIT_ROW = new TableSplitCellCommand();
 export const TABLE_TEXT_ROTATION = new TableTextRotationCommand();
+export const TABLE_TEXT_ROTATION_RESET = new TableTextRotationCommand(null);
+export const TABLE_TEXT_ROTATION_90 = new TableTextRotationCommand('clockwise');
+export const TABLE_TEXT_ROTATION_180 = new TableTextRotationCommand('rotate-180');
+export const TABLE_TEXT_ROTATION_270 = new TableTextRotationCommand('rotate-270');
 export const TEXT_ALIGN_CENTER = new TextAlignCommand('center');
 export const TEXT_ALIGN_JUSTIFY = new TextAlignCommand('justify');
 export const TEXT_ALIGN_LEFT = new TextAlignCommand('left');
@@ -94,6 +94,6 @@ export const TEXT_COLOR = new TextColorCommand(undefined);
 export const TEXT_HIGHLIGHT = new TextHighlightCommand(undefined);
 export const TEXT_LINE_SPACINGS = TextLineSpacingCommand.createGroup();
 export const UL = new ListToggleCommand(false, '');
-export const UNDERLINE = new MarkToggleCommandEx(MARK_UNDERLINE);
+export const UNDERLINE = new MarkToggleCommandEx('underline');
 export const LIST_SPLIT = new ListSplitCommand();
 export const LANDSCAPE = new LandscapeCommand();

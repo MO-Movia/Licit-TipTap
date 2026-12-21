@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import type {Attrs, DOMOutputSpec, Node, NodeSpec} from 'prosemirror-model';
+import type {Attrs, DOMOutputSpec, Node, NodeSpec} from '@tiptap/pm/model';
 import {GLOSSARY} from './types';
 
 export const GlossaryNodeSpec: NodeSpec = {

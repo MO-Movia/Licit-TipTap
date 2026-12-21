@@ -53,15 +53,22 @@ describe('editorCommands full export touch', () => {
     expect(Commands.LIST_SPLIT).toBeDefined();
   });
 
-it('should call document.execCommand for object resizing and inline table editing', async () => {
-  document.execCommand = jest.fn();
-  jest.resetModules();
+  it('should call document.execCommand for object resizing and inline table editing', async () => {
+    document.execCommand = vi.fn();
+    vi.resetModules();
 
-  // Importing the module triggers its top-level execCommand calls
-  await import('./editorCommands');
+    // Importing the module triggers its top-level execCommand calls
+    await import('./editorCommands');
 
-  expect(document.execCommand).toHaveBeenCalledWith('enableObjectResizing', false, 'false');
-  expect(document.execCommand).toHaveBeenCalledWith('enableInlineTableEditing', false, 'false');
-});
-
+    expect(document.execCommand).toHaveBeenCalledWith(
+      'enableObjectResizing',
+      false,
+      'false'
+    );
+    expect(document.execCommand).toHaveBeenCalledWith(
+      'enableInlineTableEditing',
+      false,
+      'false'
+    );
+  });
 });

@@ -3,46 +3,42 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
-import { Editor } from '@tiptap/react';
+import { EditorState } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { Editor } from '@tiptap/core';
 import TableMergeCellsCommand from './tableMergeCellsCommand';
-import { ResolvedPos, Schema } from 'prosemirror-model';
-import { CellSelection } from 'prosemirror-tables';
+import { ResolvedPos, Schema } from '@tiptap/pm/model';
+import { CellSelection } from '@tiptap/pm/tables';
 
 // Mock Editor (used by TableMergeCellsCommand)
-jest.mock('@tiptap/react', () => {
-  return {
-    Editor: jest.fn().mockImplementation(() => ({
-      commands: {
-        mergeCells: jest.fn(),
-      },
-    })),
-  };
-});
 
-jest.mock('prosemirror-tables', () => {
-  const actual = jest.requireActual<typeof import('prosemirror-tables')>('prosemirror-tables');
-  return {
-    ...actual,
-    CellSelection: jest.fn() as unknown as typeof actual.CellSelection,
-  };
-});
+vi.mock('@tiptap/pm/tables', () =>
+  mockModule(async () => {
+    const actual = await vi.importActual('@tiptap/pm/tables');
+    return {
+      ...actual,
+      CellSelection: vi.fn() as unknown,
+    };
+  })
+);
 
-
-
-
-jest.mock('prosemirror-model', (): typeof import('prosemirror-model') => ({
-  ...jest.requireActual<typeof import('prosemirror-model')>('prosemirror-model'),
-  ResolvedPos: jest.fn().mockImplementation((pos: number) => ({
-    pos,
-    node: jest.fn(() => ({ type: { name: 'cell' } })),
-    parent: jest.fn(),
-    before: jest.fn(),
-    after: jest.fn(),
-  })),
-}));
-
+vi.mock('@tiptap/pm/model', () =>
+  mockModule(async () => ({
+    ...(await vi.importActual('@tiptap/pm/model')),
+    ResolvedPos: vi.fn().mockImplementation(function (
+      this: object,
+      pos: number
+    ) {
+      Object.assign(this, {
+        pos,
+        node: vi.fn(() => ({ type: { name: 'cell' } })),
+        parent: vi.fn(),
+        before: vi.fn(),
+        after: vi.fn(),
+      });
+    }),
+  }))
+);
 
 describe('TableMergeCellsCommand', () => {
   let command: TableMergeCellsCommand;
@@ -117,30 +113,30 @@ describe('TableMergeCellsCommand', () => {
       schema: mySchema,
       selection: {},
       tr: {
-        setSelection: jest.fn().mockReturnThis(),
+        setSelection: vi.fn().mockReturnThis(),
       },
     } as unknown as EditorState;
   });
 
   it('should return true when selection is inside a table', () => {
-  const mockState = {
-    selection: {
-      $from: {
-        depth: 3,
-        node: (depth: number) =>
-          depth === 1
-            ? { type: { name: 'table' } }
-            : { type: { name: 'paragraph' } },
+    const mockState = {
+      selection: {
+        $from: {
+          depth: 3,
+          node: (depth: number) =>
+            depth === 1
+              ? { type: { name: 'table' } }
+              : { type: { name: 'paragraph' } },
+        },
       },
-    },
-  };
+    };
 
-  expect(command.isEnabled(mockState as unknown as EditorState)).toBe(true);
-});
+    expect(command.isEnabled(mockState as unknown as EditorState)).toBe(true);
+  });
 
   it('should return the result of mergeCells when execute is called', () => {
     // Mock the return value of mergeCells
-    jest.spyOn(command, 'getEditor').mockReturnValue({
+    vi.spyOn(command, 'getEditor').mockReturnValue({
       commands: {
         mergeCells: () => {
           return true;
@@ -206,7 +202,7 @@ describe('TableMergeCellsCommand', () => {
       schema: schema,
       selection: selection,
       tr: {
-        setSelection: jest.fn().mockReturnThis(),
+        setSelection: vi.fn().mockReturnThis(),
       },
     } as unknown as EditorState;
 
@@ -219,7 +215,7 @@ describe('TableMergeCellsCommand', () => {
 
   it('should return the result of mergeCells as false if it is not an instance of CellSelection', () => {
     // Mock the return value of mergeCells
-    jest.spyOn(command, 'getEditor').mockReturnValue({
+    vi.spyOn(command, 'getEditor').mockReturnValue({
       commands: {
         mergeCells: () => {
           return true;
@@ -280,7 +276,7 @@ describe('TableMergeCellsCommand', () => {
       schema: schema,
       selection: cellSelection,
       tr: {
-        setSelection: jest.fn().mockReturnThis(),
+        setSelection: vi.fn().mockReturnThis(),
       },
     } as unknown as EditorState;
 
@@ -293,7 +289,7 @@ describe('TableMergeCellsCommand', () => {
 
   it('should call the getEditor method', () => {
     // Spy on the getEditor method to ensure it is called
-    const getEditorSpy = jest.spyOn(command, 'getEditor');
+    const getEditorSpy = vi.spyOn(command, 'getEditor');
 
     // Call the method
     command.getEditor();

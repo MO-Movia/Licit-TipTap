@@ -3,11 +3,10 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Node, NodeType, Schema } from 'prosemirror-model';
-import { EditorState, Selection, TextSelection, Transaction } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
-import { EditorView } from 'prosemirror-view';
-import * as React from 'react';
+import { Node, NodeType, Schema } from '@tiptap/pm/model';
+import { EditorState, Selection, TextSelection, Transaction } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { EditorView } from '@tiptap/pm/view';
 import { BLOCKQUOTE, HEADING, LIST_ITEM, PARAGRAPH } from './NodeNames';
 import { UICommand } from '../core';
 import { getSelectionRange, isColumnCellSelected, getSelectedCellPositions, findParagraphsInNode } from './isNodeSelectionForNodeType';
@@ -99,21 +98,11 @@ function collectSelectionTextAlignTasks(
 
 function getTextAlignAttrs(node: Node, alignment: string) {
   const { attrs } = node;
-  if (alignment) {
-    return {
-      ...attrs,
-      align: alignment,
-      overriddenAlign: true,
-      overriddenAlignValue: alignment
-    };
-  }
-
-  const isOverridden = attrs.overriddenAlign ?? null;
+  // `align` is a plain user-override attr: a user-set value goes into it
+  // directly, and null/absent inherits from the paragraph's style.
   return {
     ...attrs,
-    align: isOverridden ? attrs.align : null,
-    overriddenAlign: isOverridden ? attrs.overriddenAlign : null,
-    overriddenAlignValue: isOverridden ? attrs.overriddenAlignValue : null
+    align: alignment || null
   };
 }
 
@@ -178,7 +167,7 @@ export class TextAlignCommand extends UICommand {
     _state: EditorState,
     _dispatch?: (tr: Transform) => void,
     _view?: EditorView,
-    _event?: React.SyntheticEvent
+    _event?: Event
   ): Promise<undefined> => {
     return Promise.resolve(undefined);
   };
@@ -202,28 +191,15 @@ export class TextAlignCommand extends UICommand {
     _view?: EditorView
   ): boolean => {
     const { schema, selection } = state;
-    let tr = setTextAlign(
+    const tr = setTextAlign(
       state.tr.setSelection(selection),
       schema,
       this._alignment
     );
     if (tr.docChanged) {
-      // set the value of overriddenAlign to true if the user override the align style.
-      if (
-        selection.$head.parent.attrs.align !== this._alignment
-      ) {
-        const nodePos = Math.max(0, selection.head - selection.$head.parentOffset - 1);
-        const node = tr.doc.nodeAt(nodePos);
-        if (node) {
-          const newAttrs = {
-            ...node.attrs,
-            overriddenAlign: true,
-            overriddenAlignValue: this._alignment
-          };
-          tr = tr.setNodeMarkup(nodePos, null, newAttrs);
-        }
-        dispatch?.(tr);
-      }
+      // The user-set value is already in the plain `align` attr — nothing
+      // further to write; the `overriddenAlign*` attrs no longer exist.
+      dispatch?.(tr);
       return true;
     } else {
       return false;

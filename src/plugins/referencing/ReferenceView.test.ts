@@ -3,13 +3,13 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState } from 'prosemirror-state';
-import { schema } from 'jest-prosemirror';
-import { EditorView } from 'prosemirror-view';
+import { EditorState } from '@tiptap/pm/state';
+import { schema } from '../../test-utils/prosemirrorTestEnv';
+import { EditorView } from '@tiptap/pm/view';
 import { ReferenceView } from './ReferenceView';
-import { ReferencingPlugin } from './ReferencingPlugin';
-import { Node } from 'prosemirror-model';
-import { REFERENCE } from './ReferenceNodeSpec';
+import { createReferencingPMPlugin } from './ReferencingPlugin';
+import { Node, Schema } from '@tiptap/pm/model';
+import { REFERENCE, ReferenceNodeSpec } from './ReferenceNodeSpec';
 
 describe('ReferenceView', () => {
   let view!: ReferenceView;
@@ -19,19 +19,25 @@ describe('ReferenceView', () => {
 
   beforeEach(() => {
     // IntersectionObserver isn't available in test environment
-    const mockIntersectionObserver = jest.fn();
-    mockIntersectionObserver.mockImplementation((c) => {
+    const mockIntersectionObserver = vi.fn();
+    mockIntersectionObserver.mockImplementation(function (
+      this: object,
+      c: (e: IntersectionObserverEntry[]) => void
+    ) {
       callback = c;
-      return {
+      Object.assign(this, {
         observe: () => null,
         unobserve: () => null,
         disconnect: () => null,
-      };
+      });
     });
     window.IntersectionObserver = mockIntersectionObserver;
 
-    const plugin = new ReferencingPlugin();
-    const effectiveSchema = plugin.getEffectiveSchema(schema);
+    const plugin = createReferencingPMPlugin();
+    const effectiveSchema = new Schema({
+      nodes: schema.spec.nodes.addToEnd(REFERENCE, ReferenceNodeSpec),
+      marks: schema.spec.marks,
+    });
 
     const state = EditorState.create({
       doc: undefined,
@@ -57,7 +63,7 @@ describe('ReferenceView', () => {
   });
 
   afterEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('ReferenceView Observer works', () => {
@@ -78,7 +84,7 @@ describe('ReferenceView', () => {
         { isIntersecting: true } as unknown as IntersectionObserverEntry,
       ])
     ).toBeFalsy();
-    // return catched promise to Jest so it knows it was intentional
+    // return the caught promise so the test runner sees it was intentional
     return deref.catch(() => 'passed');
   });
 
@@ -192,7 +198,7 @@ describe('ReferenceView', () => {
 
   it('ReferenceView delete defined', () => {
     expect(view.delete()).toBeFalsy();
-    const spy = jest.spyOn(window, 'open');
+    const spy = vi.spyOn(window, 'open');
     spy.mockReturnValue(null);
     view.goToRef();
     expect(spy).toHaveBeenCalled();
@@ -217,22 +223,22 @@ describe('ReferenceView', () => {
     const event = new MouseEvent('mouseout');
     expect(view.dom.dispatchEvent(event)).toBeTruthy();
   });
-  
+
   it('ReferenceView loadContent removes existing child nodes', () => {
-  const child1 = document.createElement('span');
-  child1.textContent = 'old1';
+    const child1 = document.createElement('span');
+    child1.textContent = 'old1';
 
-  const child2 = document.createElement('span');
-  child2.textContent = 'old2';
+    const child2 = document.createElement('span');
+    child2.textContent = 'old2';
 
-  view.dom.appendChild(child1);
-  view.dom.appendChild(child2);
+    view.dom.appendChild(child1);
+    view.dom.appendChild(child2);
 
-  expect(view.dom.childNodes.length).toBeGreaterThan(0);
+    expect(view.dom.childNodes.length).toBeGreaterThan(0);
 
-  const result = view.loadContent(document.createElement('div'));
+    const result = view.loadContent(document.createElement('div'));
 
-  expect(result).toBeDefined();
-  expect(view.dom.childNodes.length).toBe(2);
-});
+    expect(result).toBeDefined();
+    expect(view.dom.childNodes.length).toBe(2);
+  });
 });

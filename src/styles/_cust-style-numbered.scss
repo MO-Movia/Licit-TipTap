@@ -1,0 +1,26 @@
+@use 'config' as cfg;
+
+@include cfg.scoped {
+  // Bullet rendering for custom styles. The C/L/F1/D1 counter `content` rules
+  // and `html { counter-reset }` bookkeeping are now generated at runtime by
+  // `numberingStyleSheet.ts` (injected as a <style> tag on editor init); the
+  // per-paragraph `counter-increment`/`counter-reset` declarations are emitted
+  // inline by CustomStyleNodeSpec.
+  & .ProseMirror p[data-bullet-color='#0000FF']::before {
+    color: #00f;
+  }
+
+  & .ProseMirror p[data-bullet-color='#000000']::before {
+    color: #000;
+  }
+
+  & .ProseMirror p[data-show-bullet='true']::before {
+    content: attr(data-bullet-symbol) !important;
+      font-weight: normal !important;
+      font-size: var(--ltt-content-font-size);
+  }
+
+  & .ProseMirror[contenteditable="false"] [hidecapco="true"] .capco.ProseMirror-widget {
+    display: none !important;
+  }
+}

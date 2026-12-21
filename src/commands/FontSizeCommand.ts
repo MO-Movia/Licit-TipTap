@@ -6,12 +6,11 @@
 import { UICommand } from '../core';
 import { applyMark, updateMarksAttrs } from './applyMark';
 import { isTextStyleMarkCommandEnabled } from './isTextStyleMarkCommandEnabled';
-import { Transaction, EditorState, TextSelection } from 'prosemirror-state';
+import { Transaction, EditorState, TextSelection } from '@tiptap/pm/state';
 import { MARK_FONT_SIZE } from './MarkNames';
-import { Schema } from 'prosemirror-model';
-import { Transform } from 'prosemirror-transform';
-import { EditorView } from 'prosemirror-view';
-import * as React from 'react';
+import { Schema } from '@tiptap/pm/model';
+import { Transform } from '@tiptap/pm/transform';
+import { EditorView } from '@tiptap/pm/view';
 import findActiveFontSize from './findActiveFontSize';
 
 function setFontSize(tr: Transform, state: EditorState, schema: Schema, pt: number, isCustomStyleApplied?: boolean): Transform {
@@ -20,7 +19,7 @@ function setFontSize(tr: Transform, state: EditorState, schema: Schema, pt: numb
     return tr;
   }
 
-  const attrs = pt ? { pt: pt, overridden: !isCustomStyleApplied } : null;
+  const attrs = pt ? { pt: pt } : null;
 
   tr = applyMark(tr, schema, markType, attrs, isCustomStyleApplied);
   if (undefined === isCustomStyleApplied) {
@@ -46,7 +45,7 @@ export class FontSizeCommand extends UICommand {
     _state: EditorState,
     _dispatch?: (tr: Transform) => void,
     _view?: EditorView,
-    _event?: React.SyntheticEvent
+    _event?: Event
   ): Promise<undefined> => {
     return Promise.resolve(undefined);
   };
@@ -72,7 +71,7 @@ export class FontSizeCommand extends UICommand {
     const { schema } = state;
     // commnted selection because selection removes the storedMarks;
     // {selection}
-    // const tr = setFontSize(state.tr.setSelection(selection), schema, this._pt);
+    // const tr = setFontSize(state.tr.setSelection(selection) as Transform, schema, this._pt);
     const tr = setFontSize(state.tr, state, schema, this._pt);
     if (tr.docChanged || (tr as Transaction).storedMarksSet) {
       // If selection is empty, the color is added to `storedMarks`, which
@@ -125,7 +124,15 @@ export class FontSizeCommand extends UICommand {
     return String(this._pt) === activeSize;
   }
 
-  renderLabel() {
-    return null;
-  }
+  // Word-style live label: the toolbar button shows the font size at the
+  // cursor's current location (stored marks, selection, table cells and
+  // headings are all resolved by findActiveFontSize). 'Mixed' renders no
+  // label — matching Word's blank size box for mixed selections.
+  renderLabel = (state?: EditorState): string | null => {
+    if (!state) {
+      return null;
+    }
+    const size = findActiveFontSize(state);
+    return size === 'Mixed' ? null : size;
+  };
 }

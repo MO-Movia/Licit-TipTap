@@ -1,0 +1,22 @@
+@use 'config' as cfg;
+
+@include cfg.scoped {
+  & .ltt-selection-placeholder {
+    animation-direction: alternate;
+      animation-duration: 0.5s;
+      animation-iteration-count: infinite;
+      animation-name: ltt-selection-blink;
+      animation-timing-function: ease-in-out;
+      background-color: var(--ltt-selection-highlight-color-dark) !important;
+  }
+
+  @keyframes ltt-selection-blink {
+    from {
+        opacity: 1;
+      }
+  
+      to {
+        opacity: 0.7;
+      }
+  }
+}

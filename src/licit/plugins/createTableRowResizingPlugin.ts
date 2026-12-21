@@ -3,13 +3,13 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Plugin, PluginKey } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
 
 const ROW_RESIZE_HANDLE_HEIGHT = 6;
 const MIN_ROW_HEIGHT = 24;
-const ROW_RESIZE_HANDLE_CLASSNAME = 'czi-table-row-resize-handle';
-const ROW_RESIZE_HANDLE_GRIP_CLASSNAME = 'czi-table-row-resize-grip';
+const ROW_RESIZE_HANDLE_CLASSNAME = 'ltt-table-row-resize-handle';
+const ROW_RESIZE_HANDLE_GRIP_CLASSNAME = 'ltt-table-row-resize-grip';
 const ROW_RESIZE_HANDLE_VISIBLE_CLASSNAME = 'is-visible';
 const ROW_RESIZE_HANDLE_DRAGGING_CLASSNAME = 'is-dragging';
 

@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Node, NodeSpec, TagParseRule} from 'prosemirror-model';
+import {Node, NodeSpec, TagParseRule} from '@tiptap/pm/model';
 import {TABLE, VIGNETTE} from './Constants';
 
 // Override the default table node spec to support custom attributes.

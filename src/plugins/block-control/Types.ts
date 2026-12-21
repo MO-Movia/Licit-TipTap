@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Decoration, EditorView} from 'prosemirror-view';
+import {Decoration, EditorView} from '@tiptap/pm/view';
 export type ImageProps = {
     height?: number;
     id: string;

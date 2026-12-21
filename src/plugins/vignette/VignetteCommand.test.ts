@@ -4,49 +4,59 @@
  */
 
 import { VignetteCommand } from './VignetteCommand';
-import * as React from 'react';
-import { EditorState, TextSelection, Transaction } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
-import { EditorView } from 'prosemirror-view';
+import { EditorState, TextSelection, Transaction } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { EditorView } from '@tiptap/pm/view';
 import { DEF_BORDER_COLOR, TABLE, TABLE_CELL, PARAGRAPH } from './Constants';
 
-jest.mock('prosemirror-model', () => ({
-  Fragment: {
-    fromArray: jest.fn((arr: unknown[]) => arr),
-    from: jest.fn((obj: unknown) => obj),
-  },
-}));
+import type { Mock } from 'vitest';
+vi.mock('@tiptap/pm/model', () =>
+  mockModule(() => ({
+    Fragment: {
+      fromArray: vi.fn((arr: unknown[]) => arr),
+      from: vi.fn((obj: unknown) => obj),
+    },
+  }))
+);
 
-jest.mock('prosemirror-state', () => ({
-  TextSelection: {
-    create: jest.fn((_doc, from, to) => ({ from, to })),
-  },
-}));
+vi.mock('@tiptap/pm/state', () =>
+  mockModule(() => ({
+    TextSelection: {
+      create: vi.fn((_doc, from, to) => ({ from, to })),
+    },
+  }))
+);
 
 describe('VignetteCommand', () => {
   let cmd: VignetteCommand;
-  let mockDispatch: jest.Mock;
+  let mockDispatch: Mock;
   let mockView: EditorView;
   let mockTr: Transaction;
   let mockState: EditorState;
   let schemaNodes: Record<string, unknown>;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
 
     schemaNodes = {
-      [TABLE_CELL]: { create: jest.fn((attrs, content) => ({ type: 'cell', attrs, content })) },
-      [PARAGRAPH]: { create: jest.fn(() => ({ type: 'paragraph' })) },
-      tableRow: { create: jest.fn((_attrs, content) => ({ type: 'row', content })) },
-      [TABLE]: { create: jest.fn((_attrs, content) => ({ type: 'table', content })) },
-      text: jest.fn((t: string) => ({ type: 'text', text: t })),
+      [TABLE_CELL]: {
+        create: vi.fn((attrs, content) => ({ type: 'cell', attrs, content })),
+      },
+      [PARAGRAPH]: { create: vi.fn(() => ({ type: 'paragraph' })) },
+      tableRow: {
+        create: vi.fn((_attrs, content) => ({ type: 'row', content })),
+      },
+      [TABLE]: {
+        create: vi.fn((_attrs, content) => ({ type: 'table', content })),
+      },
+      text: vi.fn((t: string) => ({ type: 'text', text: t })),
     };
 
     mockTr = {
       selection: { from: 5, to: 5, $head: { node: () => ({ nodeSize: 10 }) } },
-      doc: { nodeAt: jest.fn() },
-      insert: jest.fn().mockReturnThis(),
-      setSelection: jest.fn().mockReturnThis(),
+      doc: { nodeAt: vi.fn() },
+      insert: vi.fn().mockReturnThis(),
+      setSelection: vi.fn().mockReturnThis(),
     } as unknown as Transaction;
 
     mockState = {
@@ -56,21 +66,23 @@ describe('VignetteCommand', () => {
       schema: { nodes: schemaNodes, text: schemaNodes.text },
     } as unknown as EditorState;
 
-    mockDispatch = jest.fn();
-    mockView = { focus: jest.fn() } as unknown as EditorView;
+    mockDispatch = vi.fn();
+    mockView = { focus: vi.fn() } as unknown as EditorView;
 
     cmd = new VignetteCommand();
   });
 
   test('isEnabled calls internal __isEnabled', () => {
-    const spy = jest.spyOn(cmd, '__isEnabled');
+    const spy = vi.spyOn(cmd, '__isEnabled');
     cmd.isEnabled(mockState, mockView);
     expect(spy).toHaveBeenCalledWith(mockState, mockView);
   });
 
   test('execute should insert table and paragraph and call dispatch + view.focus', () => {
-    const insertTableSpy = jest.spyOn(cmd, 'insertTable').mockReturnValue(mockTr);
-    const insertParagraphSpy = jest.spyOn(cmd, 'insertParagraph').mockReturnValue(mockTr);
+    const insertTableSpy = vi.spyOn(cmd, 'insertTable').mockReturnValue(mockTr);
+    const insertParagraphSpy = vi
+      .spyOn(cmd, 'insertParagraph')
+      .mockReturnValue(mockTr);
 
     const result = cmd.execute(mockState, mockDispatch, mockView);
     expect(result).toBe(true);
@@ -90,13 +102,15 @@ describe('VignetteCommand', () => {
       mockState,
       mockDispatch,
       mockView,
-      {} as React.SyntheticEvent<Element, Event>
+      {} as Event
     );
     expect(result).toBeUndefined();
   });
 
   test('executeWithUserInput should return false', () => {
-    expect(cmd.executeWithUserInput(mockState, mockDispatch, mockView, 'input')).toBe(false);
+    expect(
+      cmd.executeWithUserInput(mockState, mockDispatch, mockView, 'input')
+    ).toBe(false);
   });
 
   test('cancel should return null', () => {
@@ -131,13 +145,20 @@ describe('VignetteCommand', () => {
 
   test('insertTable should return tr unchanged if nodes missing', () => {
     const badSchema = { nodes: { [TABLE]: null } };
-    const result = cmd.insertTable(mockTr, badSchema as unknown as EditorState['schema'], 1, 1);
+    const result = cmd.insertTable(
+      mockTr,
+      badSchema as unknown as EditorState['schema'],
+      1,
+      1
+    );
     expect(result).toBe(mockTr);
   });
 
   test('insertTable creates correct nested structure and sets selection', () => {
     const result = cmd.insertTable(mockTr, mockState.schema, 2, 2);
-    expect((schemaNodes[TABLE_CELL] as { create: jest.Mock }).create).toHaveBeenCalledWith(
+    expect(
+      (schemaNodes[TABLE_CELL] as { create: Mock }).create
+    ).toHaveBeenCalledWith(
       expect.objectContaining({
         borderColor: DEF_BORDER_COLOR,
         backgroundColor: '#dce6f2',
@@ -145,9 +166,13 @@ describe('VignetteCommand', () => {
       }),
       expect.anything()
     );
-    expect((schemaNodes[PARAGRAPH] as { create: jest.Mock }).create).toHaveBeenCalled();
-    expect((schemaNodes.tableRow as { create: jest.Mock }).create).toHaveBeenCalled();
-    expect((schemaNodes[TABLE] as { create: jest.Mock }).create).toHaveBeenCalled();
+    expect(
+      (schemaNodes[PARAGRAPH] as { create: Mock }).create
+    ).toHaveBeenCalled();
+    expect(
+      (schemaNodes.tableRow as { create: Mock }).create
+    ).toHaveBeenCalled();
+    expect((schemaNodes[TABLE] as { create: Mock }).create).toHaveBeenCalled();
     expect(mockTr.insert).toHaveBeenCalled();
     expect(mockTr.setSelection).toHaveBeenCalled();
     expect(TextSelection.create).toHaveBeenCalled();
@@ -156,7 +181,9 @@ describe('VignetteCommand', () => {
 
   test('insertParagraph inserts paragraph when from === to', () => {
     const result = cmd.insertParagraph(mockState, mockTr);
-    expect((schemaNodes[PARAGRAPH] as { create: jest.Mock }).create).toHaveBeenCalled();
+    expect(
+      (schemaNodes[PARAGRAPH] as { create: Mock }).create
+    ).toHaveBeenCalled();
     expect(mockTr.insert).toHaveBeenCalled();
     expect(result).toBe(mockTr);
   });

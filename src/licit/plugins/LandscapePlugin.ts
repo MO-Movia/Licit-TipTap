@@ -4,23 +4,19 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Plugin, PluginKey, TextSelection, EditorState, Transaction } from 'prosemirror-state';
-import { Schema } from 'prosemirror-model';
-import LandscapeSectionNodeSpec from '../specs/landscapeSectionNodeSpec';
-import { LandscapeCommand } from '../commands/LandscapeCommand';
-import { keymap } from 'prosemirror-keymap';
-import { EditorView } from 'prosemirror-view';
+import { Plugin, PluginKey, EditorState } from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
 import {
     observe as observeResize,
     unobserve as unobserveResize,
 } from '../resizeObserver';
 
 const LANDSCAPE_NODE_SELECTOR = 'section.section-landscape';
-const EDITOR_SCROLL_SELECTOR = '.czi-editor-frame-body-scroll';
-const PROXY_SCROLLBAR_CLASS = 'czi-landscape-horizontal-proxy';
-const PROXY_SCROLLBAR_TRACK_CLASS = 'czi-landscape-horizontal-proxy-track';
-const PROXY_SCROLLBAR_VISIBLE_CLASS = 'czi-visible';
-const PROXY_SCROLLBAR_CONTAINER_CLASS = 'czi-landscape-proxy-visible';
+const EDITOR_SCROLL_SELECTOR = '.ltt-editor-frame-body-scroll';
+const PROXY_SCROLLBAR_CLASS = 'ltt-landscape-horizontal-proxy';
+const PROXY_SCROLLBAR_TRACK_CLASS = 'ltt-landscape-horizontal-proxy-track';
+const PROXY_SCROLLBAR_VISIBLE_CLASS = 'ltt-visible';
+const PROXY_SCROLLBAR_CONTAINER_CLASS = 'ltt-landscape-proxy-visible';
 
 class LandscapeScrollProxyView {
     private editorView: EditorView;
@@ -122,7 +118,7 @@ class LandscapeScrollProxyView {
             return null;
         }
         const parent = this.scrollContainer.parentElement;
-        if (parent instanceof HTMLElement && parent.classList.contains('czi-editor-frame-body')) {
+        if (parent instanceof HTMLElement && parent.classList.contains('ltt-editor-frame-body')) {
             return parent;
         }
         return parent instanceof HTMLElement ? parent : null;
@@ -339,8 +335,6 @@ class LandscapeScrollProxyView {
 }
 
 export class LandscapePlugin extends Plugin {
-    _command: LandscapeCommand;
-
     constructor() {
         super({
             key: new PluginKey('LandscapePlugin'),
@@ -348,72 +342,6 @@ export class LandscapePlugin extends Plugin {
                 return new LandscapeScrollProxyView(editorView);
             },
         });
-        this._command = new LandscapeCommand();
-    }
-
-    getEffectiveSchema(schema: Schema): Schema {
-        const nodes = schema.spec.nodes;
-        const marks = schema.spec.marks;
-
-        // Add landscape_section to nodes
-        const newNodes = nodes.addToEnd(
-            'landscape_section',
-            LandscapeSectionNodeSpec
-        );
-
-        return new Schema({
-            nodes: newNodes,
-            marks: marks,
-        });
-    }
-
-    initKeyCommands(): Plugin {
-        return keymap({
-            'Mod-Enter': (state: EditorState, dispatch?: (tr: Transaction) => void): boolean => {
-                const { $head, $from } = state.selection;
-
-                // Strategy: find the nearest landscape_section ancestor
-                let landscapeDepth = -1;
-                for (let d = $from.depth; d > 0; d--) {
-                    if ($from.node(d).type.name === 'landscape_section') {
-                        landscapeDepth = d;
-                        break;
-                    }
-                }
-
-                if (landscapeDepth > -1) {
-                    const landscapeNode = $from.node(landscapeDepth);
-
-                    // Check if we are at the end of the landscape section content
-                    const indexAfter = $from.indexAfter(landscapeDepth);
-                    const isLastNode = indexAfter === landscapeNode.childCount;
-
-                    // Also need to check if the selection is at the end of its parent content
-                    const parent = $from.parent;
-                    const isAtEnd = $head.parentOffset === parent.content.size;
-
-                    if (isLastNode && isAtEnd) {
-                        if (dispatch) {
-                            // Start position of the next node after landscape section
-                            const posAfter = $from.after(landscapeDepth);
-                            // Insert a new paragraph after the landscape section
-                            const tr = state.tr.insert(
-                                posAfter,
-                                state.schema.nodes.paragraph.createAndFill()
-                            );
-                            tr.setSelection(TextSelection.create(tr.doc, posAfter + 1));
-                            dispatch(tr);
-                        }
-                        return true;
-                    }
-                }
-                return false;
-            },
-        });
-    }
-
-    initButtonCommands(_theme: string): LandscapeCommand {
-        return this._command;
     }
 }
 

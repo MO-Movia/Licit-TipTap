@@ -2,84 +2,48 @@
  * @license MIT
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  * @file A generic Floating Menu ProseMirror Plugin
+ *
+ * The plugin is a pure presenter/dispatcher: it renders whichever
+ * {@link FloatingMenuItem}s it is given (label, read-only visibility and
+ * click callback are the whole contract) and knows nothing about what
+ * the items do. Paragraph decorations are owned by the separate
+ * {@link FloatingMenuDecorationsPlugin}; concrete default items and
+ * slice/reference wiring live in `FloatingMenuDefaults`.
  */
 
-import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
-import { Node, Schema, Slice } from 'prosemirror-model';
-import { Plugin, PluginKey, EditorState, Transaction } from 'prosemirror-state';
-import { createPopUp, PopUpHandle, Rect } from '../../commands';
-import { FloatingMenu } from './FloatingPopup';
-import { insertReference } from '../referencing';
-import { createSliceManager } from './slice';
-import { FloatRuntime, FloatingMenuItem } from './model';
-import { createKeyMapPlugin, makeKeyMapWithCommon } from '../../core';
-import { getDefaultMenuItems } from './FloatingMenuDefaults';
+import { EditorView } from '@tiptap/pm/view';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import type { Rect } from '../../commands/ui/rects';
+import { getUiHost } from '../../licit/uiHost';
+import type { UiHandle } from '../../licit/uiHost';
+import {
+  FloatingMenuContext,
+  FloatingMenuItem,
+  FloatingMenuItemProvider,
+} from './model';
 
-export const CMPluginKey = new PluginKey<FloatingMenuPlugin>('floating-menu');
-interface SliceModel {
-  name: string;
-  description: string;
-  id: string;
-  referenceType: string;
-  source: string;
-  from: string;
-  to: string;
-  ids: string[];
-}
-export const KEY_PASTE_REF = makeKeyMapWithCommon('FloatingMenuPlugin', 'Mod-Alt-v');
+export const CMPluginKey = new PluginKey('floating-menu');
 
-interface UrlConfig {
-  instanceUrl?: string;
-  referenceUrl?: string;
+/** Options accepted by {@link FloatingMenuPlugin}. */
+export interface FloatingMenuPluginOptions {
+  /** Static items or a provider resolved each time the menu opens. */
+  menuItems?: FloatingMenuItem[] | FloatingMenuItemProvider;
+  /** Whether the editor is in read-only mode (hides items not flagged `showInReadOnly`). */
+  isReadonly?: boolean;
 }
 
 export class FloatingMenuPlugin extends Plugin {
-  _popUpHandle: PopUpHandle | null = null;
+  _popUpHandle: UiHandle | null = null;
   _view: EditorView | null = null;
-  _urlConfig: UrlConfig | null = null;
-  menuItems?: FloatingMenuItem[];
-  sliceManager: ReturnType<typeof createSliceManager>;
-  sliceRuntime: FloatRuntime;
-  constructor(sliceRuntime: FloatRuntime, urlConfig: UrlConfig = {}, menuItems?: FloatingMenuItem[]) {
-    const sliceManager = createSliceManager(sliceRuntime);
+  menuItems?: FloatingMenuItem[] | FloatingMenuItemProvider;
+  isReadonly: boolean;
+
+  constructor(options: FloatingMenuPluginOptions = {}) {
     super({
       key: CMPluginKey,
-      state: {
-        init(_config, state) {
-          return {
-            decorations: getDecorations(state.doc, state),
-          };
-        },
-        apply(tr, prev, _oldState, newState) {
-          let decos = prev.decorations;
-
-          if (!tr.docChanged) {
-            return { decorations: decos ? DecorationSet.prototype.map.call(decos, tr.mapping, tr.doc) : decos };
-          }
-
-          decos = DecorationSet.prototype.map.call(decos, tr.mapping, tr.doc);
-
-          const requiresRescan = shouldRescanDecorations(tr);
-
-          if (requiresRescan) {
-            decos = getDecorations(tr.doc, newState);
-          }
-
-          return { decorations: decos };
-        },
-      },
-      props: {
-        decorations(state) {
-          const pluginState = (this as FloatingMenuPlugin).getState(state);
-          return pluginState?.decorations as DecorationSet | undefined;
-        },
-      },
       view: (view) => {
         const plugin = this as FloatingMenuPlugin;
         plugin._view = view;
-        plugin.sliceManager = sliceManager;
-        plugin._urlConfig = urlConfig;
-        getDocSlices.call(plugin, view);
 
         view.dom.addEventListener('pointerdown', (e) => {
           const targetEl = getClosestHTMLElement(e.target, '.float-icon');
@@ -126,296 +90,99 @@ export class FloatingMenuPlugin extends Plugin {
         return {};
       },
     });
-    this.sliceRuntime = sliceRuntime;
-    this.menuItems = menuItems;
-  }
-
-  public initKeyCommands(): Plugin[] {
-    return createKeyMapPlugin([
-      {
-        map: {
-          [KEY_PASTE_REF.common]: (_state, _dispatch, view) =>
-            pasteAsReference(view, this),
-        },
-        name: 'PasteReferencePluginKeyCommands',
-      },
-    ], 'FloatingMenu Items') as Plugin[];
-  }
-
-  getEffectiveSchema(schema: Schema): Schema {
-    return schema;
+    this.menuItems = options.menuItems;
+    this.isReadonly = options.isReadonly ?? false;
   }
 }
 
-export function copySelectionRich(
+export function closeExistingPopup(plugin: FloatingMenuPlugin): void {
+  if (plugin._popUpHandle) {
+    plugin._popUpHandle.close(null);
+  }
+}
+
+export function createOnCloseHandler(
+  plugin: FloatingMenuPlugin,
+  anchorEl?: HTMLElement
+): () => void {
+  return () => {
+    plugin._popUpHandle = null;
+    anchorEl?.closest('.pm-hamburger-wrapper')?.classList.remove('popup-open');
+  };
+}
+
+/**
+ * Resolves the plugin's configured items — either a static array or a
+ * provider — each time the menu opens.
+ */
+async function resolveMenuItems(
+  plugin: FloatingMenuPlugin,
+  view: EditorView
+): Promise<FloatingMenuItem[]> {
+  const configured = plugin.menuItems;
+  if (typeof configured === 'function') {
+    return configured(view);
+  }
+  return configured ?? [];
+}
+
+export function openFloatingMenu(
+  plugin: FloatingMenuPlugin,
+  view: EditorView,
+  pos?: number,
+  anchorEl?: HTMLElement,
+  contextPos?: { x: number; y: number }
+) {
+  closeExistingPopup(plugin);
+
+  resolveMenuItems(plugin, view)
+    .then((items) => {
+      const ctx: FloatingMenuContext = {
+        editorState: view.state,
+        paragraphPos: pos,
+        view,
+        close: () => {
+          plugin._popUpHandle?.close(null);
+          plugin._popUpHandle = null;
+        },
+      };
+
+      const ui = getUiHost(view.state);
+      if (!ui?.openFloatingMenu) {
+        createOnCloseHandler(plugin, anchorEl)();
+        return;
+      }
+
+      plugin._popUpHandle =
+        ui.openFloatingMenu({
+          anchor: anchorEl ?? view.dom,
+          contextPos,
+          items,
+          context: ctx,
+          isReadonly: plugin.isReadonly,
+          onClose: createOnCloseHandler(plugin, anchorEl),
+        }) ?? null;
+    })
+    .catch((err) => {
+      console.error('Failed to open floating menu:', err);
+    });
+}
+
+export function addAltRightClickHandler(
   view: EditorView,
   plugin: FloatingMenuPlugin
 ) {
-  const { state } = view;
-  if (state.selection.empty) return;
+  view.dom.addEventListener('contextmenu', (e: MouseEvent) => {
+    if (e.altKey && e.button === 2) {
+      e.preventDefault();
+      e.stopPropagation();
 
-  if (!view.hasFocus()) view.focus();
+      const pos = view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos;
+      if (pos == null) return;
 
-  const slice = state.selection.content();
-
-  const sliceJSON = {
-    content: slice.content.toJSON(),
-    openStart: slice.openStart,
-    openEnd: slice.openEnd,
-    sliceModel: createSliceObject(view),
-  };
-
-  navigator.clipboard
-    .writeText(JSON.stringify(sliceJSON))
-    .then(() => { })
-    .catch((err) => console.error('Clipboard write failed', err));
-  if (plugin._popUpHandle) {
-    plugin._popUpHandle.update({
-      ...plugin._popUpHandle['props'],
-      pasteAsReferenceEnabled: true,
-    });
-  }
-  if (plugin._popUpHandle?.close) {
-    plugin._popUpHandle.close(null);
-    plugin._popUpHandle = null;
-  }
-}
-
-export function createSliceObject(editorView: EditorView): SliceModel {
-  const plugin = CMPluginKey.get(editorView.state) as FloatingMenuPlugin;
-  const referenceUrl = plugin?._urlConfig?.referenceUrl;
-  const instanceUrl = plugin?._urlConfig?.instanceUrl;
-  const sliceModel: SliceModel = {
-    name: '',
-    description: '',
-    id: '',
-    referenceType: '',
-    source: '',
-    from: '',
-    to: '',
-    ids: [],
-  };
-
-  editorView.focus();
-
-  const $from = editorView.state.selection.$from;
-  const $to = editorView.state.selection.$to;
-
-  const from = $from.start($from.depth);
-  const to = $to.end($to.depth);
-
-  const paragraphEntries: { pos: number; id?: string; text?: string }[] = [];
-
-  editorView.state.doc.nodesBetween(from, to, (node, pos) => {
-    if (node.type.name === 'paragraph') {
-      paragraphEntries.push({
-        pos,
-        id: node.attrs?.objectId,
-        text: node.textContent?.trim() || undefined,
-      });
+      openFloatingMenu(plugin, view, pos);
     }
   });
-
-  paragraphEntries.sort((a, b) => a.pos - b.pos);
-  const objectIds = paragraphEntries
-    .filter(entry => entry.id !== undefined)
-    .map(entry => entry.id);
-
-  const firstParagraphText = paragraphEntries.find(entry => entry.text)?.text ?? '';
-
-  sliceModel.id = instanceUrl + crypto.randomUUID();
-  sliceModel.ids = objectIds;
-  sliceModel.from = objectIds.length > 0 ? objectIds[0] : '';
-  sliceModel.to = objectIds.length > 0 ? objectIds.at(-1) : '';
-
-  const viewWithDocView = editorView;
-  sliceModel.source = viewWithDocView?.['docView']?.node?.attrs?.objectId;
-  sliceModel.referenceType = referenceUrl;
-
-  const today = new Date().toISOString().split('T')[0];
-  const snippet = (firstParagraphText || 'Untitled').substring(0, 20);
-  sliceModel.name = `${snippet} - ${today}`;
-
-  return sliceModel;
-}
-
-export async function pasteFromClipboard(
-  view: EditorView,
-  plugin: FloatingMenuPlugin
-) {
-  try {
-    if (!view.hasFocus()) view.focus();
-
-    const text = await navigator.clipboard.readText();
-    let tr: Transaction;
-
-    if (text.trim().startsWith('{') || text.trim().startsWith('[')) {
-      const parsed = JSON.parse(text);
-      const slice = Slice.fromJSON(view.state.schema, parsed);
-      tr = view.state.tr.replaceSelection(slice);
-    } else {
-      tr = view.state.tr.insertText(
-        text,
-        view.state.selection.from,
-        view.state.selection.to
-      );
-    }
-    view.dispatch(tr.scrollIntoView());
-  } catch (err) {
-    console.error('Clipboard paste failed:', err);
-  } finally {
-    if (plugin._popUpHandle?.close) {
-      plugin._popUpHandle.close(null);
-      plugin._popUpHandle = null;
-    }
-  }
-}
-
-export async function pasteAsReference(
-  view: EditorView,
-  plugin: FloatingMenuPlugin
-) {
-  try {
-    if (!view.hasFocus()) view.focus();
-    const text = await navigator.clipboard.readText();
-    const parsed = JSON.parse(text);
-    const sliceModel: SliceModel = parsed.sliceModel;
-
-    if (!plugin.sliceManager?.createSliceViaDialog) {
-      throw new Error(
-        'SliceManager or createSliceViaDialog is not initialized'
-      );
-    }
-
-    const val = await plugin.sliceManager.createSliceViaDialog(sliceModel);
-    if (!val) {
-      return;
-    }
-    insertReference(
-      view,
-      val.id,
-      val.source,
-      view['docView']?.node?.attrs?.objectMetaData?.name,
-      val.from
-    );
-  } catch (err) {
-    console.error('Failed to paste content or create slice:', err);
-  } finally {
-    if (plugin._popUpHandle?.close) {
-      plugin._popUpHandle.close(null);
-      plugin._popUpHandle = null;
-    }
-  }
-}
-
-export async function clipboardHasData(): Promise<boolean> {
-  try {
-    const text = await navigator.clipboard.readText();
-    return !!text;
-  } catch {
-    return false;
-  }
-}
-
-export async function clipboardHasProseMirrorData(): Promise<boolean> {
-  try {
-    const text = await navigator.clipboard.readText();
-    if (!text) return false;
-    const parsed = JSON.parse(text);
-    return !!(
-      parsed &&
-      typeof parsed === 'object' &&
-      parsed.content &&
-      (Array.isArray(parsed.content) || parsed.content.type)
-    );
-  } catch {
-    return false;
-  }
-}
-
-// --- Decoration function ---
-export function getDecorations(doc: Node, state: EditorState): DecorationSet {
-  const decorations: Decoration[] = [];
-
-  doc?.descendants(
-    (node: Node, pos: number, parent: Node | null) => {
-      if (node.type.name !== 'paragraph') return;
-      if (!isFloatingMenuParagraphParent(parent)) return;
-      const wrapper = document.createElement('span');
-      wrapper.className = 'pm-hamburger-wrapper';
-      wrapper.contentEditable = 'false';
-      wrapper.style.userSelect = 'none';
-
-      const hamburger = document.createElement('span');
-      hamburger.className = 'float-icon fa fa-bars';
-      hamburger.style.fontFamily = 'FontAwesome'; // for fa compatibility
-      hamburger.dataset.pos = String(pos);
-
-      wrapper.appendChild(hamburger);
-
-      decorations.push(
-        Decoration.widget(pos + 1, wrapper, {
-          side: 1,
-          key: `floating-menu-${node.attrs?.objectId ?? pos}`,
-          ignoreSelection: true,
-        })
-      );
-      const decoFlags = node.attrs?.isDeco;
-      if (!decoFlags) return;
-      if (decoFlags.isSlice || decoFlags.isTag || decoFlags.isComment) {
-        // --- Container for gutter marks ---
-        const container = document.createElement('span');
-        container.style.position = 'absolute';
-        container.style.left = '27px';
-        container.style.display = 'inline-flex';
-        container.style.gap = '6px';
-        container.style.alignItems = 'center';
-        container.contentEditable = 'false';
-        container.style.userSelect = 'none';
-
-        // --- Slice ---
-        if (decoFlags.isSlice) {
-          const SliceMark = document.createElement('span');
-          SliceMark.id = `slicemark-${crypto.randomUUID()}`;
-          SliceMark.style.fontFamily = 'FontAwesome';
-          SliceMark.innerHTML = '&#xf097';
-          SliceMark.onclick = () => { };
-          container.appendChild(SliceMark);
-        }
-
-        // --- Tag ---
-        if (decoFlags.isTag) {
-          const TagMark = document.createElement('span');
-          TagMark.style.fontFamily = 'FontAwesome';
-          TagMark.innerHTML = '&#xf02b;';
-          TagMark.onclick = () => { };
-          container.appendChild(TagMark);
-        }
-
-        // --- Comment ---
-        if (decoFlags.isComment) {
-          const CommentMark = document.createElement('span');
-          CommentMark.style.fontFamily = 'FontAwesome';
-          CommentMark.innerHTML = '&#xf075;';
-          CommentMark.onclick = () => { };
-          container.appendChild(CommentMark);
-        }
-
-        decorations.push(
-          Decoration.widget(pos + 1, container, {
-            side: -1,
-            key: `floating-menu-flags-${node.attrs?.objectId ?? pos}-${JSON.stringify(decoFlags)}`,
-            ignoreSelection: true,
-          })
-        );
-      }
-    });
-  return DecorationSet.create(state.doc, decorations);
-}
-
-function isFloatingMenuParagraphParent(parent: Node | null): boolean {
-  const parentName = parent?.type?.name;
-  return parentName === 'doc' || parentName === 'landscape_section';
 }
 
 export function positionAboveOrBelow(anchorRect?: Rect, bodyRect?: Rect): Rect {
@@ -449,6 +216,7 @@ export function positionAboveOrBelow(anchorRect?: Rect, bodyRect?: Rect): Rect {
     x = Math.max(6, window.innerWidth - menuW - 6);
   }
 
+
   x = Math.max(6, x);
 
   if (y < 6) y = 6;
@@ -464,208 +232,6 @@ export function positionAboveOrBelow(anchorRect?: Rect, bodyRect?: Rect): Rect {
   };
 }
 
-export function createMenuCallbacks(
-  view: EditorView,
-  plugin: FloatingMenuPlugin,
-  hasClipboard = true,
-  hasPM = true
-) {
-  return {
-    enableCopy: () => !view.state.selection.empty,
-    enablePaste: () => hasClipboard,
-    enablePasteAsReference: () => hasPM,
-    enableCitationAndComment: () => !view.state.selection.empty,
-    enableTagAndInfoicon: () => true,
-    copyRich: () => copySelectionRich(view, plugin),
-    paste: () => pasteFromClipboard(view, plugin),
-    pasteAsReference: () => pasteAsReference(view, plugin),
-    createCitation: () => createCitationHandler(view),
-    createInfoIcon: () => createInfoIconHandler(view),
-    createSlice: () => createNewSlice(view),
-    showReferences: () => showReferences(view),
-    addComment: () => { },
-    addTag: () => { },
-  };
-}
-
-export function closeExistingPopup(plugin: FloatingMenuPlugin): void {
-  if (plugin._popUpHandle) {
-    plugin._popUpHandle.close(null);
-  }
-}
-
-export function createOnCloseHandler(
-  plugin: FloatingMenuPlugin,
-  anchorEl?: HTMLElement
-): () => void {
-  return () => {
-    plugin._popUpHandle = null;
-    anchorEl?.closest('.pm-hamburger-wrapper')?.classList.remove('popup-open');
-  };
-}
-
-export function openFloatingMenu(
-  plugin: FloatingMenuPlugin,
-  view: EditorView,
-  pos?: number,
-  anchorEl?: HTMLElement,
-  contextPos?: { x: number; y: number }
-) {
-  closeExistingPopup(plugin);
-
-  Promise.all([clipboardHasProseMirrorData(), clipboardHasData()])
-    .then(([hasPM, hasClipboard]) => {
-      const ctx = {
-        editorState: view.state,
-        paragraphPos: pos,
-      };
-
-      const items =
-        plugin.menuItems ??
-        getDefaultMenuItems(createMenuCallbacks(view, plugin, hasClipboard, hasPM));
-
-      plugin._popUpHandle = createPopUp(
-        FloatingMenu,
-        {
-          context: ctx,
-          items,
-          isReadonly: plugin.sliceRuntime.isReadonly,
-        },
-        {
-          anchor: anchorEl || view.dom,
-          contextPos,
-          position: positionAboveOrBelow,
-          autoDismiss: false,
-          onClose: createOnCloseHandler(plugin, anchorEl),
-        }
-      );
-    })
-    .catch((err) => {
-      console.error('Failed to open floating menu:', err);
-    });
-}
-
-export function addAltRightClickHandler(
-  view: EditorView,
-  plugin: FloatingMenuPlugin
-) {
-  view.dom.addEventListener('contextmenu', (e: MouseEvent) => {
-    if (e.altKey && e.button === 2) {
-      e.preventDefault();
-      e.stopPropagation();
-
-      const pos = view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos;
-      if (pos == null) return;
-
-      openFloatingMenu(plugin, view, pos);
-    }
-  });
-}
-
-// To retrieve all the document slices from the server and cache it.
-export async function getDocSlices(this: FloatingMenuPlugin, view: EditorView) {
-  try {
-    const result = await this.sliceManager?.getDocumentSlices(view);
-    this.sliceManager?.setSlices(result, view.state);
-    this.sliceManager?.setSliceAttrs(view);
-  } catch (err) {
-    console.error('Failed to load slices:', err);
-  }
-}
-
-export function changeAttribute(_view: EditorView): void {
-  const from = _view.state.selection.$from.before(1);
-  const node = _view.state.doc.nodeAt(from);
-  if (!node) return; // early return if node does not exist
-  let tr = _view.state.tr;
-  const newattrs = { ...node.attrs };
-  const isDeco = { ...newattrs.isDeco };
-  isDeco.isSlice = true;
-  newattrs.isDeco = isDeco;
-  tr = tr.setNodeMarkup(from, undefined, newattrs);
-  tr = setForceRescanMeta(tr);
-  _view.dispatch(tr);
-}
-
-function setForceRescanMeta(tr: Transaction): Transaction {
-  return typeof tr.setMeta === 'function'
-    ? tr.setMeta(CMPluginKey, { forceRescan: true })
-    : tr;
-}
-
-function shouldRescanDecorations(tr: Transaction): boolean {
-  if (tr.getMeta(CMPluginKey)?.forceRescan) {
-    return true;
-  }
-
-  return tr.steps.some((step) => {
-    const stepJSON = step.toJSON();
-    if (stepJSON.stepType === 'replace') {
-      return true;
-    }
-    if (stepJSON.stepType === 'replaceAround') {
-      return !isMarkupOnlyReplaceAroundStep(stepJSON);
-    }
-    return false;
-  });
-}
-
-function isMarkupOnlyReplaceAroundStep(stepJSON): boolean {
-  return (
-    stepJSON.from + 1 === stepJSON.gapFrom &&
-    stepJSON.to - 1 === stepJSON.gapTo &&
-    stepJSON.insert === 1 &&
-    stepJSON.structure === true
-  );
-}
-
-export function createNewSlice(view: EditorView): void {
-  const sliceModel = createSliceObject(view);
-  const plugin = CMPluginKey.get(view.state) as FloatingMenuPlugin;
-  if (!plugin) return;
-
-  plugin.sliceManager
-    .createSliceViaDialog(sliceModel)
-    .then((val) => {
-      plugin.sliceManager.addSliceToList(val);
-      changeAttribute(view);
-    })
-    .catch((err) => {
-      console.error('createSlice failed with:', err);
-    });
-}
-
-export function showReferences(view: EditorView): Promise<void> {
-  const plugin = CMPluginKey.get(view.state) as FloatingMenuPlugin;
-  if (!plugin) return;
-  plugin.sliceManager
-    .insertReference()
-    .then((val) => {
-      insertReference(
-        view,
-        val.id,
-        val.source,
-        view['docView']?.node?.attrs?.objectMetaData?.name,
-        val.from
-      );
-    })
-    .catch((err) => {
-      console.error('createSlice failed with:', err);
-    });
-}
-
-export function createInfoIconHandler(view: EditorView): void {
-  const plugin = CMPluginKey.get(view.state) as FloatingMenuPlugin;
-  if (!plugin) return;
-  plugin.sliceManager?.addInfoIcon();
-}
-
-export function createCitationHandler(view: EditorView): void {
-  const plugin = CMPluginKey.get(view.state) as FloatingMenuPlugin;
-  if (!plugin) return;
-  plugin.sliceManager?.addCitation();
-}
-
 export function getClosestHTMLElement(
   el: EventTarget | null,
   selector: string
@@ -674,3 +240,4 @@ export function getClosestHTMLElement(
   const closest = el.closest(selector);
   return closest instanceof HTMLElement ? closest : null;
 }
+

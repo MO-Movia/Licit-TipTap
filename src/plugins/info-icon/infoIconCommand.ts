@@ -3,20 +3,16 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import * as React from 'react';
 import { UICommand } from '../../core';
-import {EditorState} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
-import {EditorView} from 'prosemirror-view';
-import {InfoIconDialog} from './infoIconDialog';
-import { createPopUp } from '../../commands';
-import type { PopUpHandle } from '../../commands';
+import {EditorState} from '@tiptap/pm/state';
+import {Transform} from '@tiptap/pm/transform';
+import {EditorView} from '@tiptap/pm/view';
+import {getUiHost} from '../../licit/uiHost';
 import {getNode} from './constants';
-import {DOMSerializer, Fragment, Schema} from 'prosemirror-model';
+import {DOMSerializer, Fragment, Schema} from '@tiptap/pm/model';
 
 export class InfoIconCommand extends UICommand {
-  _popUp: PopUpHandle | null = null;
-  _alertPopup: PopUpHandle | null = null;
+  _pending = false;
   _color = '';
 
   constructor(color?: string) {
@@ -36,31 +32,28 @@ export class InfoIconCommand extends UICommand {
     };
   }
   waitForUserInput = (
-    _state: EditorState,
+    state: EditorState,
     _dispatch?: (tr: Transform) => void,
     view?: EditorView,
-    _event?: React.SyntheticEvent
+    _event?: Event
   ): Promise<unknown> => {
-    if (this._popUp) {
+    if (this._pending) {
       return Promise.resolve(undefined);
     }
-    return new Promise((resolve) => {
-      this._popUp = createPopUp(
-        InfoIconDialog,
-        this.createInfoObject(view, 1),
-        {
-          modal: true,
-          IsChildDialog: false,
-          autoDismiss: true,
-          onClose: (val) => {
-            if (this._popUp) {
-              this._popUp = null;
-              resolve(val);
-            }
-          },
-        }
-      );
-    });
+    const ui = getUiHost(view?.state ?? state);
+    if (!ui?.promptInfoIcon) {
+      return Promise.resolve(undefined);
+    }
+    this._pending = true;
+    return ui
+      .promptInfoIcon({
+        editorView: view,
+        infoIcon: this.createInfoObject(view, 1),
+        mode: 'create',
+      })
+      .finally(() => {
+        this._pending = false;
+      });
   };
 
   executeWithUserInput = (

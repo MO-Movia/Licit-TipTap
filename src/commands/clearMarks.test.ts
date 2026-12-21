@@ -3,20 +3,16 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Mark, Node, Schema } from 'prosemirror-model';
-import { clearHeading, clearMarks, comapreMarks, extractParagraphs } from './clearMarks';
-import { EditorState, TextSelection } from 'prosemirror-state';
+import { Node, Schema } from '@tiptap/pm/model';
+import { clearHeading, clearMarks } from './clearMarks';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
 import { doc, p } from 'prosemirror-test-builder';
-import { Transform } from 'prosemirror-transform';
-import { MARK_EM, MARK_FONT_SIZE, MARK_STRONG } from './MarkNames';
+import { Transform } from '@tiptap/pm/transform';
+import { MARK_FONT_SIZE } from './MarkNames';
 import { BLOCKQUOTE, HEADING, LIST_ITEM, PARAGRAPH } from './NodeNames';
-import { setCustomStyles, Style } from './runtime.service';
 
+import type { Mock } from 'vitest';
 describe('clearMarks', () => {
-  beforeEach(() => {
-    setCustomStyles();
-  });
-
   const mySchema = new Schema({
     nodes: {
       doc: {
@@ -60,10 +56,14 @@ describe('clearMarks', () => {
     ]),
     mySchema.node('bullet_list', { marks: [] }, [
       mySchema.node('list_item', { marks: [] }, [
-        mySchema.node('paragraph', { marks: [] }, [mySchema.text('List item 1')]),
+        mySchema.node('paragraph', { marks: [] }, [
+          mySchema.text('List item 1'),
+        ]),
       ]),
       mySchema.node('list_item', { marks: [] }, [
-        mySchema.node('paragraph', { marks: [] }, [mySchema.text('List item 2')]),
+        mySchema.node('paragraph', { marks: [] }, [
+          mySchema.text('List item 2'),
+        ]),
       ]),
     ]),
     mySchema.node('blockquote', { marks: [] }, [
@@ -88,14 +88,30 @@ describe('clearMarks', () => {
           content: 'text*',
           group: 'block',
           attrs: { styleName: { default: null } },
-          parseDOM: [{ tag: 'p', getAttrs: (dom) => ({ styleName: dom.getAttribute('styleName') }) }],
-          toDOM: (node) => ['p', node.attrs.styleName ? { styleName: node.attrs.styleName } : {}, 0],
+          parseDOM: [
+            {
+              tag: 'p',
+              getAttrs: (dom) => ({ styleName: dom.getAttribute('styleName') }),
+            },
+          ],
+          toDOM: (node) => [
+            'p',
+            node.attrs.styleName ? { styleName: node.attrs.styleName } : {},
+            0,
+          ],
         },
         text: { group: 'inline' },
       },
       marks: {
         override: {
-          parseDOM: [{ tag: 'span', getAttrs: (dom) => ({ class: dom.classList.contains('override') ? 'override' : null }) }],
+          parseDOM: [
+            {
+              tag: 'span',
+              getAttrs: (dom) => ({
+                class: dom.classList.contains('override') ? 'override' : null,
+              }),
+            },
+          ],
           toDOM: () => ['span', { class: 'override' }],
         },
         strong: {
@@ -114,7 +130,6 @@ describe('clearMarks', () => {
           parseDOM: [{ tag: 's' }],
           toDOM: () => ['s'],
         },
-
       },
     });
 
@@ -125,24 +140,54 @@ describe('clearMarks', () => {
         {
           type: 'paragraph',
           attrs: { styleName: 'header1' },
-          content: [{ type: 'text', text: 'Text with overridden mark', marks: [{ type: 'strong' }] }],
+          content: [
+            {
+              type: 'text',
+              text: 'Text with overridden mark',
+              marks: [{ type: 'strong' }],
+            },
+          ],
         },
         {
           type: 'paragraph',
-          content: [{ type: 'text', text: 'Some emphasized text', marks: [{ type: 'em' }] }],
+          content: [
+            {
+              type: 'text',
+              text: 'Some emphasized text',
+              marks: [{ type: 'em' }],
+            },
+          ],
         },
         {
           type: 'paragraph',
-          content: [{ type: 'text', text: 'Underlined text', marks: [{ type: 'underline' }] }],
+          content: [
+            {
+              type: 'text',
+              text: 'Underlined text',
+              marks: [{ type: 'underline' }],
+            },
+          ],
         },
         {
           type: 'paragraph',
           attrs: { styleName: 'customStyle' },
-          content: [{ type: 'text', text: 'Styled paragraph with strike', marks: [{ type: 'strike' }] }],
+          content: [
+            {
+              type: 'text',
+              text: 'Styled paragraph with strike',
+              marks: [{ type: 'strike' }],
+            },
+          ],
         },
         {
           type: 'paragraph',
-          content: [{ type: 'text', text: 'Text with overridden mark', marks: [{ type: 'override' }] }],
+          content: [
+            {
+              type: 'text',
+              text: 'Text with overridden mark',
+              marks: [{ type: 'override' }],
+            },
+          ],
         },
       ],
     };
@@ -150,7 +195,9 @@ describe('clearMarks', () => {
     const tr = {
       doc: docNode,
       selection: { from: 3, to: 4 },
-      removeMark: () => { return {}; }
+      removeMark: () => {
+        return {};
+      },
     } as unknown as Transform;
     const clearmarks = clearMarks(tr, mySchema);
     expect(clearmarks).toBe(tr);
@@ -272,7 +319,9 @@ describe('clearMarks', () => {
     const tr = {
       doc: docNode,
       selection: { from: 0, to: 20 },
-      removeMark: () => { return {}; }
+      removeMark: () => {
+        return {};
+      },
     } as unknown as Transform;
     const clearmarks = clearMarks(tr, mySchema);
     expect(clearmarks).toBe(tr);
@@ -309,7 +358,10 @@ describe('clearMarks', () => {
         text: {},
       },
     });
-    const tr = { doc: {}, selection: { from: 0, to: 1 } } as unknown as Transform;
+    const tr = {
+      doc: {},
+      selection: { from: 0, to: 1 },
+    } as unknown as Transform;
     const clearmarks = clearMarks(tr, schema1);
     expect(clearmarks).toBe(tr);
   });
@@ -487,8 +539,8 @@ describe('clearMarks', () => {
       const sc = {
         marks: {
           'mark-font-size': MARK_FONT_SIZE,
-          strong: MARK_STRONG,
-          em: MARK_EM,
+          strong: 'strong',
+          em: 'em',
         },
         nodes: {
           blockquote: BLOCKQUOTE,
@@ -502,419 +554,210 @@ describe('clearMarks', () => {
     });
   });
 
-  it('clearMarks: should return tr when slice has multiple children containing a non-Normal/non-null styleName paragraph', () => {
-  const mySchema2 = new Schema({
-    nodes: {
-      doc: { content: 'block+' },
-      paragraph: {
-        content: 'text*',
-        group: 'block',
-        attrs: { styleName: { default: null } },
-        toDOM: () => ['p', 0],
-      },
-      text: { group: 'inline' },
-    },
-    marks: {
-      strong: { toDOM: () => ['strong'] },
-    },
-  });
-
-  const doc1 = mySchema2.node('doc', null, [
-    mySchema2.node('paragraph', { styleName: 'header1' }, [mySchema2.text('Hello')]),
-    mySchema2.node('paragraph', { styleName: 'header2' }, [mySchema2.text('World')]),
-  ]);
-
-  // Build a real TextSelection so slice is produced with childCount > 1
-  const state = EditorState.create({ doc: doc1 });
-  const sel = TextSelection.create(doc1, 1, doc1.content.size - 1);
-  const tr = state.tr;
-  tr.setSelection(sel);
-
-  const result = clearMarks(tr, mySchema2);
-  expect(result).toBe(tr);
-});
-
-it('clearMarks: should call addMark when marksToAdd is populated (MARK_TEXT_COLOR overridden)', () => {
-  const mySchema2 = new Schema({
-    nodes: {
-      doc: { content: 'block+' },
-      paragraph: {
-        content: 'text*',
-        group: 'block',
-        attrs: { styleName: { default: null } },
-        toDOM: () => ['p', 0],
-      },
-      text: { group: 'inline' },
-    },
-    marks: {
-      'mark-text-color': {
-        attrs: { color: { default: '#000000' }, overridden: { default: false } },
-        toDOM: () => ['span'],
-      },
-    },
-  });
-
-  const doc1 = mySchema2.node('doc', null, [
-    mySchema2.node('paragraph', { styleName: null }, [
-      mySchema2.text('Hello', [
-        mySchema2.marks['mark-text-color'].create({ color: '#ff0000', overridden: true }),
-      ]),
-    ]),
-  ]);
-
-  const addMarkCalls: unknown[] = [];
-  const removeMarkCalls: unknown[] = [];
-  const fakeTr = {
-    doc: doc1,
-    selection: { empty: false, from: 0, to: doc1.content.size },
-    removeMark: (...args: unknown[]) => {
-      removeMarkCalls.push(args);
-      return fakeTr;
-    },
-    addMark: (...args: unknown[]) => {
-      addMarkCalls.push(args);
-      return fakeTr;
-    },
-  } as unknown as Transform;
-
-  clearMarks(fakeTr, mySchema2);
-  expect(addMarkCalls.length).toBeGreaterThan(0);
-  expect(removeMarkCalls.length).toBeGreaterThan(0);
-});
-
-it('clearMarks: should return early when selection is empty', () => {
-  const fakeNodesBetween = jest.fn();
-  const tr = {
-    doc: { nodesBetween: fakeNodesBetween },
-    selection: { empty: true, from: 1, to: 1 },
-  } as unknown as Transform;
-
-  const schema = {
-    marks: {
-      strong: { create: jest.fn(() => ({})) },
-    },
-  } as unknown as Schema;
-
-  const result = clearMarks(tr, schema);
-  expect(result).toBe(tr);
-  expect(fakeNodesBetween).not.toHaveBeenCalled();
-});
-
-it('clearMarks: should reset indent and align attrs to style defaults', () => {
-setCustomStyles([
-  {
-    styleName: 'Normal',
-    styles: { indent: '0', align: 'left' },
-  },
-]);
-
-  const nodeWithOverrides = {
-    attrs: {
-      styleName: 'Normal',
-      indent: 2,
-      overriddenIndent: true,
-      overriddenIndentValue: 2,
-      align: 'center',
-      overriddenAlign: 'center',
-      overriddenAlignValue: 'center',
-    },
-    marks: [],
-    nodeSize: 5,
-    type: { name: 'paragraph' },
-  } as unknown as Node;
-
-  const fakeDoc = {
-    nodesBetween: jest.fn((_from, _to, callback) => {
-      callback(nodeWithOverrides, 1);
-      return true;
-    }),
-  };
-
-  const schema = {
-    marks: {
-      strong: { create: jest.fn(() => ({})), name: 'strong' },
-    },
-  } as unknown as Schema;
-
-  const fakeTr = {
-    doc: fakeDoc,
-    selection: { empty: false, from: 1, to: 2 },
-    removeMark: jest.fn(() => fakeTr),
-    addMark: jest.fn(() => fakeTr),
-    setNodeMarkup: jest.fn(() => fakeTr),
-  } as unknown as Transform;
-
-  clearMarks(fakeTr, schema);
-
-  expect(fakeTr.setNodeMarkup).toHaveBeenCalledTimes(1);
-  const call = (fakeTr.setNodeMarkup as jest.Mock).mock.calls[0];
-  const updatedAttrs = call[2];
-
-  expect(updatedAttrs.indent).toBe('0');
-  expect(updatedAttrs.overriddenIndent).toBe(false);
-  expect(updatedAttrs.overriddenIndentValue).toBeNull();
-  expect(updatedAttrs.align).toBe('left');
-  expect(updatedAttrs.overriddenAlign).toBeNull();
-  expect(updatedAttrs.overriddenAlignValue).toBeNull();
-});
-
-it('clearMarks: should not reset attrs when indent and align are already defaults', () => {
-  const nodeAtDefaults = {
-    attrs: {
-      styleName: 'Normal',
-      indent: '0',
-      overriddenIndent: false,
-      overriddenIndentValue: null,
-      align: 'left',
-      overriddenAlign: null,
-      overriddenAlignValue: null,
-    },
-    marks: [],
-    nodeSize: 5,
-    type: { name: 'paragraph' },
-  } as unknown as Node;
-
-  const fakeDoc = {
-    nodesBetween: jest.fn((_from, _to, callback) => {
-      callback(nodeAtDefaults, 1);
-      return true;
-    }),
-  };
-
-  const schema = {
-    marks: {
-      strong: { create: jest.fn(() => ({})), name: 'strong' },
-    },
-  } as unknown as Schema;
-
-  const fakeTr = {
-    doc: fakeDoc,
-    selection: { empty: false, from: 1, to: 2 },
-    removeMark: jest.fn(() => fakeTr),
-    addMark: jest.fn(() => fakeTr),
-    setNodeMarkup: jest.fn(() => fakeTr),
-  } as unknown as Transform;
-
-  clearMarks(fakeTr, schema);
-  expect(fakeTr.setNodeMarkup).not.toHaveBeenCalled();
-});
-});
-describe('comapreMarks', () => {
-  it('should handle comapreMarks', () => {
-    const test = comapreMarks({ styles: { 'em': [] } } as unknown as Style, { attrs: {}, type: { name: 'em' } } as unknown as Mark, {}, 0, {} as unknown as Node, {} as unknown as Schema);
-    expect(test).toBeDefined();
-    const test9 = comapreMarks({ styles: { 'em': false } } as unknown as Style, { attrs: {}, type: { name: 'em' } } as unknown as Mark, {}, 0, {} as unknown as Node, {} as unknown as Schema);
-    expect(test9).toBeDefined();
-    const test1 = comapreMarks({ styles: { 'mark-text-color': [] } } as unknown as Style, { attrs: {}, type: { name: 'mark-text-color' } } as unknown as Mark, {}, 0, {} as unknown as Node, {} as unknown as Schema);
-    expect(test1).toBeDefined();
-    const test1a = comapreMarks({ styles: { 'mark-text-color': [], 'color': true } } as unknown as Style, { attrs: {}, type: { name: 'mark-text-color' } } as unknown as Mark, {}, 0, {} as unknown as Node, {} as unknown as Schema);
-    expect(test1a).toBeDefined();
-    const test2 = comapreMarks({ styles: { 'mark-font-size': [] } } as unknown as Style, { attrs: {}, type: { name: 'mark-font-size' } } as unknown as Mark, {}, 0, {} as unknown as Node, {} as unknown as Schema);
-    expect(test2).toBeDefined();
-    const test2a = comapreMarks({ styles: { 'mark-font-size': [], 'fontSize': true } } as unknown as Style, { attrs: {}, type: { name: 'mark-font-size' } } as unknown as Mark, {}, 0, {} as unknown as Node, {} as unknown as Schema);
-    expect(test2a).toBeDefined();
-    const test3 = comapreMarks({ styles: { 'mark-font-type': [] } } as unknown as Style, { attrs: {}, type: { name: 'mark-font-type' } } as unknown as Mark, {}, 0, {} as unknown as Node, {} as unknown as Schema);
-    expect(test3).toBeDefined();
-    const test3a = comapreMarks({ styles: { 'mark-font-type': [], 'fontName': true } } as unknown as Style, { attrs: {}, type: { name: 'mark-font-type' } } as unknown as Mark, {}, 0, {} as unknown as Node, {} as unknown as Schema);
-    expect(test3a).toBeDefined();
-    const test4 = comapreMarks({ styles: { 'strike': [] } } as unknown as Style, { attrs: {}, type: { name: 'strike' } } as unknown as Mark, {}, 0, {} as unknown as Node, {} as unknown as Schema);
-    expect(test4).toBeDefined();
-    const test5 = comapreMarks({ styles: { 'super': [] } } as unknown as Style, { attrs: {}, type: { name: 'super' } } as unknown as Mark, {}, 0, {} as unknown as Node, {} as unknown as Schema);
-    expect(test5).toBeDefined();
-    const test6 = comapreMarks({ styles: { 'mark-text-highlight': [] } } as unknown as Style, { attrs: {}, type: { name: 'mark-text-highlight' } } as unknown as Mark, {}, 0, {} as unknown as Node, {} as unknown as Schema);
-    expect(test6).toBeDefined();
-    const test6a = comapreMarks({ styles: { 'mark-text-highlight': [], 'textHighlight': true } } as unknown as Style, { attrs: {}, type: { name: 'mark-text-highlight' } } as unknown as Mark, {}, 0, {} as unknown as Node, {} as unknown as Schema);
-    expect(test6a).toBeDefined();
-    const test7 = comapreMarks({ styles: { 'underline': [] } } as unknown as Style, { attrs: {}, type: { name: 'underline' } } as unknown as Mark, {}, 0, {} as unknown as Node, {} as unknown as Schema);
-    expect(test7).toBeDefined();
-    const test8 = comapreMarks({ styles: { 'test': [] } } as unknown as Style, { attrs: {}, type: { name: 'test' } } as unknown as Mark, {}, 0, {} as unknown as Node, {} as unknown as Schema);
-    expect(test8).toBeDefined();
-  });
-  it('should handle comapreMarks (case 2)', () => {
-    const test = comapreMarks(
-      { styles: { em: [] } } as unknown as Style,
-      { attrs: { overridden: true }, type: { name: 'em' } } as unknown as Mark,
-      [],
-      0,
-      {} as unknown as Node,
-      { marks: {} } as unknown as Schema
-    );
-    expect(test).toBeDefined();
-    const test1 = comapreMarks(
-      { styles: { '': [] } } as unknown as Style,
-      {
-        attrs: { overridden: true },
-        type: { name: 'mark-text-color' },
-      } as unknown as Mark,
-      [],
-      0,
-      {} as unknown as Node,
-      { marks: {} } as unknown as Schema
-    );
-    expect(test1).toBeDefined();
-    const test2 = comapreMarks(
-      { styles: { '': [] } } as unknown as Style,
-      {
-        attrs: { overridden: true },
-        type: { name: 'mark-font-size' },
-      } as unknown as Mark,
-      [],
-      0,
-      {} as unknown as Node,
-      { marks: {} } as unknown as Schema
-    );
-    expect(test2).toBeDefined();
-    const test3 = comapreMarks(
-      { styles: { '': [] } } as unknown as Style,
-      {
-        attrs: { overridden: true },
-        type: { name: 'mark-font-type' },
-      } as unknown as Mark,
-      [],
-      0,
-      {} as unknown as Node,
-      { marks: {} } as unknown as Schema
-    );
-    expect(test3).toBeDefined();
-    const test4 = comapreMarks(
-      { styles: { '': [] } } as unknown as Style,
-      {
-        attrs: { overridden: true },
-        type: { name: 'strike' },
-      } as unknown as Mark,
-      [],
-      0,
-      {} as unknown as Node,
-      { marks: {} } as unknown as Schema
-    );
-    expect(test4).toBeDefined();
-    const test5 = comapreMarks(
-      { styles: { '': [] } } as unknown as Style,
-      {
-        attrs: { overridden: true },
-        type: { name: 'super' },
-      } as unknown as Mark,
-      [],
-      0,
-      {} as unknown as Node,
-      { marks: {} } as unknown as Schema
-    );
-    expect(test5).toBeDefined();
-    const test6 = comapreMarks(
-      { styles: { '': [] } } as unknown as Style,
-      {
-        attrs: { overridden: true },
-        type: { name: 'mark-text-highlight' },
-      } as unknown as Mark,
-      [],
-      0,
-      {} as unknown as Node,
-      { marks: {} } as unknown as Schema
-    );
-    expect(test6).toBeDefined();
-    const test7 = comapreMarks(
-      { styles: { '': [] } } as unknown as Style,
-      {
-        attrs: { overridden: true },
-        type: { name: 'underline' },
-      } as unknown as Mark,
-      [],
-      0,
-      {} as unknown as Node,
-      { marks: {} } as unknown as Schema
-    );
-    expect(test7).toBeDefined();
-    const test8 = comapreMarks(
-      { styles: { '': [] } } as unknown as Style,
-      {
-        attrs: { overridden: true },
-        type: { name: 'test' },
-      } as unknown as Mark,
-      [],
-      0,
-      {} as unknown as Node,
-      { marks: {} } as unknown as Schema
-    );
-    expect(test8).toBeDefined();
-  });
-
-  it('should add paragraph to normalParagraphs when styleName is null', () => {
-    const normalParagraphs= [];
-    const otherParagraphs= [];
-    extractParagraphs(
-      { attrs: { styleName: null }, type: { name: 'paragraph' } } as unknown as Node,
-      normalParagraphs,
-      otherParagraphs
-    );
-
-    expect(normalParagraphs).toHaveLength(1);
-    expect(otherParagraphs).toHaveLength(0);
-  });
-
-  it('should add paragraph to normalParagraphs when styleName is "Normal"', () => {
-    const normalParagraphs= [];
-    const otherParagraphs= [];
-    extractParagraphs(
-      { attrs: { styleName: 'Normal' }, type: { name: 'paragraph' } } as unknown as Node,
-      normalParagraphs,
-      otherParagraphs
-    );
-
-    expect(normalParagraphs).toHaveLength(1);
-    expect(otherParagraphs).toHaveLength(0);
-  });
-
-  it('should add paragraph to otherParagraphs when styleName is not "Normal" or null', () => {
-    const normalParagraphs = [];
-    const otherParagraphs = [];
-    extractParagraphs(
-      { attrs: { styleName: 'test' }, type: { name: 'paragraph' } } as unknown as Node,
-      normalParagraphs,
-      otherParagraphs
-    );
-
-    expect(normalParagraphs).toHaveLength(0);
-    expect(otherParagraphs).toHaveLength(1);
-  });
-
-  it('should recursively extract paragraphs from child nodes', () => {
-    const normalParagraphs = [];
-    const otherParagraphs = [];
-    const children = [
-      { attrs: { styleName: 'Normal' }, type: { name: 'paragraph' } },
-      { attrs: { styleName: 'test' }, type: { name: 'paragraph' } },
-    ];
-    extractParagraphs(
-      {
-        type: { name: 'doc' },
-        content: {
-          childCount: children.length,
-          child: (index: number) => children[index],
+  it('clearMarks: clears marks across styled paragraphs in a multi-paragraph selection', () => {
+    const mySchema2 = new Schema({
+      nodes: {
+        doc: { content: 'block+' },
+        paragraph: {
+          content: 'text*',
+          group: 'block',
+          attrs: { styleName: { default: null } },
+          toDOM: () => ['p', 0],
         },
-      } as unknown as Node,
-      normalParagraphs,
-      otherParagraphs
-    );
+        text: { group: 'inline' },
+      },
+      marks: {
+        combinedStyle: {
+          attrs: {
+            bold: { default: null },
+            italic: { default: null },
+            underline: { default: null },
+            strike: { default: null },
+          },
+          toDOM: () => ['span', 0],
+        },
+      },
+    });
 
-    expect(normalParagraphs).toHaveLength(1);
-    expect(otherParagraphs).toHaveLength(1);
+    const doc1 = mySchema2.node('doc', null, [
+      mySchema2.node('paragraph', { styleName: 'header1' }, [
+        mySchema2.text('Hello', [
+          mySchema2.marks.combinedStyle.create({ bold: true }),
+        ]),
+      ]),
+      mySchema2.node('paragraph', { styleName: 'header2' }, [
+        mySchema2.text('World', [
+          mySchema2.marks.combinedStyle.create({ bold: true }),
+        ]),
+      ]),
+    ]);
+
+    const state = EditorState.create({ doc: doc1 });
+    const sel = TextSelection.create(doc1, 1, doc1.content.size - 1);
+    const tr = state.tr;
+    tr.setSelection(sel);
+
+    const result = clearMarks(tr, mySchema2);
+    // User marks are stripped; the paragraph style names are untouched —
+    // the style re-renders from `styleName`.
+    result.doc.forEach((node) => {
+      expect(node.attrs.styleName).not.toBeNull();
+      node.forEach((child) => expect(child.marks).toHaveLength(0));
+    });
   });
 
-  it('should do nothing if node.type.name is not "paragraph" and has no content', () => {
-    const normalParagraphs = [];
-    const otherParagraphs = [];
-    extractParagraphs(
-      {
-        content: [],
-        attrs: { styleName: 'test' },
-        type: { name: 'heading' },
-      } as unknown as Node,
-      normalParagraphs,
-      otherParagraphs
-    );
+  it('clearMarks: should remove combinedStyle marks in the selection', () => {
+    const mySchema2 = new Schema({
+      nodes: {
+        doc: { content: 'block+' },
+        paragraph: {
+          content: 'text*',
+          group: 'block',
+          attrs: { styleName: { default: null } },
+          toDOM: () => ['p', 0],
+        },
+        text: { group: 'inline' },
+      },
+      marks: {
+        combinedStyle: {
+          attrs: {
+            bold: { default: null },
+            italic: { default: null },
+            underline: { default: null },
+            strike: { default: null },
+          },
+          toDOM: () => ['span', 0],
+        },
+      },
+    });
 
-    expect(normalParagraphs).toHaveLength(0);
-    expect(otherParagraphs).toHaveLength(0);
+    const doc1 = mySchema2.node('doc', null, [
+      mySchema2.node('paragraph', { styleName: null }, [
+        mySchema2.text('Hello', [
+          mySchema2.marks.combinedStyle.create({ bold: true }),
+        ]),
+      ]),
+    ]);
+
+    const removeMarkCalls: unknown[] = [];
+    const fakeTr = {
+      doc: doc1,
+      selection: { empty: false, from: 0, to: doc1.content.size },
+      removeMark: (...args: unknown[]) => {
+        removeMarkCalls.push(args);
+        return fakeTr;
+      },
+      addMark: (..._args: unknown[]) => {
+        return fakeTr;
+      },
+    } as unknown as Transform;
+
+    clearMarks(fakeTr, mySchema2);
+    expect(removeMarkCalls.length).toBeGreaterThan(0);
   });
 
+  it('clearMarks: should return early when selection is empty', () => {
+    const fakeNodesBetween = vi.fn();
+    const tr = {
+      doc: { nodesBetween: fakeNodesBetween },
+      selection: { empty: true, from: 1, to: 1 },
+    } as unknown as Transform;
+
+    const schema = {
+      marks: {
+        strong: { create: vi.fn(() => ({})) },
+      },
+    } as unknown as Schema;
+
+    const result = clearMarks(tr, schema);
+    expect(result).toBe(tr);
+    expect(fakeNodesBetween).not.toHaveBeenCalled();
+  });
+
+  it('clearMarks: should reset indent and align attrs to style defaults', () => {
+    const nodeWithOverrides = {
+      attrs: {
+        styleName: 'None',
+        indent: 2,
+        align: 'center',
+      },
+      marks: [],
+      nodeSize: 5,
+      type: { name: 'paragraph' },
+    } as unknown as Node;
+
+    const fakeDoc = {
+      nodesBetween: vi.fn((_from, _to, callback) => {
+        callback(nodeWithOverrides, 1);
+        return true;
+      }),
+    };
+
+    const schema = {
+      marks: {
+        combinedStyle: {
+          create: vi.fn(() => ({})),
+          name: 'combinedStyle',
+        },
+      },
+    } as unknown as Schema;
+
+    const fakeTr = {
+      doc: fakeDoc,
+      selection: { empty: false, from: 1, to: 2 },
+      removeMark: vi.fn(() => fakeTr),
+      addMark: vi.fn(() => fakeTr),
+      setNodeMarkup: vi.fn(() => fakeTr),
+    } as unknown as Transform;
+
+    clearMarks(fakeTr, schema);
+
+    expect(fakeTr.setNodeMarkup).toHaveBeenCalledTimes(1);
+    const call = (fakeTr.setNodeMarkup as Mock).mock.calls[0];
+    const updatedAttrs = call[2];
+
+    // Plain attrs are cleared to null so style inheritance resumes.
+    expect(updatedAttrs.indent).toBeNull();
+    expect(updatedAttrs.align).toBeNull();
+  });
+
+  it('clearMarks: should not reset attrs when indent and align are already defaults', () => {
+    const nodeAtDefaults = {
+      attrs: {
+        styleName: 'None',
+        indent: '0',
+        align: 'left',
+      },
+      marks: [],
+      nodeSize: 5,
+      type: { name: 'paragraph' },
+    } as unknown as Node;
+
+    const fakeDoc = {
+      nodesBetween: vi.fn((_from, _to, callback) => {
+        callback(nodeAtDefaults, 1);
+        return true;
+      }),
+    };
+
+    const schema = {
+      marks: {
+        combinedStyle: {
+          create: vi.fn(() => ({})),
+          name: 'combinedStyle',
+        },
+      },
+    } as unknown as Schema;
+
+    const fakeTr = {
+      doc: fakeDoc,
+      selection: { empty: false, from: 1, to: 2 },
+      removeMark: vi.fn(() => fakeTr),
+      addMark: vi.fn(() => fakeTr),
+      setNodeMarkup: vi.fn(() => fakeTr),
+    } as unknown as Transform;
+
+    clearMarks(fakeTr, schema);
+    expect(fakeTr.setNodeMarkup).not.toHaveBeenCalled();
+  });
 });

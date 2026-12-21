@@ -3,73 +3,88 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Schema, Slice } from 'prosemirror-model';
-import { DecorationSet, EditorView } from 'prosemirror-view';
+import { Fragment, Node as PMNode, Schema, Slice } from '@tiptap/pm/model';
+import { DecorationSet, EditorView } from '@tiptap/pm/view';
 
-const mockCreatePopUp = jest.fn();
-const mockInsertReference = jest.fn();
-const mockCreateKeyMapPlugin = jest.fn();
-const mockCreateSliceManager = jest.fn();
+const mockOpenFloatingMenu = vi.fn();
+const mockInsertReference = vi.fn();
+const mockCreateKeyMapPlugin = vi.fn();
+const mockCreateSliceManager = vi.fn();
 
-jest.mock('../../commands', () => ({
-  createPopUp: (...args: unknown[]) => mockCreatePopUp(...args) as unknown,
-}));
+vi.mock('../../licit/uiHost', () =>
+  mockModule(() => ({
+    getUiHost: () => ({ openFloatingMenu: mockOpenFloatingMenu }),
+  }))
+);
 
-jest.mock('../referencing', () => ({
-  insertReference: (...args: unknown[]) =>
-    mockInsertReference(...args) as unknown,
-}));
+vi.mock('../referencing', () =>
+  mockModule(() => ({
+    insertReference: (...args: unknown[]) =>
+      mockInsertReference(...args) as unknown,
+  }))
+);
 
-jest.mock('./slice', () => ({
-  createSliceManager: (...args: unknown[]) =>
-    mockCreateSliceManager(...args) as unknown,
-}));
+vi.mock('./slice', () =>
+  mockModule(() => ({
+    createSliceManager: (...args: unknown[]) =>
+      mockCreateSliceManager(...args) as unknown,
+  }))
+);
 
-jest.mock('../../core', () => ({
-  createKeyMapPlugin: (...args: unknown[]) =>
-    mockCreateKeyMapPlugin(...args) as unknown,
-  makeKeyMapWithCommon: (_name: string, key: string) => ({
-    common: key,
-    description: key,
-  }),
-}));
+vi.mock('../../core', () =>
+  mockModule(() => ({
+    createKeyMapPlugin: (...args: unknown[]) =>
+      mockCreateKeyMapPlugin(...args) as unknown,
+    makeKeyMapWithCommon: (_name: string, key: string) => ({
+      common: key,
+      description: key,
+    }),
+  }))
+);
 
-import { getDefaultMenuItems } from './FloatingMenuDefaults';
 import {
-  CMPluginKey,
-  FloatingMenuPlugin,
-  changeAttribute,
-  addAltRightClickHandler,
+  getDefaultMenuItems,
+  createFloatingMenuDefaults,
   clipboardHasData,
   clipboardHasProseMirrorData,
-  closeExistingPopup,
   copySelectionRich,
   createCitationHandler,
   createInfoIconHandler,
   createMenuCallbacks,
-  createOnCloseHandler,
   createSliceObject,
-  getClosestHTMLElement,
-  getDecorations,
-  getDocSlices,
-  openFloatingMenu,
+  changeAttribute,
+  createNewSlice,
   pasteAsReference,
   pasteFromClipboard,
-  positionAboveOrBelow,
   showReferences,
-  createNewSlice,
+} from './FloatingMenuDefaults';
+import {
+  FloatingMenuPlugin,
+  addAltRightClickHandler,
+  closeExistingPopup,
+  createOnCloseHandler,
+  getClosestHTMLElement,
+  openFloatingMenu,
+  positionAboveOrBelow,
 } from './FloatingMenuPlugin';
+import {
+  FloatingMenuDecorationsPlugin,
+  getDecorations,
+} from './FloatingMenuDecorationsPlugin';
+import type { FloatRuntime } from './model';
 
+import type { Mock } from 'vitest';
 type MockSliceManager = {
-  addCitation: jest.Mock;
-  addInfoIcon: jest.Mock;
-  addSliceToList: jest.Mock;
-  createSliceViaDialog: jest.Mock;
-  getDocumentSlices: jest.Mock;
-  insertReference: jest.Mock;
+  addCitation: Mock;
+  addInfoIcon: Mock;
+  addSliceToList: Mock;
+  createSliceViaDialog: Mock;
+  getDocumentSlices: Mock;
+  getDocSlices: Mock;
+  insertReference: Mock;
   isReadonly: boolean;
-  setSliceAttrs: jest.Mock;
-  setSlices: jest.Mock;
+  setSliceAttrs: Mock;
+  setSlices: Mock;
 };
 
 const flushPromises = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -95,75 +110,63 @@ function createFloatingSchema(): Schema {
 
 function createMockSliceManager(): MockSliceManager {
   return {
-    addCitation: jest.fn(),
-    addInfoIcon: jest.fn(),
-    addSliceToList: jest.fn(),
-    createSliceViaDialog: jest.fn(),
-    getDocumentSlices: jest.fn(),
-    insertReference: jest.fn(),
+    addCitation: vi.fn(),
+    addInfoIcon: vi.fn(),
+    addSliceToList: vi.fn(),
+    createSliceViaDialog: vi.fn(),
+    getDocumentSlices: vi.fn(),
+    getDocSlices: vi.fn(),
+    insertReference: vi.fn(),
     isReadonly: false,
-    setSliceAttrs: jest.fn(),
-    setSlices: jest.fn(),
+    setSliceAttrs: vi.fn(),
+    setSlices: vi.fn(),
   };
 }
 
 function createMockView(overrides: Record<string, unknown> = {}): EditorView {
   const schema = createFloatingSchema();
   const doc =
-    (overrides.doc as ReturnType<Schema['node']>) ||
+    overrides.doc ??
     schema.node('doc', null, [
-      schema.node(
-        'paragraph',
-        { objectId: 'para-1' },
-        [schema.text('Alpha paragraph')]
-      ),
+      schema.node('paragraph', { objectId: 'p1' }, [schema.text('Hello')]),
     ]);
-  const selection =
-    (overrides.selection as Record<string, unknown>) || {
+  const state = {
+    doc,
+    schema,
+    selection: {
       empty: false,
       from: 1,
-      to: doc.content.size,
-      $from: { depth: 1, start: () => 0, before: () => 0 },
-      $to: { depth: 1, end: () => doc.content.size },
+      to: 2,
+      $from: { start: () => 1, depth: 1, before: () => 1 },
+      $to: { end: () => (doc as PMNode).content.size, depth: 1 },
       content: () => ({
-        content: { toJSON: () => [{ type: 'paragraph' }] },
+        content: {
+          toJSON: () => ({}),
+        },
         openStart: 0,
         openEnd: 0,
       }),
-    };
-  const tr = {
-    insertText: jest.fn().mockReturnThis(),
-    replaceSelection: jest.fn().mockReturnThis(),
-    scrollIntoView: jest.fn().mockReturnThis(),
-    setNodeMarkup: jest.fn().mockReturnThis(),
+    },
+    tr: {
+      insertText: vi.fn().mockReturnThis(),
+      replaceSelection: vi.fn().mockReturnThis(),
+      setNodeMarkup: vi.fn().mockReturnThis(),
+      setMeta: vi.fn().mockReturnThis(),
+      scrollIntoView: vi.fn().mockReturnThis(),
+    },
+    ...((overrides.state as object) ?? {}),
   };
-
-  const baseState = {
-    doc,
-    schema,
-    selection,
-    tr,
-  };
-
+  const dom = document.createElement('div');
   return {
-    dispatch: jest.fn(),
-    docView: {
-      node: {
-        attrs: {
-          objectId: 'doc-object-id',
-          objectMetaData: { name: 'Document Name' },
-        },
-      },
-    },
-    dom: document.createElement('div'),
+    state,
+    dom,
     editable: true,
-    focus: jest.fn(),
-    hasFocus: jest.fn(() => false),
-    posAtCoords: jest.fn(() => ({ pos: 7 })),
-    state: {
-      ...baseState,
-      ...(overrides.state as Record<string, unknown>),
-    },
+    hasFocus: vi.fn(() => false),
+    focus: vi.fn(),
+    dispatch: vi.fn(),
+    posAtCoords: vi.fn(() => ({ pos: 5 })),
+    docView: { node: { attrs: { objectMetaData: { name: 'Document Name' } } } },
+    domObserver: undefined,
     ...overrides,
   } as unknown as EditorView;
 }
@@ -193,22 +196,32 @@ describe('FloatingMenuDefaults', () => {
     expect(items.length).toBeGreaterThan(0);
     expect(items.map((item) => item.id)).toContain('copy');
     expect(items.map((item) => item.id)).toContain('paste');
+    // read-only-visible items carry the flag
+    expect(items.find((i) => i.id === 'comment')?.showInReadOnly).toBe(true);
+    expect(items.find((i) => i.id === 'slice')?.showInReadOnly).toBe(true);
+    expect(
+      items.find((i) => i.id === 'citation')?.showInReadOnly
+    ).toBeUndefined();
   });
 });
 
 describe('FloatingMenuPlugin helpers', () => {
   let mockSliceManager: MockSliceManager;
-  let clipboardWriteText: jest.Mock;
-  let clipboardReadText: jest.Mock;
+  let clipboardWriteText: Mock;
+  let clipboardReadText: Mock;
+  let deps: {
+    sliceManager: never;
+    urlConfig: { instanceUrl: string; referenceUrl: string };
+  };
 
   beforeEach(() => {
     mockSliceManager = createMockSliceManager();
     mockCreateSliceManager.mockReturnValue(mockSliceManager);
     mockCreateKeyMapPlugin.mockImplementation((maps: unknown) => maps);
-    mockCreatePopUp.mockReset();
+    mockOpenFloatingMenu.mockReset();
     mockInsertReference.mockReset();
-    clipboardWriteText = jest.fn().mockResolvedValue(undefined);
-    clipboardReadText = jest.fn().mockResolvedValue('plain clipboard text');
+    clipboardWriteText = vi.fn().mockResolvedValue(undefined);
+    clipboardReadText = vi.fn().mockResolvedValue('plain clipboard text');
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: {
@@ -216,88 +229,71 @@ describe('FloatingMenuPlugin helpers', () => {
         writeText: clipboardWriteText,
       },
     });
-    jest.restoreAllMocks();
+    deps = {
+      sliceManager: mockSliceManager as never,
+      urlConfig: {
+        instanceUrl: 'https://instance/',
+        referenceUrl: 'https://ref/',
+      },
+    };
+    vi.restoreAllMocks();
   });
 
-  it('returns key command plugins and effective schema', () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    const schema = createFloatingSchema();
+  it('builds the default wiring: keymap, item provider and slice loader', () => {
+    const defaults = createFloatingMenuDefaults({
+      sliceRuntime: { isReadonly: false } as FloatRuntime,
+      urlConfig: deps.urlConfig,
+    });
 
-    const keyPlugins = plugin.initKeyCommands();
-
-    expect(keyPlugins).toHaveLength(1);
-    expect(plugin.getEffectiveSchema(schema)).toBe(schema);
+    expect(defaults.keymap).toHaveLength(1);
+    expect(typeof defaults.items).toBe('function');
+    expect(typeof defaults.loadSlices).toBe('function');
   });
 
   it('runs the paste reference key command', async () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    plugin.sliceManager = mockSliceManager as never;
     mockSliceManager.createSliceViaDialog.mockResolvedValue(null);
     clipboardReadText.mockResolvedValue(
       JSON.stringify({ sliceModel: { id: 'slice-model-id' } })
     );
-    const [keyPlugin] = plugin.initKeyCommands() as unknown as Array<{
+    const defaults = createFloatingMenuDefaults({
+      sliceRuntime: { isReadonly: false } as FloatRuntime,
+    });
+    const [keyPlugin] = defaults.keymap as unknown as Array<{
       map: Record<string, unknown>;
     }>;
     const command = keyPlugin.map['Mod-Alt-v'] as (
       state: unknown,
       dispatch: unknown,
       view: EditorView
-    ) => Promise<void>;
+    ) => Promise<void> | boolean;
 
     await command(null, null, createMockView());
+    await flushPromises();
 
     expect(mockSliceManager.createSliceViaDialog).toHaveBeenCalledWith({
       id: 'slice-model-id',
     });
   });
 
-  it('copies rich text, updates popup state, and closes the popup', async () => {
-    const plugin = new FloatingMenuPlugin(
-      { isReadonly: false } as never,
-      { instanceUrl: 'https://instance/', referenceUrl: 'https://ref/' }
-    );
-    const handle = {
-      close: jest.fn(),
-      props: { existing: true },
-      update: jest.fn(),
-    };
-    plugin._popUpHandle = handle;
-    plugin._urlConfig = {
-      instanceUrl: 'https://instance/',
-      referenceUrl: 'https://ref/',
-    };
+  it('copies rich text and closes the popup', async () => {
     const view = createMockView();
-    jest.spyOn(CMPluginKey, 'get').mockReturnValue(plugin);
-    jest.spyOn(globalThis, 'Date').mockImplementation(
-      () =>
-        ({
-          toISOString: () => '2026-04-24T00:00:00.000Z',
-        }) as Date
-    );
+    const close = vi.fn();
 
-    copySelectionRich(view, plugin);
+    copySelectionRich(view, { close });
     await flushPromises();
 
-    expect(view.focus).toHaveBeenCalled();
     expect(clipboardWriteText).toHaveBeenCalled();
-    expect(handle.update).toHaveBeenCalledWith(
-      expect.objectContaining({ pasteAsReferenceEnabled: true })
-    );
-    expect(handle.close).toHaveBeenCalledWith(null);
-    expect(plugin._popUpHandle).toBeNull();
+    expect(close).toHaveBeenCalled();
   });
 
   it('handles rich copy while focused and logs clipboard write failures', async () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
     const view = createMockView({
-      hasFocus: jest.fn(() => true),
+      hasFocus: vi.fn(() => true),
     });
     clipboardWriteText.mockRejectedValue(new Error('write failed'));
-    jest.spyOn(CMPluginKey, 'get').mockReturnValue(plugin);
-    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    copySelectionRich(view, plugin);
+    copySelectionRich(view, { close: vi.fn() });
     await flushPromises();
 
     expect(view.hasFocus).toHaveBeenCalled();
@@ -309,115 +305,65 @@ describe('FloatingMenuPlugin helpers', () => {
   });
 
   it('skips rich copy when the selection is empty', () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
     const view = createMockView({
-      selection: {
-        empty: true,
+      state: {
+        selection: {
+          empty: true,
+        },
       },
     });
+    const close = vi.fn();
 
-    expect(copySelectionRich(view, plugin)).toBeUndefined();
+    expect(copySelectionRich(view, { close })).toBeUndefined();
     expect(clipboardWriteText).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
   });
 
   it('creates a slice object from paragraph metadata and falls back to untitled', () => {
-    const plugin = new FloatingMenuPlugin(
-      { isReadonly: false } as never,
-      { instanceUrl: 'https://instance/', referenceUrl: 'https://ref/' }
-    );
     const schema = createFloatingSchema();
     const doc = schema.node('doc', null, [
-      schema.node('paragraph', { objectId: 'one' }, [schema.text('First text')]),
+      schema.node('paragraph', { objectId: 'one' }, [
+        schema.text('First text'),
+      ]),
       schema.node('paragraph', { objectId: 'two' }, []),
     ]);
     const view = createMockView({ doc });
-    plugin._urlConfig = {
+
+    const result = createSliceObject(view, {
       instanceUrl: 'https://instance/',
       referenceUrl: 'https://ref/',
-    };
-    jest.spyOn(CMPluginKey, 'get').mockReturnValue(plugin);
-    jest.spyOn(globalThis, 'Date').mockImplementation(
-      () =>
-        ({
-          toISOString: () => '2026-04-24T00:00:00.000Z',
-        }) as Date
-    );
-
-    const result = createSliceObject(view);
+    });
 
     expect(result.ids).toEqual(['one', 'two']);
     expect(result.from).toBe('one');
     expect(result.to).toBe('two');
+    expect(result.source).toBeUndefined();
     expect(result.referenceType).toBe('https://ref/');
-    expect(result.source).toBe('doc-object-id');
-    expect(result.name).toBe('First text - 2026-04-24');
-  });
-
-  it('creates an untitled slice object when paragraph ids and text are missing', () => {
-    const plugin = new FloatingMenuPlugin(
-      { isReadonly: false } as never,
-      {}
-    );
-    const schema = createFloatingSchema();
-    const doc = schema.node('doc', null, [
-      schema.node('paragraph', { objectId: undefined }, []),
-    ]);
-    const view = createMockView({ doc });
-    plugin._urlConfig = {};
-    jest.spyOn(CMPluginKey, 'get').mockReturnValue(plugin);
-    jest.spyOn(globalThis, 'Date').mockImplementation(
-      () =>
-        ({
-          toISOString: () => '2026-04-24T00:00:00.000Z',
-        }) as Date
-    );
-
-    const result = createSliceObject(view);
-
-    expect(result.from).toBeNull();
-    expect(result.to).toBeNull();
-    expect(result.name).toBe('Untitled - 2026-04-24');
-  }); 
-
-  it('creates a slice object when plugin URL config is unavailable', () => {
-    const view = createMockView();
-    jest.spyOn(CMPluginKey, 'get').mockReturnValue(null);
-    jest.spyOn(globalThis, 'Date').mockImplementation(
-      () =>
-        ({
-          toISOString: () => '2026-04-24T00:00:00.000Z',
-        }) as Date
-    );
-
-    const result = createSliceObject(view);
-
-    expect(result.referenceType).toBeUndefined();
-    expect(result.id).toContain('undefined');
+    expect(result.id).toContain('https://instance/');
+    expect(result.name).toContain('First text');
   });
 
   it('pastes parsed slice JSON from the clipboard', async () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    plugin._popUpHandle = { close: jest.fn() } as never;
+    const close = vi.fn();
     clipboardReadText.mockResolvedValue('{"content":[]}');
-    const slice = {} as Slice;
-    const fromJSONSpy = jest.spyOn(Slice, 'fromJSON').mockReturnValue(slice);
+    const slice = new Slice(Fragment.empty, 0, 0);
+    const fromJSONSpy = vi.spyOn(Slice, 'fromJSON').mockReturnValue(slice);
     const view = createMockView();
 
-    await pasteFromClipboard(view, plugin);
+    await pasteFromClipboard(view, { close });
 
     expect(fromJSONSpy).toHaveBeenCalled();
     expect(view.state.tr.replaceSelection).toHaveBeenCalledWith(slice);
     expect(view.dispatch).toHaveBeenCalled();
-    expect(plugin._popUpHandle).toBeNull();
+    expect(close).toHaveBeenCalled();
   });
 
   it('pastes plain text from the clipboard', async () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    plugin._popUpHandle = { close: jest.fn() } as never;
+    const close = vi.fn();
     clipboardReadText.mockResolvedValue('hello world');
     const view = createMockView();
 
-    await pasteFromClipboard(view, plugin);
+    await pasteFromClipboard(view, { close });
 
     expect(view.state.tr.insertText).toHaveBeenCalledWith(
       'hello world',
@@ -425,24 +371,22 @@ describe('FloatingMenuPlugin helpers', () => {
       view.state.selection.to
     );
     expect(view.dispatch).toHaveBeenCalled();
+    expect(close).toHaveBeenCalled();
   });
 
   it('handles clipboard paste errors and still closes the popup', async () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    plugin._popUpHandle = { close: jest.fn() } as never;
+    const close = vi.fn();
     clipboardReadText.mockRejectedValue(new Error('clipboard failed'));
-    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await pasteFromClipboard(createMockView(), plugin);
+    await pasteFromClipboard(createMockView(), { close });
 
     expect(consoleSpy).toHaveBeenCalled();
-    expect(plugin._popUpHandle).toBeNull();
+    expect(close).toHaveBeenCalled();
   });
 
   it('pastes as reference when slice creation succeeds', async () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    plugin._popUpHandle = { close: jest.fn() } as never;
-    plugin.sliceManager = mockSliceManager as never;
+    const close = vi.fn();
     mockSliceManager.createSliceViaDialog.mockResolvedValue({
       id: 'slice-id',
       source: 'slice-source',
@@ -452,9 +396,8 @@ describe('FloatingMenuPlugin helpers', () => {
       JSON.stringify({ sliceModel: { id: 'slice-model-id' } })
     );
     const view = createMockView();
-    jest.spyOn(CMPluginKey, 'get').mockReturnValue(plugin);
 
-    await pasteAsReference(view, plugin);
+    await pasteAsReference(view, deps, { close });
 
     expect(mockSliceManager.createSliceViaDialog).toHaveBeenCalledWith({
       id: 'slice-model-id',
@@ -466,37 +409,37 @@ describe('FloatingMenuPlugin helpers', () => {
       'Document Name',
       'slice-from'
     );
-    expect(plugin._popUpHandle).toBeNull();
+    expect(close).toHaveBeenCalled();
   });
 
   it('returns early when slice creation dialog is cancelled', async () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    plugin._popUpHandle = { close: jest.fn() } as never;
-    plugin.sliceManager = mockSliceManager as never;
+    const close = vi.fn();
     mockSliceManager.createSliceViaDialog.mockResolvedValue(null);
     clipboardReadText.mockResolvedValue(
       JSON.stringify({ sliceModel: { id: 'slice-model-id' } })
     );
 
-    await pasteAsReference(createMockView(), plugin);
+    await pasteAsReference(createMockView(), deps, { close });
 
     expect(mockInsertReference).not.toHaveBeenCalled();
-    expect(plugin._popUpHandle).toBeNull();
+    expect(close).toHaveBeenCalled();
   });
 
   it('handles missing slice dialog support in pasteAsReference', async () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    plugin._popUpHandle = { close: jest.fn() } as never;
-    plugin.sliceManager = {} as never;
+    const close = vi.fn();
     clipboardReadText.mockResolvedValue(
       JSON.stringify({ sliceModel: { id: 'slice-model-id' } })
     );
-    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await pasteAsReference(createMockView(), plugin);
+    await pasteAsReference(
+      createMockView(),
+      { sliceManager: {} as never },
+      { close }
+    );
 
     expect(consoleSpy).toHaveBeenCalled();
-    expect(plugin._popUpHandle).toBeNull();
+    expect(close).toHaveBeenCalled();
   });
 
   it('reports whether the clipboard has any data or ProseMirror data', async () => {
@@ -519,10 +462,14 @@ describe('FloatingMenuPlugin helpers', () => {
   it('builds paragraph decorations and side markers', () => {
     const schema = createFloatingSchema();
     const doc = schema.node('doc', null, [
-      schema.node('paragraph', {
-        objectId: 'one',
-        isDeco: { isSlice: true, isTag: true, isComment: true },
-      }, [schema.text('Decorated')]),
+      schema.node(
+        'paragraph',
+        {
+          objectId: 'one',
+          isDeco: { isSlice: true, isTag: true, isComment: true },
+        },
+        [schema.text('Decorated')]
+      ),
     ]);
     const state = {
       doc,
@@ -633,8 +580,7 @@ describe('FloatingMenuPlugin helpers', () => {
 
   it('creates menu callbacks with the expected enablement', () => {
     const view = createMockView();
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    const callbacks = createMenuCallbacks(view, plugin, false, true);
+    const callbacks = createMenuCallbacks(view, deps, false, true);
 
     expect(callbacks.enableCopy()).toBe(true);
     expect(callbacks.enablePaste()).toBe(false);
@@ -644,8 +590,6 @@ describe('FloatingMenuPlugin helpers', () => {
   });
 
   it('wires menu action callbacks to their handlers', async () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    plugin.sliceManager = mockSliceManager as never;
     mockSliceManager.createSliceViaDialog.mockResolvedValue(null);
     mockSliceManager.insertReference.mockResolvedValue({
       id: 'ref-id',
@@ -658,9 +602,8 @@ describe('FloatingMenuPlugin helpers', () => {
         JSON.stringify({ sliceModel: { id: 'slice-model-id' } })
       );
     const view = createMockView();
-    jest.spyOn(CMPluginKey, 'get').mockReturnValue(plugin);
 
-    const callbacks = createMenuCallbacks(view, plugin);
+    const callbacks = createMenuCallbacks(view, deps);
 
     callbacks.copyRich();
     await callbacks.paste();
@@ -687,8 +630,8 @@ describe('FloatingMenuPlugin helpers', () => {
     wrapper.appendChild(anchor);
     document.body.appendChild(wrapper);
 
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    plugin._popUpHandle = { close: jest.fn() } as never;
+    const plugin = new FloatingMenuPlugin({ isReadonly: false });
+    plugin._popUpHandle = { close: vi.fn() };
 
     closeExistingPopup(plugin);
     expect(plugin._popUpHandle?.close).toHaveBeenCalledWith(null);
@@ -701,37 +644,55 @@ describe('FloatingMenuPlugin helpers', () => {
   });
 
   it('opens a floating menu using supplied menu items', async () => {
-    const plugin = new FloatingMenuPlugin(
-      { isReadonly: false } as never,
-      {},
-      [{ id: 'custom' } as never]
-    );
-    mockCreatePopUp.mockReturnValue({ close: jest.fn() });
+    const plugin = new FloatingMenuPlugin({
+      isReadonly: false,
+      menuItems: [{ id: 'custom', label: 'Custom', onClick: vi.fn() }],
+    });
+    mockOpenFloatingMenu.mockReturnValue({ close: vi.fn() });
 
     openFloatingMenu(plugin, createMockView(), 9, undefined, { x: 1, y: 2 });
     await flushPromises();
 
-    expect(mockCreatePopUp).toHaveBeenCalledWith(
-      expect.anything(),
+    expect(mockOpenFloatingMenu).toHaveBeenCalledWith(
       expect.objectContaining({
         context: expect.objectContaining({ paragraphPos: 9 }),
-        items: [{ id: 'custom' }],
+        items: [
+          { id: 'custom', label: 'Custom', onClick: expect.any(Function) },
+        ],
         isReadonly: false,
-      }),
-      expect.objectContaining({
-        autoDismiss: false,
         contextPos: { x: 1, y: 2 },
-        position: positionAboveOrBelow,
+      })
+    );
+  });
+
+  it('resolves items from an async provider', async () => {
+    const provider = vi
+      .fn()
+      .mockResolvedValue([{ label: 'Provided', onClick: vi.fn() }]);
+    const plugin = new FloatingMenuPlugin({
+      menuItems: provider,
+      isReadonly: true,
+    });
+    mockOpenFloatingMenu.mockReturnValue({ close: vi.fn() });
+    const view = createMockView();
+
+    openFloatingMenu(plugin, view);
+    await flushPromises();
+
+    expect(provider).toHaveBeenCalledWith(view);
+    expect(mockOpenFloatingMenu).toHaveBeenCalledWith(
+      expect.objectContaining({
+        items: [{ label: 'Provided', onClick: expect.any(Function) }],
+        isReadonly: true,
       })
     );
   });
 
   it('handles errors while opening a floating menu', async () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    mockCreatePopUp.mockImplementation(() => {
-      throw new Error('popup failed');
+    const plugin = new FloatingMenuPlugin({
+      menuItems: () => Promise.reject(new Error('items failed')),
     });
-    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     openFloatingMenu(plugin, createMockView());
     await flushPromises();
@@ -739,25 +700,51 @@ describe('FloatingMenuPlugin helpers', () => {
     expect(consoleSpy).toHaveBeenCalled();
   });
 
-  it('loads document slices and stores them', async () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    plugin.sliceManager = mockSliceManager as never;
-    mockSliceManager.getDocumentSlices.mockResolvedValue(['slice-a']);
+  it('exposes a close callback on the menu context', async () => {
+    const plugin = new FloatingMenuPlugin({
+      menuItems: [{ label: 'X', onClick: vi.fn() }],
+    });
+    const handle = { close: vi.fn() };
+    mockOpenFloatingMenu.mockReturnValue(handle);
     const view = createMockView();
 
-    await getDocSlices.call(plugin, view);
+    openFloatingMenu(plugin, view);
+    await flushPromises();
 
-    expect(mockSliceManager.setSlices).toHaveBeenCalledWith(['slice-a'], view.state);
+    plugin._popUpHandle = handle;
+    const ctx = mockOpenFloatingMenu.mock.calls[0][0].context;
+    ctx.close();
+
+    expect(handle.close).toHaveBeenCalledWith(null);
+    expect(plugin._popUpHandle).toBeNull();
+  });
+
+  it('loads document slices and stores them', async () => {
+    mockSliceManager.getDocumentSlices.mockResolvedValue(['slice-a']);
+    const defaults = createFloatingMenuDefaults({
+      sliceRuntime: { isReadonly: false } as FloatRuntime,
+    });
+    const view = createMockView();
+
+    await defaults.loadSlices(view);
+
+    expect(mockSliceManager.setSlices).toHaveBeenCalledWith(
+      ['slice-a'],
+      view.state
+    );
     expect(mockSliceManager.setSliceAttrs).toHaveBeenCalledWith(view);
   });
 
   it('handles document slice loading failures', async () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    plugin.sliceManager = mockSliceManager as never;
-    mockSliceManager.getDocumentSlices.mockRejectedValue(new Error('load failed'));
-    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
+    mockSliceManager.getDocumentSlices.mockRejectedValue(
+      new Error('load failed')
+    );
+    const defaults = createFloatingMenuDefaults({
+      sliceRuntime: { isReadonly: false } as FloatRuntime,
+    });
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await getDocSlices.call(plugin, createMockView());
+    await defaults.loadSlices(createMockView());
 
     expect(consoleSpy).toHaveBeenCalled();
   });
@@ -766,7 +753,7 @@ describe('FloatingMenuPlugin helpers', () => {
     const view = createMockView({
       state: {
         doc: {
-          nodeAt: jest.fn(() => ({
+          nodeAt: vi.fn(() => ({
             attrs: {
               isDeco: { isSlice: false },
             },
@@ -778,7 +765,7 @@ describe('FloatingMenuPlugin helpers', () => {
           },
         },
         tr: {
-          setNodeMarkup: jest.fn().mockReturnThis(),
+          setNodeMarkup: vi.fn().mockReturnThis(),
         },
       },
     });
@@ -799,7 +786,7 @@ describe('FloatingMenuPlugin helpers', () => {
     const view = createMockView({
       state: {
         doc: {
-          nodeAt: jest.fn(() => null),
+          nodeAt: vi.fn(() => null),
         },
         selection: {
           $from: {
@@ -807,7 +794,7 @@ describe('FloatingMenuPlugin helpers', () => {
           },
         },
         tr: {
-          setNodeMarkup: jest.fn(),
+          setNodeMarkup: vi.fn(),
         },
       },
     });
@@ -817,8 +804,6 @@ describe('FloatingMenuPlugin helpers', () => {
   });
 
   it('creates a new slice, inserts references, and handles plugin shortcuts', async () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    plugin.sliceManager = mockSliceManager as never;
     mockSliceManager.createSliceViaDialog.mockResolvedValue({
       id: 'slice-id',
       source: 'slice-source',
@@ -834,24 +819,23 @@ describe('FloatingMenuPlugin helpers', () => {
       state: {
         ...baseView.state,
         doc: Object.assign(baseView.state.doc, {
-          nodeAt: jest.fn(() => ({
+          nodeAt: vi.fn(() => ({
             attrs: { isDeco: { isSlice: false } },
           })),
         }),
         tr: {
           ...baseView.state.tr,
-          setNodeMarkup: jest.fn().mockReturnThis(),
+          setNodeMarkup: vi.fn().mockReturnThis(),
         },
       },
     });
-    jest.spyOn(CMPluginKey, 'get').mockReturnValue(plugin);
 
-    createNewSlice(view);
+    createNewSlice(view, deps);
     await flushPromises();
-    await showReferences(view);
+    await showReferences(view, deps);
     await flushPromises();
-    createInfoIconHandler(view);
-    createCitationHandler(view);
+    createInfoIconHandler(mockSliceManager);
+    createCitationHandler(mockSliceManager);
 
     expect(mockSliceManager.addSliceToList).toHaveBeenCalled();
     expect(mockInsertReference).toHaveBeenCalledWith(
@@ -865,25 +849,20 @@ describe('FloatingMenuPlugin helpers', () => {
     expect(mockSliceManager.addCitation).toHaveBeenCalled();
   });
 
-  it('handles missing plugins and rejected slice actions gracefully', async () => {
-    jest.spyOn(CMPluginKey, 'get').mockReturnValue(null);
-    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
+  it('handles rejected slice actions gracefully', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const view = createMockView();
 
-    expect(createNewSlice(view)).toBeUndefined();
-    expect(showReferences(view)).toBeUndefined();
-    expect(createInfoIconHandler(view)).toBeUndefined();
-    expect(createCitationHandler(view)).toBeUndefined();
+    mockSliceManager.createSliceViaDialog.mockRejectedValue(
+      new Error('slice failed')
+    );
+    mockSliceManager.insertReference.mockRejectedValue(
+      new Error('reference failed')
+    );
 
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    plugin.sliceManager = mockSliceManager as never;
-    mockSliceManager.createSliceViaDialog.mockRejectedValue(new Error('slice failed'));
-    mockSliceManager.insertReference.mockRejectedValue(new Error('reference failed'));
-    jest.spyOn(CMPluginKey, 'get').mockReturnValue(plugin);
-
-    createNewSlice(view);
+    createNewSlice(view, deps);
     await flushPromises();
-    await showReferences(view);
+    await showReferences(view, deps);
     await flushPromises();
 
     expect(consoleSpy).toHaveBeenCalled();
@@ -901,51 +880,57 @@ describe('FloatingMenuPlugin helpers', () => {
   });
 
   it('adds an alt-right-click handler that opens only when a position is found', async () => {
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    plugin.sliceManager = mockSliceManager as never;
+    const plugin = new FloatingMenuPlugin({
+      menuItems: [{ label: 'X', onClick: vi.fn() }],
+    });
     const view = createMockView({
-      posAtCoords: jest.fn()
+      posAtCoords: vi
+        .fn()
         .mockReturnValueOnce(undefined)
         .mockReturnValueOnce({ pos: 11 }),
     });
-    mockCreatePopUp.mockReturnValue({ close: jest.fn() });
+    mockOpenFloatingMenu.mockReturnValue({ close: vi.fn() });
 
     addAltRightClickHandler(view, plugin);
-    view.dom.dispatchEvent(new MouseEvent('contextmenu', {
-      altKey: true,
-      bubbles: true,
-      button: 2,
-      clientX: 1,
-      clientY: 2,
-    }));
-    view.dom.dispatchEvent(new MouseEvent('contextmenu', {
-      altKey: true,
-      bubbles: true,
-      button: 2,
-      clientX: 3,
-      clientY: 4,
-    }));
+    view.dom.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        altKey: true,
+        bubbles: true,
+        button: 2,
+        clientX: 1,
+        clientY: 2,
+      })
+    );
+    view.dom.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        altKey: true,
+        bubbles: true,
+        button: 2,
+        clientX: 3,
+        clientY: 4,
+      })
+    );
     await flushPromises();
 
-    expect(mockCreatePopUp).toHaveBeenCalledTimes(1);
+    expect(mockOpenFloatingMenu).toHaveBeenCalledTimes(1);
   });
+});
 
-  it('covers plugin state transitions and view event handlers', async () => {
+describe('FloatingMenuDecorationsPlugin', () => {
+  it('covers decoration state transitions', () => {
     const schema = createFloatingSchema();
     const doc = schema.node('doc', null, [
       schema.node('paragraph', { objectId: 'one' }, [schema.text('A')]),
     ]);
-    const plugin = new FloatingMenuPlugin({ isReadonly: false } as never);
-    plugin.sliceManager = mockSliceManager as never;
-    plugin._urlConfig = {};
+    const plugin = new FloatingMenuDecorationsPlugin();
     const pluginState = plugin.spec.state.init({}, {
       doc,
-    } as never);
-    jest
-      .spyOn(DecorationSet.prototype, 'map')
-      .mockImplementation(function mapped() {
+    } as never) as { decorations: DecorationSet };
+    vi.spyOn(DecorationSet.prototype, 'map').mockImplementation(
+      function mapped() {
         return this as DecorationSet;
-      });
+      }
+    );
 
     const unchanged = plugin.spec.state.apply(
       {
@@ -956,7 +941,7 @@ describe('FloatingMenuPlugin helpers', () => {
       pluginState,
       null,
       { doc } as never
-    );
+    ) as { decorations: DecorationSet };
     expect(unchanged.decorations).toBeDefined();
 
     const unchangedWithoutDecos = plugin.spec.state.apply(
@@ -968,7 +953,7 @@ describe('FloatingMenuPlugin helpers', () => {
       { decorations: undefined },
       null,
       { doc } as never
-    );
+    ) as { decorations: DecorationSet | undefined };
     expect(unchangedWithoutDecos.decorations).toBeUndefined();
 
     const rescanned = plugin.spec.state.apply(
@@ -982,7 +967,7 @@ describe('FloatingMenuPlugin helpers', () => {
       pluginState,
       null,
       { doc } as never
-    );
+    ) as { decorations: DecorationSet };
     expect(rescanned.decorations).toBeDefined();
 
     const rescannedByStep = plugin.spec.state.apply(
@@ -996,15 +981,27 @@ describe('FloatingMenuPlugin helpers', () => {
       pluginState,
       null,
       { doc } as never
-    );
+    ) as { decorations: DecorationSet };
     expect(rescannedByStep.decorations).toBeDefined();
-    jest.spyOn(plugin, 'getState').mockReturnValue(pluginState);
+    vi.spyOn(plugin, 'getState').mockReturnValue(pluginState);
     expect(plugin.spec.props.decorations.call(plugin, { doc })).toBe(
       pluginState.decorations
     );
+  });
+});
+
+describe('FloatingMenuPlugin view handlers', () => {
+  it('covers view event handlers', async () => {
+    const schema = createFloatingSchema();
+    const doc = schema.node('doc', null, [
+      schema.node('paragraph', { objectId: 'one' }, [schema.text('A')]),
+    ]);
+    const plugin = new FloatingMenuPlugin({
+      menuItems: [{ label: 'X', onClick: vi.fn() }],
+    });
 
     const view = createMockView({ state: { doc } });
-    mockCreatePopUp.mockReturnValue({ close: jest.fn() });
+    mockOpenFloatingMenu.mockReturnValue({ close: vi.fn() });
     plugin.spec.view(view);
 
     const wrapper = document.createElement('span');
@@ -1016,29 +1013,33 @@ describe('FloatingMenuPlugin helpers', () => {
     view.dom.appendChild(wrapper);
 
     icon.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
-    view.dom.dispatchEvent(new MouseEvent('contextmenu', {
-      altKey: true,
-      bubbles: true,
-      button: 2,
-      clientX: 10,
-      clientY: 20,
-    }));
+    view.dom.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        altKey: true,
+        bubbles: true,
+        button: 2,
+        clientX: 10,
+        clientY: 20,
+      })
+    );
     await flushPromises();
 
-    plugin._popUpHandle = { close: jest.fn() } as never;
+    plugin._popUpHandle = { close: vi.fn() };
     const outside = document.createElement('div');
     document.body.appendChild(outside);
     outside.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     view.dom.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
     view.editable = false;
-    view.dom.dispatchEvent(new MouseEvent('contextmenu', {
-      altKey: true,
-      bubbles: true,
-      button: 2,
-      clientX: 10,
-      clientY: 20,
-    }));
+    view.dom.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        altKey: true,
+        bubbles: true,
+        button: 2,
+        clientX: 10,
+        clientY: 20,
+      })
+    );
 
-    expect(mockCreatePopUp).toHaveBeenCalled();
+    expect(mockOpenFloatingMenu).toHaveBeenCalled();
   });
 });

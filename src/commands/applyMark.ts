@@ -3,11 +3,9 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {MarkType, Node, ResolvedPos, Schema} from 'prosemirror-model';
-import {EditorState, SelectionRange, TextSelection, type Transaction} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
-import {getStyleByName, Style} from './runtime.service';
-import {MARK_OVERRIDE} from './MarkNames';
+import {MarkType, Node, ResolvedPos, Schema} from '@tiptap/pm/model';
+import {EditorState, SelectionRange, TextSelection, type Transaction} from '@tiptap/pm/state';
+import {Transform} from '@tiptap/pm/transform';
 
 interface MyNode {
   inlineContent: boolean; // Assuming inlineContent is of type boolean
@@ -15,14 +13,6 @@ interface MyNode {
     allowsMarkType: (type: MarkType) => boolean; // Assuming allowsMarkType returns a boolean
   };
 }
-
-type ToggleMarkUpdateContext = {
-  node: Node;
-  pos: number;
-  startPos: number;
-  endPos: number;
-  style: Style;
-};
 
 function markApplies(
   doc: Node,
@@ -64,8 +54,12 @@ export function applyMark(
   }
 
   if ($cursor) {
-    tr = (tr as Transaction).removeStoredMark(markType);
-    return (tr as Transaction).addStoredMark(markType.create(attrs));
+    tr = (tr as Transaction).removeStoredMark(
+      markType
+    );
+    return (tr as Transaction).addStoredMark(
+      markType.create(attrs)
+    );
   }
 
   const hasMarkInRanges = ranges.some(({$from, $to}) =>
@@ -176,13 +170,20 @@ export function handleTextColorMark(
       tr = tr.addMark(from, $to.pos, markType.create(attrs));
     }
     node.descendants((child) => {
-      const to = from + child.nodeSize + 1;
+      // Inline children are contiguous: each child ends exactly one
+      // nodeSize after it starts. The old `+ 1` overshoot stamped the
+      // mark onto the next sibling's first character — including onto
+      // children carrying a link mark that this loop is meant to skip.
+      const to = from + child.nodeSize;
 
       if (!child.marks.some((mark) => mark.type.name === 'link')) {
         tr = tr?.addMark(from, to, markType.create(attrs));
       }
 
-      from = to + (child.childCount > 0 ? 1 : 0);
+      from = to;
+      // The child was marked as a unit — don't descend into it with a
+      // stale position tracker.
+      return false;
     });
   }
   return tr;
@@ -205,30 +206,26 @@ export function addMarksToNode(
       tr = tr.addMark(from, to, markType.create(attrs));
     }
     node.descendants((child) => {
-      const childTo = from + child.nodeSize + 1;
+      // Same off-by-one fix as handleTextColorMark: contiguous inline
+      // children advance by exactly nodeSize; the extra `+ 1` bled the
+      // mark into the next sibling (and into link-marked children this
+      // loop must skip).
+      const childTo = from + child.nodeSize;
 
       if (!child.marks.some((mark) => mark.type.name === 'link')) {
-        tr = tr?.addMark(
-          from,
-          childTo + (child.childCount > 0 ? 1 : 0),
-          markType.create(attrs)
-        );
+        tr = tr?.addMark(from, childTo, markType.create(attrs));
       }
 
-      from = childTo + (child.childCount > 0 ? 1 : 0);
+      from = childTo;
+      return false;
     });
   }
   return tr;
 }
 
-function isStyledNode(node: Node, nodeNames: string[]): boolean {
-  return nodeNames.includes(node.type.name) && Boolean(node.attrs.styleName);
-}
-
-function buildOverrideMarkAttrs(
+function buildStyleMarkAttrs(
   value: number | string,
-  attrName: string,
-  defaultValue: string | undefined
+  attrName: string
 ): Record<string, unknown> | null {
   if (!value) {
     return null;
@@ -236,40 +233,22 @@ function buildOverrideMarkAttrs(
 
   return {
     [attrName]: value,
-    overridden: defaultValue !== value.toString(),
   };
 }
 
 function getUpdatedMarkAttrs(
   markName: string,
-  style: Style,
   value: number | string
 ): Record<string, unknown> | null {
   switch (markName) {
     case 'mark-text-color':
-      return buildOverrideMarkAttrs(
-        value,
-        'color',
-        style?.styles?.color || '#000000'
-      );
+      return buildStyleMarkAttrs(value, 'color');
     case 'mark-font-size':
-      return buildOverrideMarkAttrs(
-        value,
-        'pt',
-        style?.styles?.fontSize
-      );
+      return buildStyleMarkAttrs(value, 'pt');
     case 'mark-font-type':
-      return buildOverrideMarkAttrs(
-        value,
-        'name',
-        style?.styles?.fontName
-      );
+      return buildStyleMarkAttrs(value, 'name');
     case 'mark-text-highlight':
-      return buildOverrideMarkAttrs(
-        value,
-        'highlightColor',
-        style?.styles?.textHighlight || '#ffffff'
-      );
+      return buildStyleMarkAttrs(value, 'highlightColor');
     default:
       return null;
   }
@@ -281,7 +260,6 @@ function applyUpdatedMarkAttrs(
   node: Node,
   pos: number,
   startPos: number,
-  style: Style,
   value: number | string
 ): void {
   if (pos > startPos) {
@@ -293,62 +271,12 @@ function applyUpdatedMarkAttrs(
     return;
   }
 
-  const attrs = getUpdatedMarkAttrs(nodeMark.type.name, style, value);
+  const attrs = getUpdatedMarkAttrs(nodeMark.type.name, value);
   if (!attrs || !Object.keys(attrs).length) {
     return;
   }
 
   tr.addMark(pos, pos + node.nodeSize, markType.create(attrs));
-}
-
-function getToggleMarkAttrs(
-  markName: string,
-  style: Style
-): Record<string, unknown> | null {
-  switch (markName) {
-    case 'strong':
-      return { strong: style?.styles?.strong ?? true };
-    case 'em':
-      return { em: style?.styles?.em ?? true };
-    case 'underline':
-      return { underline: style?.styles?.underline ?? true };
-    case 'strike':
-      return { strike: style?.styles?.strike ?? true };
-    default:
-      return null;
-  }
-}
-
-function applyToggleMarkUpdate(
-  tr: Transform,
-  markType: MarkType,
-  overrideMarkType: MarkType | undefined,
-  context: ToggleMarkUpdateContext
-): void {
-  const {node, pos, startPos, endPos, style} = context;
-  if (!overrideMarkType || !node.isText || pos > startPos) {
-    return;
-  }
-
-  const attrs = getToggleMarkAttrs(markType.name, style);
-  if (!attrs) {
-    return;
-  }
-
-  const hasMark = node.marks.find((mark) => mark.type.name === markType.name);
-  if (hasMark) {
-    tr.removeMark(pos, endPos, overrideMarkType);
-    return;
-  }
-
-  const overridenMark = node.marks.find(
-    (mark) => mark.type.name === overrideMarkType.name
-  );
-  const mergedAttrs = overridenMark
-    ? { ...overridenMark.attrs, ...attrs }
-    : attrs;
-
-  tr.addMark(startPos, endPos, overrideMarkType?.create(mergedAttrs));
 }
 
 export function updateMarksAttrs(
@@ -361,69 +289,29 @@ export function updateMarksAttrs(
   const endPos = tr.doc?.resolve(state.selection.to);
   let _startPos = startPos?.pos;
 
-  // Traverse upwards to ensure we reach the full paragraph from selection start
-  while (
-    startPos?.parent?.type?.name !== 'paragraph' &&
-    startPos?.parent?.type?.name !== 'table_cell' &&
-    startPos?.parent?.type?.name !== 'tableCell' &&
-    startPos?.depth > 0
-  ) {
-    _startPos = startPos.before();
+  // Walk up the ancestor chain to find the paragraph or table cell that
+  // contains the selection start. A CellSelection anchor resolves with a
+  // row (not a cell or paragraph) as its direct parent, so the earlier
+  // `while (startPos.parent ...)` form had an invariant condition and
+  // looped forever on multi-cell selections. Iterating ancestors by depth
+  // is robust to any intermediate node name (row, header, etc.).
+  for (let d = startPos?.depth ?? 0; d > 0; d--) {
+    const parent = startPos?.node(d);
+    if (
+      parent?.type.name === 'paragraph' ||
+      parent?.type.name === 'table_cell' ||
+      parent?.type.name === 'tableCell'
+    ) {
+      _startPos = startPos?.before(d);
+      break;
+    }
   }
 
-  let style: Style = null;
   tr.doc?.nodesBetween(startPos?.pos, endPos?.pos, (node, pos) => {
     if (node.type.name === 'table') {
       return;
     }
-    if (isStyledNode(node, ['paragraph'])) {
-      style = getStyleByName(node.attrs.styleName);
-      return;
-    }
 
-    applyUpdatedMarkAttrs(tr, markType, node, pos, _startPos, style, value);
-  });
-}
-
-export function updateToggleMarks(
-  markType: MarkType,
-  tr: Transform,
-  state: EditorState
-) {
-  const startPos = tr.doc.resolve(state.selection.from);
-  const endPos = tr.doc.resolve(state.selection.to);
-  let _startPos = startPos.pos;
-  const {schema} = state;
-  // Traverse upwards to ensure we reach the full paragraph from selection start
-  while (
-    startPos.parent.type.name !== 'paragraph' &&
-    startPos?.parent?.type?.name !== 'table_cell' &&
-    startPos?.parent?.type?.name !== 'tableCell' &&
-    startPos?.parent?.type?.name !== 'enhanced_table_figure_notes' &&
-    startPos.depth > 0
-  ) {
-    _startPos = startPos.before();
-  }
-
-  let style: Style = null;
-  const overrideMarkType = schema?.marks?.[MARK_OVERRIDE];
-  tr.doc.nodesBetween(startPos.pos, endPos.pos, (node, pos) => {
-    if (isStyledNode(node, ['paragraph', 'enhanced_table_figure_notes'])) {
-      style = getStyleByName(node.attrs.styleName);
-      return;
-    }
-
-    applyToggleMarkUpdate(
-      tr,
-      markType,
-      overrideMarkType,
-      {
-        node,
-        pos,
-        startPos: _startPos,
-        endPos: endPos.pos,
-        style,
-      }
-    );
+    applyUpdatedMarkAttrs(tr, markType, node, pos, _startPos, value);
   });
 }

@@ -38,6 +38,52 @@ export const TableCellEx = TableCell.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
+      // Legacy cell attrs kept for document-JSON round-trip fidelity.
+      className: {
+        default: null,
+        renderHTML: (attributes) => {
+          return attributes.className
+            ? { class: attributes.className }
+            : {};
+        },
+        parseHTML: (element) => {
+          return element.getAttribute('class') || null;
+        },
+      },
+      // `fullSize` (1 = cell occupies the full figure frame, padding/margin
+      // collapsed) is read by the table-mods cell spec when present.
+      fullSize: {
+        default: 0,
+        renderHTML: (attributes) => {
+          return attributes.fullSize
+            ? { fullSize: String(attributes.fullSize) }
+            : {};
+        },
+        parseHTML: (element) => {
+          const fullSize = element.getAttribute('fullSize');
+          if (!fullSize) {
+            return 0;
+          }
+          const parsed = Number.parseInt(fullSize, 10);
+          return Number.isNaN(parsed) ? 0 : parsed;
+        },
+      },
+      // `vAlign` is the legacy vertical-alignment attr (`verticalAlign`
+      // remains the canonical key and also parses the `valign` HTML attr).
+      vAlign: {
+        default: 'top',
+        renderHTML: (attributes) => {
+          return attributes.vAlign ? { vAlign: attributes.vAlign } : {};
+        },
+        parseHTML: (element) => {
+          return (
+            element.getAttribute('vAlign') ||
+            element.getAttribute('valign') ||
+            element.style.verticalAlign ||
+            'top'
+          );
+        },
+      },
       fontName: {
         default: null,
         renderHTML: (attributes) => {
@@ -368,7 +414,7 @@ export const TableCellEx = TableCell.extend({
 
           return {
             'data-cell-font-size': fontSize,
-            style: `font-size: ${fontSize}; --czi-cell-font-size: ${fontSize};`,
+            style: `font-size: ${fontSize}; --ltt-cell-font-size: ${fontSize};`,
           };
         },
         parseHTML: (element) => {
@@ -412,7 +458,7 @@ export const TableCellEx = TableCell.extend({
 
           return {
             'data-cell-margin-top': marginTop,
-            style: `margin-top: ${marginTop}; --czi-cell-margin-top: ${marginTop};`,
+            style: `margin-top: ${marginTop}; --ltt-cell-margin-top: ${marginTop};`,
           };
         },
         parseHTML: (element) => {
@@ -432,7 +478,7 @@ export const TableCellEx = TableCell.extend({
 
           return {
             'data-cell-margin-bottom': marginBottom,
-            style: `margin-bottom: ${marginBottom}; --czi-cell-margin-bottom: ${marginBottom};`,
+            style: `margin-bottom: ${marginBottom}; --ltt-cell-margin-bottom: ${marginBottom};`,
           };
         },
         parseHTML: (element) => {

@@ -3,7 +3,12 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { blankDocument, blankNode, textNode, attrsNode } from './licit-gen-json';
+import {
+  blankDocument,
+  blankNode,
+  textNode,
+  attrsNode,
+} from './licit-gen-json';
 
 describe('Licit JSON Generator Utils', () => {
   it('should create blankDocument', () => {

@@ -3,7 +3,7 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Node, MarkType, Mark} from 'prosemirror-model';
+import { Node, MarkType, Mark } from '@tiptap/pm/model';
 import findActiveMark from './findActiveMark';
 
 // Mock data for ProseMirror Node and Mark
@@ -25,7 +25,7 @@ const createMockNode = (marks: Mark[] = [], size: number = 1) => {
 
 const createMockMark = (type: string) =>
   ({
-    type: {name: type} as MarkType,
+    type: { name: type } as MarkType,
   }) as Mark;
 
 describe('findActiveMark', () => {
@@ -45,14 +45,14 @@ describe('findActiveMark', () => {
     const node = createMockNode([mark], 2);
     const doc = node; // Simulating a simple document with one node
 
-    const result = findActiveMark(doc, 0, 1, {name: markType} as MarkType);
+    const result = findActiveMark(doc, 0, 1, { name: markType } as MarkType);
     expect(result).toBeNull(); // No matching mark should be found
   });
 
   it('should return null when document is empty', () => {
     const doc = createMockNode([], 0); // Empty node (empty document)
 
-    const result = findActiveMark(doc, 0, 1, {name: 'bold'} as MarkType);
+    const result = findActiveMark(doc, 0, 1, { name: 'bold' } as MarkType);
     expect(result).toBeNull(); // No marks should be found in an empty document
   });
 
@@ -60,7 +60,7 @@ describe('findActiveMark', () => {
     const node = createMockNode([], 2); // Node with no marks
     const doc = node; // Simulating a simple document with one node
 
-    const result = findActiveMark(doc, 0, 1, {name: 'bold'} as MarkType);
+    const result = findActiveMark(doc, 0, 1, { name: 'bold' } as MarkType);
     expect(result).toBeNull(); // No marks should be found in a node without marks
   });
 
@@ -80,7 +80,7 @@ describe('findActiveMark', () => {
     const node1 = createMockNode([boldMark], 1);
     const node2 = createMockNode([italicMark], 2);
     const doc = {
-      nodeAt: jest.fn((pos: number) => {
+      nodeAt: vi.fn((pos: number) => {
         if (pos === 0) return node1;
         if (pos === 1) return node2;
         return null;
@@ -105,10 +105,10 @@ describe('findActiveMark', () => {
     // nodeSize > 2 so function doesn't return early
     const doc = {
       nodeSize: 5,
-      nodeAt: jest.fn().mockReturnValue(null), // always returns null -> triggers !node branch
+      nodeAt: vi.fn().mockReturnValue(null), // always returns null -> triggers !node branch
     } as unknown as Node;
 
-    const result = findActiveMark(doc, 0, 2, {name: 'bold'} as MarkType);
+    const result = findActiveMark(doc, 0, 2, { name: 'bold' } as MarkType);
     expect(result).toBeNull();
     expect(doc.nodeAt).toHaveBeenCalled(); // optional: ensures the loop actually called nodeAt
   });
@@ -127,7 +127,7 @@ describe('findActiveMark', () => {
 
     const doc = {
       nodeSize: 4,
-      nodeAt: jest.fn(
+      nodeAt: vi.fn(
         (pos: number): MockNode => (pos === 0 ? nodeWithoutMarks : null)
       ),
     };

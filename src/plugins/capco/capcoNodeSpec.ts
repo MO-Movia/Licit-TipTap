@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Node} from 'prosemirror-model';
+import {Node} from '@tiptap/pm/model';
 import {CAPCOKEY, METADATAKEY, type KeyValuePair} from './constants';
 import {safeCapcoParse} from './utils';
 const ISVALIDATE = 'isValidate';

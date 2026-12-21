@@ -3,12 +3,13 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
-import { EditorView } from 'prosemirror-view';
+import { EditorState } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { EditorView } from '@tiptap/pm/view';
 
 import { UICommand } from '../../core';
-import { Editor } from '@tiptap/react';
+import { Editor } from '@tiptap/core';
+import { canNodeTypeReplaceBlockAt } from '../../utils/utils/canNodeTypeReplaceBlock';
 
 class HorizontalRuleCommand extends UICommand {
 
@@ -16,19 +17,37 @@ class HorizontalRuleCommand extends UICommand {
     return UICommand.prototype.editor;
   };
 
-  isEnabled = (_state: EditorState): boolean => {
-    return true;
+  isEnabled = (state: EditorState): boolean => {
+    // The schema may expose the node under the TipTap ('horizontalRule')
+    // or legacy ('horizontal_rule') name.
+    const nodeType =
+      state.schema.nodes['horizontalRule'] ||
+      state.schema.nodes['horizontal_rule'];
+    if (!nodeType) {
+      return false;
+    }
+    // Disable when the block containing the selection lives in a parent
+    // that cannot hold a horizontal rule (e.g. enhanced_table_figure_notes),
+    // so insertion cannot escape that boundary via replacement fitting.
+    return canNodeTypeReplaceBlockAt(
+      state.doc,
+      state.selection.from,
+      nodeType
+    );
   };
 
   execute = (
-    _state: EditorState,
+    state: EditorState,
     _dispatch?: (tr: Transform) => void,
     _view?: EditorView
   ): boolean => {
+    if (!this.isEnabled(state)) {
+      return false;
+    }
     return this.getEditor().commands.setHorizontalRule();
   };
 
-  waitForUserInput(_state: EditorState, _dispatch?: (tr: Transform) => void, _view?: EditorView, _event?: React.SyntheticEvent): Promise<PromiseConstructor> {
+  waitForUserInput(_state: EditorState, _dispatch?: (tr: Transform) => void, _view?: EditorView, _event?: Event): Promise<PromiseConstructor> {
     return Promise.resolve(null);
   }
   executeWithUserInput(_state: EditorState, _dispatch?: (tr: Transform) => void, _view?: EditorView, _inputs?: string): boolean {

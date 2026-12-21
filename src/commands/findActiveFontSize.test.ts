@@ -3,62 +3,64 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {EditorState, TextSelection} from 'prosemirror-state';
-import {schema} from 'prosemirror-schema-basic';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { schema } from 'prosemirror-schema-basic';
 import { MARK_FONT_SIZE } from './MarkNames';
 import { HEADING } from './NodeNames';
 import findActiveFontSize from './findActiveFontSize';
 import findActiveMark from '../licit/findActiveMark';
-import {findParentNodeOfType} from 'prosemirror-utils';
-import StrongMarkSpec from '../licit/specs/strongMarkSpec';
+import { findParentNodeOfType } from 'prosemirror-utils';
+import { FontSizeMarkSpec } from '../licit/specs/fontSizeMarkSpec';
 
-jest.mock('../licit/findActiveMark', () => jest.fn());
+import type { Mock } from 'vitest';
+vi.mock('../licit/findActiveMark', () => mockModule(() => vi.fn()));
 // Mock the module and findParentNodeOfType
-jest.mock('prosemirror-utils', (): typeof import('prosemirror-utils') => ({
-  ...jest.requireActual('prosemirror-utils'),
-  findParentNodeOfType: jest.fn(),
-}));
-
+vi.mock('prosemirror-utils', () =>
+  mockModule(async () => ({
+    ...(await vi.importActual('prosemirror-utils')),
+    findParentNodeOfType: vi.fn(),
+  }))
+);
 
 const createState = (selection, storedMarks = []) => {
   return {
     schema: {
       marks: {
-        [MARK_FONT_SIZE]: StrongMarkSpec, // Use an existing valid mark
+        [MARK_FONT_SIZE]: FontSizeMarkSpec, // Use an existing valid mark
       },
-      nodes: {[HEADING]: schema.nodes.heading},
+      nodes: { [HEADING]: schema.nodes.heading },
     },
     doc: schema.node('doc', null, [
       schema.node('paragraph', null, [schema.text('Hello World')]),
     ]),
     selection: selection.$from
       ? selection
-      : {...selection, $from: {depth: 0}},
-    tr: {storedMarks},
+      : { ...selection, $from: { depth: 0 } },
+    tr: { storedMarks },
     storedMarks,
   } as unknown as EditorState;
 };
 
 describe('findActiveFontSize', () => {
   afterEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('returns default size when no mark is present', () => {
     const doc = schema.node('doc', null, [schema.node('paragraph', null, [])]);
-    const state = createState(EditorState.create({doc}).selection);
+    const state = createState(EditorState.create({ doc }).selection);
     expect(findActiveFontSize(state)).toBe('11');
   });
 
   it('returns a decimal effective font size from the selected table cell', () => {
     const selection = {
       empty: true,
-      $from: {depth: 0},
+      $from: { depth: 0 },
       forEachCell: (callback: (node: unknown) => void) =>
         callback({
-          attrs: {fontSize: '10.70pt'},
+          attrs: { fontSize: '10.70pt' },
           descendants: (visitor: (node: unknown) => void) =>
-            visitor({isText: true, text: 'cell', marks: []}),
+            visitor({ isText: true, text: 'cell', marks: [] }),
         }),
     };
     const state = createState(selection);
@@ -71,7 +73,7 @@ describe('findActiveFontSize', () => {
       schema.node('paragraph', null, [schema.text('Test text')]),
     ]);
     const selection = TextSelection.create(doc, 0);
-    const storedMarks = [{type: StrongMarkSpec, attrs: {pt: 18}}];
+    const storedMarks = [{ type: FontSizeMarkSpec, attrs: { pt: 18 } }];
 
     const state = createState(selection, storedMarks);
     expect(findActiveFontSize(state)).toBe('18');
@@ -82,7 +84,7 @@ describe('findActiveFontSize', () => {
       schema.node('paragraph', null, [schema.text('Test text')]),
     ]);
     const selection = TextSelection.create(doc, 1);
-    const storedMarks = [{type: StrongMarkSpec, attrs: {pt: 0}}];
+    const storedMarks = [{ type: FontSizeMarkSpec, attrs: { pt: 0 } }];
 
     const state = createState(selection, storedMarks);
     expect(findActiveFontSize(state)).toBe('11');
@@ -94,17 +96,17 @@ describe('findActiveFontSize', () => {
     ]);
 
     const selection = {
-      ...EditorState.create({doc}).selection,
+      ...EditorState.create({ doc }).selection,
       empty: true,
-      $from: {depth: 0},
-      $cursor: {marks: jest.fn()},
+      $from: { depth: 0 },
+      $cursor: { marks: vi.fn() },
     };
     const state = {
       schema: {
         marks: {
-          [MARK_FONT_SIZE]: StrongMarkSpec,
+          [MARK_FONT_SIZE]: FontSizeMarkSpec,
         },
-        nodes: {[HEADING]: schema.nodes.heading},
+        nodes: { [HEADING]: schema.nodes.heading },
       },
       doc: schema.node('doc', null, [
         schema.node('paragraph', null, [schema.text('Hello World')]),
@@ -117,20 +119,20 @@ describe('findActiveFontSize', () => {
   });
 
   it('returns default size when no markType is present', () => {
-    (findActiveMark as jest.Mock).mockReturnValue({attrs: {pt: 14}});
+    (findActiveMark as Mock).mockReturnValue({ attrs: { pt: 14 } });
     const doc = schema.node('doc', null, [
       schema.node('paragraph', null, [schema.text('Hello, world!')]),
     ]);
 
     const selection = {
-      ...EditorState.create({doc}).selection,
+      ...EditorState.create({ doc }).selection,
       empty: false,
-      $from: {depth: 0},
+      $from: { depth: 0 },
     };
     const state = {
       schema: {
         marks: {},
-        nodes: {[HEADING]: schema.nodes.heading},
+        nodes: { [HEADING]: schema.nodes.heading },
       },
       doc: schema.node('doc', null, [
         schema.node('paragraph', null, [schema.text('Hello World')]),
@@ -142,12 +144,12 @@ describe('findActiveFontSize', () => {
   });
 
   it('returns font size from active mark in selection', () => {
-    (findActiveMark as jest.Mock).mockReturnValue({attrs: {pt: 14}});
+    (findActiveMark as Mock).mockReturnValue({ attrs: { pt: 14 } });
     const doc = schema.node('doc', null, [
       schema.node('paragraph', null, [schema.text('Hello, world!')]),
     ]);
     const state = createState({
-      ...EditorState.create({doc}).selection,
+      ...EditorState.create({ doc }).selection,
       empty: false,
     });
 
@@ -155,21 +157,21 @@ describe('findActiveFontSize', () => {
   });
 
   it('should return the default size if heading is empty', () => {
-    (findActiveMark as jest.Mock).mockReturnValue(null);
+    (findActiveMark as Mock).mockReturnValue(null);
 
     const doc = schema.node('doc', null, [
       schema.node('paragraph', null, [schema.text('Hello, world!')]),
     ]);
 
     const selection = {
-      ...EditorState.create({doc}).selection,
+      ...EditorState.create({ doc }).selection,
       empty: false,
-      $from: {depth: 0},
+      $from: { depth: 0 },
     };
     const state = {
       schema: {
         marks: {
-          [MARK_FONT_SIZE]: StrongMarkSpec,
+          [MARK_FONT_SIZE]: FontSizeMarkSpec,
         },
         nodes: {},
       },
@@ -183,26 +185,26 @@ describe('findActiveFontSize', () => {
   });
 
   it('should returns default size if findParentNodeOfType is null', () => {
-    (findActiveMark as jest.Mock).mockReturnValue(null);
-    (findParentNodeOfType as jest.Mock).mockReturnValue(
-      jest.fn().mockReturnValue(null)
+    (findActiveMark as Mock).mockReturnValue(null);
+    (findParentNodeOfType as Mock).mockReturnValue(
+      vi.fn().mockReturnValue(null)
     );
 
     const doc = schema.node('doc', null, [
       schema.node('paragraph', null, [schema.text('Hello, world!')]),
     ]);
     const state = createState({
-      ...EditorState.create({doc}).selection,
+      ...EditorState.create({ doc }).selection,
       empty: false,
     });
     expect(findActiveFontSize(state)).toBe('11');
   });
 
   it('returns font size based on heading level', () => {
-    (findActiveMark as jest.Mock).mockReturnValue(null);
-    (findParentNodeOfType as jest.Mock).mockReturnValue(
-      jest.fn().mockReturnValue({
-        node: {attrs: {level: '2'}},
+    (findActiveMark as Mock).mockReturnValue(null);
+    (findParentNodeOfType as Mock).mockReturnValue(
+      vi.fn().mockReturnValue({
+        node: { attrs: { level: '2' } },
       })
     );
 
@@ -210,17 +212,17 @@ describe('findActiveFontSize', () => {
       schema.node('paragraph', null, [schema.text('Hello, world!')]),
     ]);
     const state = createState({
-      ...EditorState.create({doc}).selection,
+      ...EditorState.create({ doc }).selection,
       empty: false,
     });
     expect(findActiveFontSize(state)).toBe(18);
   });
 
   it('returns default size for an unmapped heading level', () => {
-    (findActiveMark as jest.Mock).mockReturnValue(null);
-    (findParentNodeOfType as jest.Mock).mockReturnValue(
-      jest.fn().mockReturnValue({
-        node: {attrs: {level: '7'}},
+    (findActiveMark as Mock).mockReturnValue(null);
+    (findParentNodeOfType as Mock).mockReturnValue(
+      vi.fn().mockReturnValue({
+        node: { attrs: { level: '7' } },
       })
     );
 
@@ -228,18 +230,18 @@ describe('findActiveFontSize', () => {
       schema.node('paragraph', null, [schema.text('Hello, world!')]),
     ]);
     const state = createState({
-      ...EditorState.create({doc}).selection,
+      ...EditorState.create({ doc }).selection,
       empty: false,
     });
     expect(findActiveFontSize(state)).toBe('11');
   });
 
   it('returns default size if no heading or mark is found', () => {
-    (findActiveMark as jest.Mock).mockReturnValue(null);
-    (findParentNodeOfType as jest.Mock).mockReturnValue(null);
+    (findActiveMark as Mock).mockReturnValue(null);
+    (findParentNodeOfType as Mock).mockReturnValue(null);
 
     const doc = schema.node('doc', null, [schema.node('paragraph', null, [])]);
-    const state = createState(EditorState.create({doc}).selection);
+    const state = createState(EditorState.create({ doc }).selection);
     expect(findActiveFontSize(state)).toBe('11');
   });
 });

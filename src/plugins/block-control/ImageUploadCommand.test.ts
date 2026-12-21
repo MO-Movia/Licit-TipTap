@@ -3,98 +3,114 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Schema} from 'prosemirror-model';
-import {EditorState, TextSelection} from 'prosemirror-state';
-import {EditorView} from 'prosemirror-view';
+import { Schema } from '@tiptap/pm/model';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
 import {
   ImageSourceCommand,
   insertEnhancedImageFigure,
 } from './ImageSourceCommand';
-import type {ImageProps} from './Types';
+import type { ImageProps } from './Types';
 import {
   showCursorPlaceholder,
   hideCursorPlaceholder,
 } from './CursorPlaceholderPlugin';
-import { createPopUp, PopUpHandle } from '../../commands';
 
+import type { Mock } from 'vitest';
 // Mock dependencies
-jest.mock('./CursorPlaceholderPlugin', () => ({
-  showCursorPlaceholder: jest.fn((state: { tr: unknown }) => state.tr),
-  hideCursorPlaceholder: jest.fn((state: { tr: unknown }) => state.tr),
-}));
+vi.mock('./CursorPlaceholderPlugin', () =>
+  mockModule(() => ({
+    showCursorPlaceholder: vi.fn((state: { tr: unknown }) => state.tr),
+    hideCursorPlaceholder: vi.fn((state: { tr: unknown }) => state.tr),
+  }))
+);
 
-jest.mock('../../commands', () => ({
-  createPopUp: jest.fn(),
-}));
+const mockPromptImageUrl = vi.fn((_req?: unknown) =>
+  Promise.resolve(undefined)
+);
+
+vi.mock('../../licit/uiHost', () =>
+  mockModule(() => ({
+    getUiHost: () => ({ promptImageUrl: mockPromptImageUrl }),
+  }))
+);
+
+vi.mock('../../commands/runtimePlugin', () =>
+  mockModule(() => ({
+    getEditorRuntime: vi.fn(),
+    createRuntimePlugin: vi.fn(() => ({})),
+    RUNTIME_PLUGIN_KEY: {},
+  }))
+);
 
 describe('ImageSourceCommand', () => {
   let command: ImageSourceCommand;
   let schema: Schema;
   let state: EditorState;
-  let mockDispatch: jest.Mock;
+  let mockDispatch: Mock;
   let mockView: EditorView & {
     runtime: {
-      canUploadImage: jest.Mock<boolean, []>;
-      uploadImage: jest.Mock<Promise<unknown>, []>;
+      canUploadImage: Mock<(...args: []) => boolean>;
+      uploadImage: Mock<(...args: []) => Promise<unknown>>;
     };
   };
 
   beforeEach(() => {
     command = new ImageSourceCommand();
-    mockDispatch = jest.fn();
+    mockDispatch = vi.fn();
 
     // Create a comprehensive schema with all required node types
     schema = new Schema({
       nodes: {
-        doc: {content: 'block+'},
+        doc: { content: 'block+' },
         paragraph: {
           content: 'inline*',
           group: 'block',
           toDOM: () => ['p', 0],
-          parseDOM: [{tag: 'p'}],
+          parseDOM: [{ tag: 'p' }],
         },
-        text: {group: 'inline'},
+        text: { group: 'inline' },
         image: {
           inline: true,
           attrs: {
-            src: {default: ''},
-            alt: {default: ''},
-            simpleImg: {default: 'false'},
-            cropData: {default: null},
-            width: {default: null},
-            height: {default: null},
+            src: { default: '' },
+            alt: { default: '' },
+            simpleImg: { default: 'false' },
+            cropData: { default: null },
+            width: { default: null },
+            height: { default: null },
           },
           group: 'inline',
           draggable: true,
           toDOM: (node) => ['img', node.attrs],
-          parseDOM: [{tag: 'img'}],
+          parseDOM: [{ tag: 'img' }],
         },
         enhanced_table_figure: {
           content: 'enhanced_table_figure_body enhanced_table_figure_capco',
           group: 'block',
           attrs: {
-            figureType: {default: 'figure'},
-            orientation: {default: 'landscape'},
+            figureType: { default: 'figure' },
+            orientation: { default: 'landscape' },
           },
-          toDOM: () => ['div', {class: 'enhanced-figure'}, 0],
-          parseDOM: [{tag: 'div.enhanced-figure'}],
+          toDOM: () => ['div', { class: 'enhanced-figure' }, 0],
+          parseDOM: [{ tag: 'div.enhanced-figure' }],
         },
         enhanced_table_figure_image: {
           content: 'inline?',
           group: 'block',
           isolating: true,
           toDOM: () => ['div', 0],
-          parseDOM: [{tag: 'div'}],
+          parseDOM: [{ tag: 'div' }],
         },
         enhanced_table_figure_body: {
           content: 'enhanced_table_figure_image',
-          toDOM: () => ['div', {class: 'figure-body'}, 0],
-          parseDOM: [{tag: 'div.figure-body'}],
+          toDOM: () => ['div', { class: 'figure-body' }, 0],
+          parseDOM: [{ tag: 'div.figure-body' }],
         },
         enhanced_table_figure_capco: {
           content: 'text*',
-          toDOM: () => ['div', {class: 'figure-capco'}, 0],
-          parseDOM: [{tag: 'div.figure-capco'}],
+          toDOM: () => ['div', { class: 'figure-capco' }, 0],
+          parseDOM: [{ tag: 'div.figure-capco' }],
         },
       },
     });
@@ -107,20 +123,21 @@ describe('ImageSourceCommand', () => {
     mockView = {
       state,
       runtime: {
-        canUploadImage: jest.fn(() => true),
-        uploadImage: jest.fn(),
+        canUploadImage: vi.fn(() => true),
+        uploadImage: vi.fn(),
       },
-      focus: jest.fn(),
+      focus: vi.fn(),
     } as unknown as typeof mockView;
   });
 
   afterEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
-  describe('getEditor', () => {
-    it('should return undefined', () => {
-      expect(command.getEditor()).toBeUndefined();
+  describe('promptUserInput', () => {
+    it('should call the host image-url prompt', async () => {
+      await command.promptUserInput(mockView);
+      expect(mockPromptImageUrl).toHaveBeenCalled();
     });
   });
 
@@ -134,6 +151,8 @@ describe('ImageSourceCommand', () => {
       // Create a state with non-TextSelection (mock scenario)
       const customState = {
         ...state,
+        schema: state.schema,
+        doc: state.doc,
         selection: {
           from: 0,
           to: 5,
@@ -163,95 +182,49 @@ describe('ImageSourceCommand', () => {
   });
 
   describe('waitForUserInput', () => {
-    it('should return resolved promise if popup already exists', async () => {
-      command._popUp = {
-        close: jest.fn(),
-        update: jest.fn(),
-      };
+    it('should return resolved promise if a prompt is already pending', async () => {
+      command._pending = true;
       const result = await command.waitForUserInput(
         state,
         mockDispatch,
         mockView
       );
       expect(result).toBeUndefined();
-      expect(createPopUp).not.toHaveBeenCalled();
+      expect(mockPromptImageUrl).not.toHaveBeenCalled();
     });
 
-    it('should call showCursorPlaceholder when dispatch is provided', () => {
-      (createPopUp as jest.Mock).mockReturnValue({});
-
-      void command.waitForUserInput(state, mockDispatch, mockView);
+    it('should call showCursorPlaceholder when dispatch is provided', async () => {
+      await command.waitForUserInput(state, mockDispatch, mockView);
 
       expect(showCursorPlaceholder).toHaveBeenCalledWith(state);
       expect(mockDispatch).toHaveBeenCalled();
-
-      // Clean up
-      command._popUp = undefined;
     });
 
-    it('should not call dispatch when dispatch is null', () => {
-      (createPopUp as jest.Mock).mockReturnValue({});
-
-      void command.waitForUserInput(state, null, mockView);
+    it('should not call dispatch when dispatch is null', async () => {
+      await command.waitForUserInput(state, null, mockView);
 
       expect(mockDispatch).not.toHaveBeenCalled();
     });
 
-    it('should create popup with correct props and options', () => {
-      const mockPopUp: PopUpHandle = {
-        close: jest.fn(),
-        update: jest.fn(),
-      };
-      (createPopUp as jest.Mock).mockReturnValue(mockPopUp);
+    it('should prompt via the host and resolve with its value', async () => {
+      const closeValue = { src: 'test.jpg' };
+      mockPromptImageUrl.mockResolvedValueOnce(closeValue);
 
-      void command.waitForUserInput(state, mockDispatch, mockView);
-
-      expect(createPopUp).toHaveBeenCalledWith(
-        undefined,
-        {runtime: mockView.runtime},
-        {
-          modal: true,
-          onClose: expect.any(Function),
-        }
-      );
-    });
-
-    it('should handle popup onClose callback and resolve promise', async () => {
-      let onCloseCallback: ((val: unknown) => void) | undefined;
-      (createPopUp as jest.Mock).mockImplementation(
-        (_editor, _props, options) => {
-          onCloseCallback = options.onClose;
-          return {
-            close: jest.fn(),
-            update: jest.fn(),
-          } as PopUpHandle;
-        }
+      const result = await command.waitForUserInput(
+        state,
+        mockDispatch,
+        mockView
       );
 
-      const promise = command.waitForUserInput(state, mockDispatch, mockView);
-
-      // Simulate popup close
-      const closeValue = {src: 'test.jpg'};
-      onCloseCallback?.(closeValue);
-
-      const result = await promise;
+      expect(mockPromptImageUrl).toHaveBeenCalled();
       expect(result).toEqual(closeValue);
-      expect(command._popUp).toBeUndefined();
+      expect(command._pending).toBe(false);
     });
 
-    it('should handle null view', () => {
-      (createPopUp as jest.Mock).mockReturnValue({
-        close: jest.fn(),
-        update: jest.fn(),
-      });
+    it('should handle null view', async () => {
+      await command.waitForUserInput(state, mockDispatch, null);
 
-      void command.waitForUserInput(state, mockDispatch, null);
-
-      expect(createPopUp).toHaveBeenCalledWith(
-        undefined,
-        {runtime: null},
-        expect.any(Object)
-      );
+      expect(mockPromptImageUrl).toHaveBeenCalled();
     });
   });
 
@@ -460,14 +433,14 @@ describe('ImageSourceCommand', () => {
     it('should return original transaction when enhanced_table_figure node type is missing', () => {
       const minimalSchema = new Schema({
         nodes: {
-          doc: {content: 'paragraph+'},
+          doc: { content: 'paragraph+' },
           paragraph: {
             content: 'text*',
             group: 'block',
             toDOM: () => ['p', 0],
-            parseDOM: [{tag: 'p'}],
+            parseDOM: [{ tag: 'p' }],
           },
-          text: {group: 'inline'},
+          text: { group: 'inline' },
         },
       });
 
@@ -486,39 +459,39 @@ describe('ImageSourceCommand', () => {
     it('should return original transaction when image node type is missing', () => {
       const schemaWithoutImage = new Schema({
         nodes: {
-          doc: {content: 'block+'},
+          doc: { content: 'block+' },
           paragraph: {
             content: 'inline*',
             group: 'block',
             toDOM: () => ['p', 0],
-            parseDOM: [{tag: 'p'}],
+            parseDOM: [{ tag: 'p' }],
           },
-          text: {group: 'inline'},
+          text: { group: 'inline' },
           enhanced_table_figure: {
             content: 'enhanced_table_figure_body enhanced_table_figure_capco',
             group: 'block',
             attrs: {
-              figureType: {default: 'figure'},
-              orientation: {default: 'landscape'},
+              figureType: { default: 'figure' },
+              orientation: { default: 'landscape' },
             },
             toDOM: () => ['div', 0],
-            parseDOM: [{tag: 'div'}],
+            parseDOM: [{ tag: 'div' }],
           },
           enhanced_table_figure_image: {
             content: 'inline?',
             group: 'block',
             toDOM: () => ['div', 0],
-            parseDOM: [{tag: 'div'}],
+            parseDOM: [{ tag: 'div' }],
           },
           enhanced_table_figure_body: {
             content: 'enhanced_table_figure_image',
             toDOM: () => ['div', 0],
-            parseDOM: [{tag: 'div'}],
+            parseDOM: [{ tag: 'div' }],
           },
           enhanced_table_figure_capco: {
             content: 'text*',
             toDOM: () => ['div', 0],
-            parseDOM: [{tag: 'div'}],
+            parseDOM: [{ tag: 'div' }],
           },
         },
       });
@@ -545,59 +518,59 @@ describe('ImageSourceCommand', () => {
       // Create a schema where paragraph creation might fail
       const customSchema = new Schema({
         nodes: {
-          doc: {content: 'block+'},
+          doc: { content: 'block+' },
           paragraph: {
             content: 'text*',
             group: 'block',
             toDOM: () => ['p', 0],
-            parseDOM: [{tag: 'p'}],
+            parseDOM: [{ tag: 'p' }],
           },
-          text: {group: 'inline'},
+          text: { group: 'inline' },
           image: {
             inline: true,
             attrs: {
-              src: {default: ''},
-              alt: {default: ''},
-              simpleImg: {default: 'false'},
-              cropData: {default: null},
+              src: { default: '' },
+              alt: { default: '' },
+              simpleImg: { default: 'false' },
+              cropData: { default: null },
             },
             group: 'inline',
             toDOM: (node) => ['img', node.attrs],
-            parseDOM: [{tag: 'img'}],
+            parseDOM: [{ tag: 'img' }],
           },
           enhanced_table_figure: {
             content: 'enhanced_table_figure_body enhanced_table_figure_capco',
             group: 'block',
             attrs: {
-              figureType: {default: 'figure'},
-              orientation: {default: 'landscape'},
+              figureType: { default: 'figure' },
+              orientation: { default: 'landscape' },
             },
             toDOM: () => ['div', 0],
-            parseDOM: [{tag: 'div'}],
+            parseDOM: [{ tag: 'div' }],
           },
           enhanced_table_figure_image: {
             content: 'inline?',
             group: 'block',
             toDOM: () => ['div', 0],
-            parseDOM: [{tag: 'div'}],
+            parseDOM: [{ tag: 'div' }],
           },
           enhanced_table_figure_body: {
             content: 'enhanced_table_figure_image',
             toDOM: () => ['div', 0],
-            parseDOM: [{tag: 'div'}],
+            parseDOM: [{ tag: 'div' }],
           },
           enhanced_table_figure_capco: {
             content: 'text*',
             toDOM: () => ['div', 0],
-            parseDOM: [{tag: 'div'}],
+            parseDOM: [{ tag: 'div' }],
           },
         },
       });
 
       // Mock createAndFill to return null
-      jest
-        .spyOn(customSchema.nodes.paragraph, 'createAndFill')
-        .mockReturnValue(null);
+      vi.spyOn(customSchema.nodes.paragraph, 'createAndFill').mockReturnValue(
+        null
+      );
 
       const customState = EditorState.create({
         doc: customSchema.node('doc', null, [customSchema.node('paragraph')]),

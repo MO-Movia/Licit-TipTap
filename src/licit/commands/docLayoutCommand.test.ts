@@ -3,12 +3,12 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState } from 'prosemirror-state';
+import { EditorState } from '@tiptap/pm/state';
 import DocLayoutCommand from './docLayoutCommand';
-import { EditorView } from 'prosemirror-view';
-import { Editor } from '@tiptap/react';
-import { Schema } from 'prosemirror-model';
-import { Transform } from 'prosemirror-transform';
+import { EditorView } from '@tiptap/pm/view';
+import { Editor } from '@tiptap/core';
+import { Schema } from '@tiptap/pm/model';
+import { Transform } from '@tiptap/pm/transform';
 import { UICommand } from '../../core';
 
 describe('DocLayoutCommand', () => {
@@ -80,7 +80,7 @@ describe('DocLayoutCommand', () => {
       schema: mySchema,
       selection: {},
       tr: {
-        setSelection: jest.fn().mockReturnThis(),
+        setSelection: vi.fn().mockReturnThis(),
       },
     };
 
@@ -97,27 +97,26 @@ describe('DocLayoutCommand', () => {
       doc: {},
     } as unknown as EditorState);
 
-    doclayoutcommand._popUp.close('my Val');
     expect(test).toBeDefined();
   });
   it('should handle waitForUserInput with popup', () => {
-    doclayoutcommand._popUp = {};
+    doclayoutcommand._pending = true;
     const test = doclayoutcommand.waitForUserInput({
       doc: {},
     } as unknown as EditorState);
     expect(test).toBeDefined();
   });
   it('should handle executeWithUserInput', () => {
-    doclayoutcommand._popUp = {};
+    doclayoutcommand._pending = true;
     const test = doclayoutcommand.executeWithUserInput(
       {
         tr: {
           setSelection: () => {
             return {
               doc: mockState.doc,
-              step: jest.fn().mockReturnValue({
+              step: vi.fn().mockReturnValue({
                 doc: mockState.doc,
-                step: jest.fn().mockReturnValue({}),
+                step: vi.fn().mockReturnValue({}),
               }),
             };
           },
@@ -135,7 +134,7 @@ describe('DocLayoutCommand', () => {
   });
 
   it('should return tr if doc is empty', () => {
-    doclayoutcommand._popUp = {};
+    doclayoutcommand._pending = true;
     const test = doclayoutcommand.executeWithUserInput(
       {
         tr: {

@@ -3,12 +3,12 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import React from 'react';
+import type { EditorView } from '@tiptap/pm/view';
 
 import {VideoSourceCommand} from './VideoSourceCommand';
-import {VideoEditor} from './ui/VideoEditor';
-import {EditorState} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
+import { getUiHost } from '../../licit/uiHost';
+import {EditorState} from '@tiptap/pm/state';
+import {Transform} from '@tiptap/pm/transform';
 
 export class VideoFromURLCommand extends VideoSourceCommand {
   renderLabel() {
@@ -23,8 +23,16 @@ export class VideoFromURLCommand extends VideoSourceCommand {
     return tr;
   }
 
-  getEditor(): typeof React.Component {
-    return VideoEditor;
+  /**
+   * Prompts for a video id/src through the host UI.
+   * @param view - The editor view.
+   * @returns The prompt result.
+   */
+  promptUserInput(view?: EditorView): Promise<unknown> {
+    return (
+      getUiHost(view?.state)?.promptVideo?.({}) ??
+      Promise.resolve(undefined)
+    );
   }
 
   executeCustomStyleForTable(

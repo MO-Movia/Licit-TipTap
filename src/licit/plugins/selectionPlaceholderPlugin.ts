@@ -3,9 +3,9 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState, Plugin, PluginKey, Transaction } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
-import { Decoration, DecorationSet } from 'prosemirror-view';
+import { EditorState, Plugin, PluginKey, Transaction } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
 const PLACE_HOLDER_ID = { name: 'SelectionPlaceholderPlugin' };
 
@@ -31,7 +31,7 @@ const SPEC = {
         const deco = Decoration.inline(
           action.add.from,
           action.add.to,
-          { class: 'czi-selection-placeholder' },
+          { class: 'ltt-selection-placeholder' },
           { id: PLACE_HOLDER_ID }
         );
         decorationSet = decorationSet.add(tr.doc, [deco]);

@@ -3,17 +3,15 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Node, DOMOutputSpec } from 'prosemirror-model';
+import { Node } from '@tiptap/core';
+import type { DOMOutputSpec, Node as PMNode } from '@tiptap/pm/model';
 
 import { ATTRIBUTE_LIST_STYLE_TYPE } from './listItemNodeSpec';
-import { LIST_ITEM } from '../../commands';
+import { LIST_ITEM, ORDERED_LIST } from '../../commands/NodeNames';
 import {
   ATTRIBUTE_INDENT,
   MIN_INDENT_LEVEL,
-  RESERVED_STYLE_NONE,
 } from './paragraphNodeSpec';
-
-import type { NodeSpec } from 'prosemirror-model';
 
 export const ATTRIBUTE_COUNTER_RESET = 'data-counter-reset';
 export const ATTRIBUTE_FOLLOWING = 'data-following';
@@ -28,119 +26,87 @@ type Attrstype = {
 };
 const AUTO_LIST_STYLE_TYPES = ['decimal', 'lower-alpha', 'lower-roman'];
 
-const OrderedListNodeSpec: NodeSpec = {
-  attrs: {
-    id: { default: null },
-    counterReset: { default: null },
-    indent: { default: MIN_INDENT_LEVEL },
-    following: { default: null },
-    listStyleType: { default: null },
-    name: { default: null },
-    start: { default: 1 },
-    type: { default: 'decimal' }
-  },
-  group: 'block',
-  content: LIST_ITEM + '+',
-  parseDOM: [
-    {
-      tag: 'ol',
-      getAttrs(dom: HTMLElement): Attrstype {
-        const listStyleType = dom.getAttribute(ATTRIBUTE_LIST_STYLE_TYPE);
-        const counterReset =
-          dom.getAttribute(ATTRIBUTE_COUNTER_RESET) || undefined;
+function getAttrs(dom: HTMLElement): Attrstype {
+  const listStyleType = dom.getAttribute(ATTRIBUTE_LIST_STYLE_TYPE);
+  const counterReset = dom.getAttribute(ATTRIBUTE_COUNTER_RESET) || undefined;
 
-        const start = dom.hasAttribute('start')
-          ? Number.parseInt(dom.getAttribute('start'), 10)
-          : 1;
+  const start = dom.hasAttribute('start')
+    ? Number.parseInt(dom.getAttribute('start'), 10)
+    : 1;
 
-        const indent = dom.hasAttribute(ATTRIBUTE_INDENT)
-          ? Number.parseInt(dom.getAttribute(ATTRIBUTE_INDENT), 10)
-          : MIN_INDENT_LEVEL;
+  const indent = dom.hasAttribute(ATTRIBUTE_INDENT)
+    ? Number.parseInt(dom.getAttribute(ATTRIBUTE_INDENT), 10)
+    : MIN_INDENT_LEVEL;
 
-        const name = dom.getAttribute('name') || undefined;
+  const name = dom.getAttribute('name') || undefined;
 
-        const following = dom.getAttribute(ATTRIBUTE_FOLLOWING) || undefined;
-        const type = dom.getAttribute('type') || undefined;
+  const following = dom.getAttribute(ATTRIBUTE_FOLLOWING) || undefined;
+  const type = dom.getAttribute('type') || undefined;
 
-        return {
-          counterReset,
-          following,
-          indent,
-          listStyleType,
-          name,
-          start,
-          type,
-        };
-      },
-    },
-  ],
-  toDOM(node: Node): DOMOutputSpec {
-    const {
-      start,
-      indent,
-      listStyleType,
-      counterReset,
-      following,
-      name,
-      type,
-    } = node.attrs;
-    const attrs = {
-      [ATTRIBUTE_INDENT]: indent,
-    };
+  return {
+    counterReset,
+    following,
+    indent,
+    listStyleType,
+    name,
+    start,
+    type,
+  };
+}
 
-    if (counterReset === 'none') {
-      attrs[ATTRIBUTE_COUNTER_RESET] = counterReset;
-    }
+function toDOM(node: PMNode): DOMOutputSpec {
+  const {
+    start,
+    indent,
+    listStyleType,
+    counterReset,
+    following,
+    name,
+    type,
+  } = node.attrs;
+  const attrs = {
+    [ATTRIBUTE_INDENT]: indent,
+  };
 
-    if (following) {
-      attrs[ATTRIBUTE_FOLLOWING] = following;
-    }
+  if (counterReset === 'none') {
+    attrs[ATTRIBUTE_COUNTER_RESET] = counterReset;
+  }
 
-    if (listStyleType) {
-      attrs[ATTRIBUTE_LIST_STYLE_TYPE] = listStyleType;
-    }
+  if (following) {
+    attrs[ATTRIBUTE_FOLLOWING] = following;
+  }
 
-    if (start !== 1) {
-      attrs['start'] = start;
-    }
+  if (listStyleType) {
+    attrs[ATTRIBUTE_LIST_STYLE_TYPE] = listStyleType;
+  }
 
-    if (name) {
-      attrs['name'] = name;
-    }
-    let htmlListStyleType = listStyleType;
+  if (start !== 1) {
+    attrs['start'] = start;
+  }
 
-    if (!htmlListStyleType || htmlListStyleType === 'decimal') {
-      htmlListStyleType =
-        AUTO_LIST_STYLE_TYPES[indent % AUTO_LIST_STYLE_TYPES.length];
-    }
+  if (name) {
+    attrs['name'] = name;
+  }
+  let htmlListStyleType = listStyleType;
 
-    const cssCounterName = `czi-counter-${indent}`;
-    const counterIsLinked = counterReset === 'none' || !!following;
+  if (!htmlListStyleType || htmlListStyleType === 'decimal') {
+    htmlListStyleType =
+      AUTO_LIST_STYLE_TYPES[indent % AUTO_LIST_STYLE_TYPES.length];
+  }
 
-    if ('x.x.x' === type) {
-      if (RESERVED_STYLE_NONE === node.attrs.styleName) {
-        attrs['style'] = buildStyleClassEx(
-          cssCounterName,
-          counterIsLinked,
-          htmlListStyleType,
-          start
-        );
-      } else {
-        attrs['style'] = buildStyleClass(indent, node.attrs.start);
-      }
-    } else {
-      attrs['style'] = buildStyleClassEx(
-        cssCounterName,
-        counterIsLinked,
-        htmlListStyleType,
-        start
-      );
-    }
-    attrs['type'] = type;
+  const cssCounterName = `ltt-counter-${indent}`;
+  const counterIsLinked = counterReset === 'none' || !!following;
 
-    return ['ol', attrs, 0];
-  },
-};
+  attrs['style'] = buildStyleClassEx(
+    cssCounterName,
+    counterIsLinked,
+    htmlListStyleType,
+    start
+  );
+  attrs['type'] = type;
+
+  return ['ol', attrs, 0];
+}
 
 function buildStyleClassEx(
   cssCounterName: string,
@@ -149,21 +115,48 @@ function buildStyleClassEx(
   start: number
 ): string {
   return (
-    `--czi-counter-name: ${cssCounterName};` +
-    `--czi-counter-reset: ${following ? 'none' : start - 1};` +
-    `--czi-list-style-type: ${htmlListStyleType}`
+    `--ltt-counter-name: ${cssCounterName};` +
+    `--ltt-counter-reset: ${following ? 'none' : start - 1};` +
+    `--ltt-list-style-type: ${htmlListStyleType}`
   );
 }
 
-function buildStyleClass(indent, start) {
-  const cssCounterName = `czi-counter-${indent}`;
-  let cssCounterReset = `czi-counter-${indent} ${start - 1} `;
-  for (let index = 0; index < indent; index++) {
-    cssCounterReset += `czi-counter-${index} 1 `;
-  }
-  return (
-    `--czi-counter-name: ${cssCounterName};` +
-    `counter-reset: ${cssCounterReset};`
-  );
-}
-export default OrderedListNodeSpec;
+// TipTap Node Definition
+const OrderedListNode = Node.create({
+  name: ORDERED_LIST,
+
+  group: 'block',
+
+  content: LIST_ITEM + '+',
+
+  addAttributes() {
+    // Attribute values are parsed exclusively by the `parseHTML` rules'
+    // `getAttrs`; `parseHTML: () => null` keeps TipTap from additionally
+    // reading `getAttribute(<name>)`, which the legacy spec never did.
+    return {
+      id: { default: null, parseHTML: () => null },
+      counterReset: { default: null, parseHTML: () => null },
+      indent: { default: MIN_INDENT_LEVEL, parseHTML: () => null },
+      following: { default: null, parseHTML: () => null },
+      listStyleType: { default: null, parseHTML: () => null },
+      name: { default: null, parseHTML: () => null },
+      start: { default: 1, parseHTML: () => null },
+      type: { default: 'decimal', parseHTML: () => null },
+    };
+  },
+
+  parseHTML() {
+    return [
+      {
+        tag: 'ol',
+        getAttrs,
+      },
+    ];
+  },
+
+  renderHTML({ node }) {
+    return toDOM(node);
+  },
+});
+
+export default OrderedListNode;

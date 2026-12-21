@@ -3,17 +3,19 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Fragment, Node, Schema } from 'prosemirror-model';
+import { Fragment, Node, Schema } from '@tiptap/pm/model';
 import {
   EditorState,
   NodeSelection,
   TextSelection,
   Selection,
   Transaction,
-} from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
-import { UICommand } from '../../core';
-import { Transform } from 'prosemirror-transform';
+} from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
+import { resolvePromptAnchor, UICommand } from '../../core';
+import { getUiHost } from '../../licit/uiHost';
+import type { TableGridSizeEditorState } from '../../licit/commands/tableInsertCommand';
+import { Transform } from '@tiptap/pm/transform';
 import {
   PARAGRAPH,
   TABLE,
@@ -30,14 +32,18 @@ import {
   DEFAULT_TABLE_STYLE_NAME,
   TABLE_STYLE_NAME_ATTRIBUTE,
 } from '../../licit/extensions/tableEx/tableStyle';
+import { canNodeTypeReplaceBlockAt } from '../../utils/utils/canNodeTypeReplaceBlock';
 
 export class EnhancedTableCommands extends UICommand {
   // image,table
   _nodeType: string;
+  _withLandscapeSection: boolean;
+  _pending = false;
 
-  constructor(type: string) {
+  constructor(type: string, options?: { withLandscapeSection?: boolean }) {
     super();
     this._nodeType = type;
+    this._withLandscapeSection = !!options?.withLandscapeSection;
   }
   executeCustom(_state: EditorState, tr: Transform, _from: number, _to: number): Transform {
     return tr;
@@ -51,19 +57,50 @@ export class EnhancedTableCommands extends UICommand {
     return this.__isEnabled(state, view);
   };
 
-  execute = (
+  waitForUserInput = (
     state: EditorState,
-    dispatch?: (tr: Transaction) => void,
-    view?: EditorView
+    _dispatch: (tr: Transform) => void,
+    view: EditorView,
+    event: Event
+  ): Promise<unknown> => {
+    if (this._nodeType !== 'table' || this._pending) {
+      return Promise.resolve(undefined);
+    }
+    const anchor = resolvePromptAnchor(event);
+    if (!anchor) {
+      // Programmatic invocation without a UI event — keep the legacy 3×3
+      // default since there is nothing to anchor a prompt to.
+      return Promise.resolve({ rows: 3, cols: 3 });
+    }
+    const ui = getUiHost(view?.state ?? state);
+    if (!ui?.promptTableGrid) {
+      // No size-prompt surface — keep the legacy 3×3 default.
+      return Promise.resolve({ rows: 3, cols: 3 });
+    }
+    this._pending = true;
+    return ui.promptTableGrid({ anchor }).finally(() => {
+      this._pending = false;
+    });
+  };
+
+  executeWithUserInput = (
+    state: EditorState,
+    dispatch?: (tr: Transform) => void,
+    view?: EditorView,
+    inputs?: TableGridSizeEditorState
   ): boolean => {
-    if (dispatch) {
-      const { schema } = state;
-      let { tr } = state;
-      if (this._nodeType === 'table') {
-        tr = this.insertEnhancedTableFigure(tr, schema, state);
+    if (!inputs || !this.__isEnabled(state, view)) {
+      return false;
+    }
 
-      }
-
+    if (dispatch && this._nodeType === 'table') {
+      const tr = this.insertEnhancedTableFigure(
+        state.tr,
+        state.schema,
+        state,
+        inputs.rows,
+        inputs.cols
+      );
       dispatch(tr);
       view?.focus();
     }
@@ -71,38 +108,52 @@ export class EnhancedTableCommands extends UICommand {
     return true;
   };
 
-  waitForUserInput = (
-    _state: EditorState,
-    _dispatch: (tr: Transform) => void,
-    _view: EditorView,
-    _event: React.SyntheticEvent<Element, Event>
-  ): Promise<undefined> => {
-    return Promise.resolve(undefined);
-  };
-
-  executeWithUserInput = (
-    _state: EditorState,
-    _dispatch: (tr: Transform) => void,
-    _view: EditorView,
-    _inputs: string
-  ): boolean => {
-    return false;
-  };
-
   cancel(): void {
     return null;
   }
 
-  __isEnabled = (_state: EditorState, _view?: EditorView): boolean => {
-    return true;
+  __isEnabled = (state: EditorState, _view?: EditorView): boolean => {
+    if (this._withLandscapeSection && !state.schema.nodes[LANDSCAPE_SECTION]) {
+      return false;
+    }
+    if (
+      this._withLandscapeSection &&
+      isSelectionInsideLandscapeSection(state)
+    ) {
+      return false;
+    }
+    // The figure is a block node; refuse when the block containing the
+    // selection lives in a parent that cannot hold it (e.g.
+    // enhanced_table_figure_notes), so insertion cannot escape that
+    // boundary via replacement fitting.
+    const insertType = this._withLandscapeSection
+      ? state.schema.nodes[LANDSCAPE_SECTION]
+      : state.schema.nodes[ENHANCED_TABLE_FIGURE];
+    if (!insertType) {
+      return false;
+    }
+    return canNodeTypeReplaceBlockAt(
+      state.doc,
+      state.selection.from,
+      insertType
+    );
   };
 
   // Command to insert the entire Enhanced Table/Figure node
   insertEnhancedTableFigure(
     tr: Transaction,
     schema: Schema,
-    state?: EditorState
+    state?: EditorState,
+    rows = 3,
+    cols = 3
   ): Transaction {
+    if (
+      this._withLandscapeSection &&
+      isResolvedPosInsideLandscapeSection(tr.selection.$from)
+    ) {
+      return tr;
+    }
+
     const { selection } = tr;
     const { from, to } = selection;
     if (from !== to) {
@@ -115,9 +166,15 @@ export class EnhancedTableCommands extends UICommand {
       return tr;
     }
 
-    // Create the body with a 3×3 table.
+    const insertType = this._withLandscapeSection
+      ? schema.nodes[LANDSCAPE_SECTION] || figureNodeType
+      : figureNodeType;
+    if (!canNodeTypeReplaceBlockAt(tr.doc, from, insertType)) {
+      return tr;
+    }
+
     const bodyType = schema.nodes.enhanced_table_figure_body;
-    const tableNode = this.createBlueTable(schema, 3, 3);
+    const tableNode = this.createBlueTable(schema, rows, cols);
     const eicTableType = schema.nodes[ENHANCED_TABLE_FIGURE_TABLE];
     if (!bodyType || !tableNode || !eicTableType) {
       return tr;
@@ -134,9 +191,11 @@ export class EnhancedTableCommands extends UICommand {
     // Assemble the composite in the order: [body, (notes optional), capco]
     const content = Fragment.fromArray([bodyNode, capcoNode]);
     const figureNode = figureNodeType.create({ figureType: 'table', orientation: 'landscape' }, content);
+    const insertNode =
+      this._wrapInLandscapeSection(schema, figureNode) ?? figureNode;
 
     // Insert the figure node at the current selection.
-    tr = tr.insert(from, figureNode);
+    tr = tr.insert(from, insertNode);
     if (state) {
       applyTableStyle(
         state,
@@ -149,12 +208,33 @@ export class EnhancedTableCommands extends UICommand {
 
     const para = schema.nodes.paragraph.createAndFill();
     if (para) {
-      const after = from + figureNode.nodeSize;
+      const after = from + insertNode.nodeSize;
       tr = tr.insert(after, para);
       tr = tr.setSelection(TextSelection.create(tr.doc, after + 1));
     }
 
     return tr;
+  }
+
+  /**
+   * Wraps the figure in a `landscape_section` when the command was created
+   * with `withLandscapeSection` — mirrors the legacy "Landscape Table" /
+   * "Landscape Figure" menu entries.
+   * @param schema - The editor schema.
+   * @param figureNode - The assembled figure node.
+   * @returns The wrapped node, or `null` when wrapping does not apply.
+   */
+  _wrapInLandscapeSection(schema: Schema, figureNode: Node): Node | null {
+    if (!this._withLandscapeSection) {
+      return null;
+    }
+
+    const landscapeType = schema.nodes[LANDSCAPE_SECTION];
+    if (!landscapeType) {
+      return null;
+    }
+
+    return landscapeType.create(null, figureNode);
   }
 
 
@@ -206,7 +286,7 @@ export function addNotesCommand(
   let notesExists = false;
   const children = [];
   const paragraph = schema.nodes.paragraph.create(
-    { styleName: 'Normal' },
+    { styleName: DEFAULT_TABLE_STYLE_NAME },
     schema.text('\u200B') // optional placeholder
   );
 
@@ -435,4 +515,27 @@ function selectConvertedFigure(
   return tr
     .setSelection(NodeSelection.create(tr.doc, figurePos))
     .scrollIntoView();
+}
+
+/**
+ * Whether the selection sits inside a `landscape_section` ancestor.
+ * @param state - The editor state.
+ * @returns True when a landscape section wraps the selection.
+ */
+function isSelectionInsideLandscapeSection(state: EditorState): boolean {
+  return isResolvedPosInsideLandscapeSection(state.selection.$from);
+}
+
+/**
+ * Whether a resolved position sits inside a `landscape_section` ancestor.
+ * @param $from - The resolved selection head.
+ * @returns True when a landscape section wraps the position.
+ */
+function isResolvedPosInsideLandscapeSection($from: Selection['$from']): boolean {
+  for (let depth = $from.depth; depth > 0; depth--) {
+    if ($from.node(depth).type.name === LANDSCAPE_SECTION) {
+      return true;
+    }
+  }
+  return false;
 }

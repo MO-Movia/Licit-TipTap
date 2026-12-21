@@ -3,8 +3,8 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Node as ProseMirrorNode, Schema } from 'prosemirror-model';
-import { EditorState } from 'prosemirror-state';
+import { Node as ProseMirrorNode, Schema } from '@tiptap/pm/model';
+import { EditorState } from '@tiptap/pm/state';
 import { normalizeLegacyEnhancedTableFigureBodies } from './EnhancedTableNormalizer';
 
 const schema = new Schema({
@@ -33,8 +33,7 @@ const schema = new Schema({
       isolating: true,
     },
     enhanced_table_figure_body: {
-      content:
-        '(enhanced_table_figure_table | enhanced_table_figure_image)',
+      content: '(enhanced_table_figure_table | enhanced_table_figure_image)',
     },
     enhanced_table_figure_notes: { content: 'paragraph+', group: 'block' },
     enhanced_table_figure_capco: { content: 'inline*', group: 'block' },
@@ -142,10 +141,7 @@ describe('normalizeLegacyEnhancedTableFigureBodies', () => {
 });
 
 function imageParagraph(src: string): ProseMirrorNode {
-  return schema.nodes.paragraph.create(
-    {},
-    schema.nodes.image.create({ src })
-  );
+  return schema.nodes.paragraph.create({}, schema.nodes.image.create({ src }));
 }
 
 function eicTable(): ProseMirrorNode {

@@ -3,10 +3,12 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Node, DOMOutputSpec } from 'prosemirror-model';
+import { Node, DOMOutputSpec } from '@tiptap/pm/model';
+import type { EditorState } from '@tiptap/pm/state';
 import type { KeyValuePair } from './Constants';
-import { toCSSLineSpacing } from '../../commands';
+import { getLineSpacingValue, toCSSLineSpacing } from '../../commands/ui/toCSSLineSpacing';
 import {
+  RESERVED_STYLE_NONE,
   RESERVED_STYLE_NONE_NUMBERING,
 } from './customStyleConstants';
 export {
@@ -14,7 +16,12 @@ export {
   RESERVED_STYLE_NONE_NUMBERING,
 } from './customStyleConstants';
 
-import { getCustomStyleByName, getHidenumberingFlag } from './customStyle';
+import {
+  getCustomStyleByName,
+  getHidenumberingFlag,
+  isCustomStyleNumberingHidden,
+} from './customStyle';
+import type { CustomStyleSource } from './customStyle';
 
 // This assumes that every 36pt maps to one indent level.
 export const ATTRIBUTE_PREFIX = 'prefix';
@@ -34,7 +41,8 @@ export const HIDE_STYLE_LEVEL = 'hide-style-level';
 export const ATTRIBUTE_BULLET_SYMBOL = 'data-bullet-symbol';
 export const ATTRIBUTE_SHOW_SYMBOL = 'data-show-bullet';
 export const ATTRIBUTE_BULLET_COLOR = 'data-bullet-color';
-const cssVal = new Set(['', '0%', '0pt', '0px']);
+export const ATTRIBUTE_STYLE_NAME = 'data-style-name';
+export const ATTRIBUTE_RESET = 'reset';
 /*
 Symbols are grabbed from
 https://en.wikipedia.org/wiki/List_of_Unicode_characters
@@ -49,73 +57,55 @@ export const BULLET_POINTS = [
   { key: '272A272A', symbol: '✪✪ ', color: '#0000FF' },
 ];
 
-export const EMPTY_CSS_VALUE = cssVal;
-
 // Always append to base calls.
 const STYLENAME = 'styleName';
+const MAX_COUNTER_LEVEL = 10;
+const LIST_COUNTER_FAMILY = 'L';
+const STYLE_COUNTER_FAMILY = 'C';
+const FIGURE_COUNTER = 'F1';
+const TABLE_COUNTER = 'D1';
 
 type toDOMFn = (node: Node) => DOMOutputSpec;
 type getAttrsFn = (p: Node | string | HTMLElement) => KeyValuePair;
 
-function getInlineStyleProperty(
-  dom: HTMLElement,
-  propertyName: string
-): string | null {
-  const inlineStyle = dom.getAttribute('style') || '';
-  if (!inlineStyle) {
-    return null;
-  }
+type BulletDetails = { symbol: string; color: string };
 
-  const escapedProperty = propertyName.replaceAll(
-    /[.*+?^${}()|[\]\\]/g,
-    String.raw`\$&`
-  );
-  const regexp = new RegExp(String.raw`(?:^|;)\s*${escapedProperty}\s*:\s*([^;]+)`, 'i');
-  const match = regexp.exec(inlineStyle);
-  if (!match?.[1]) {
-    return null;
-  }
+type StyleDOMData = {
+  /** Inline CSS declarations for the <p> element. */
+  css: string[];
+  /** Resolved counter/numbering level (0 = not numbered). */
+  styleLevel: number;
+  isListStyle: boolean;
+  prefix: string;
+  numberingStyle: string;
+  tot: boolean;
+  tof: boolean;
+  hideNumbering: boolean;
+  hideCapco?: boolean;
+  contNumber?: boolean;
+  bulletDetails?: BulletDetails;
+  /** Toggle decorations the style applies (negation CSS targets these). */
+  decorations: Record<string, boolean>;
+  /** Style-provided indent level, emitted as `data-indent` when the
+   * paragraph `indent` attr is unset. */
+  styleIndent?: string | number;
+};
 
-  const value = match[1].trim();
-  return value || null;
-}
-
-function resolveMarginValue(dom: HTMLElement, cssProperty: string): string | null {
-  const fromStyleMap: Record<string, string> = {
-    'margin-top': dom.style.marginTop,
-    'margin-bottom': dom.style.marginBottom,
-    'margin-left': dom.style.marginLeft,
-    'margin-right': dom.style.marginRight,
+function createStyleData(): StyleDOMData {
+  return {
+    css: [],
+    styleLevel: 0,
+    isListStyle: false,
+    prefix: '',
+    numberingStyle: '',
+    tot: false,
+    tof: false,
+    hideNumbering: false,
+    hideCapco: undefined,
+    contNumber: undefined,
+    bulletDetails: undefined,
+    decorations: {},
   };
-  const fromStyle = fromStyleMap[cssProperty] ?? '';
-  if (fromStyle) {
-    return fromStyle;
-  }
-
-  const attrNameMap: Record<string, string> = {
-    'margin-top': 'marginTop',
-    'margin-bottom': 'marginBottom',
-    'margin-left': 'marginLeft',
-    'margin-right': 'marginRight',
-  };
-  const attrName = attrNameMap[cssProperty] ?? cssProperty;
-
-  const value =
-    getInlineStyleProperty(dom, cssProperty) ??
-    dom.getAttribute(cssProperty) ??
-    dom.getAttribute(attrName) ??
-    null;
-
-  return normalizeMarginValue(value);
-}
-
-function normalizeMarginValue(value: string | null): string | null {
-  if (!value) {
-    return value;
-  }
-
-  const normalized = /^(-?\d+)\.00(pt|px|%)$/i.exec(value);
-  return normalized ? `${normalized[1]}${normalized[2]}` : value;
 }
 
 function getAttrs(base: getAttrsFn | undefined, dom: HTMLElement) {
@@ -123,124 +113,158 @@ function getAttrs(base: getAttrsFn | undefined, dom: HTMLElement) {
   if (!attrs) {
     return attrs;
   }
-  attrs[STYLENAME] = dom.getAttribute(STYLENAME);
-  const domMarginTop = resolveMarginValue(dom, 'margin-top');
-  if (
-    (attrs.marginTop === undefined ||
-      attrs.marginTop === null ||
-      attrs.marginTop === '') &&
-    domMarginTop
-  ) {
-    attrs.marginTop = domMarginTop;
-  }
-  const domMarginBottom = resolveMarginValue(dom, 'margin-bottom');
-  if (
-    (attrs.marginBottom === undefined ||
-      attrs.marginBottom === null ||
-      attrs.marginBottom === '') &&
-    domMarginBottom
-  ) {
-    attrs.marginBottom = domMarginBottom;
-  }
-  const domMarginLeft = resolveMarginValue(dom, 'margin-left');
-  if (
-    (attrs.marginLeft === undefined ||
-      attrs.marginLeft === null ||
-      attrs.marginLeft === '') &&
-    domMarginLeft
-  ) {
-    attrs.marginLeft = domMarginLeft;
-  }
-  const domMarginRight = resolveMarginValue(dom, 'margin-right');
-  if (
-    (attrs.marginRight === undefined ||
-      attrs.marginRight === null ||
-      attrs.marginRight === '') &&
-    domMarginRight
-  ) {
-    attrs.marginRight = domMarginRight;
-  }
+  // Read both the new `data-style-name` and the legacy `styleName` attr so
+  // previously serialized HTML keeps parsing.
+  attrs[STYLENAME] =
+    dom.getAttribute(ATTRIBUTE_STYLE_NAME) ?? dom.getAttribute(STYLENAME);
   return attrs;
 }
 
-function toDOM(base: toDOMFn | undefined, node: Node) {
-  const output = base(node);
-  output[1][STYLENAME] = node.attrs[STYLENAME];
-  const {
-    style,
-    styleLevel,
-    indentOverriden,
-    indentPosition,
-    bulletDetails,
-    isListStyle,
-    prefix,
-    numberingStyle,
-    hideNumbering,
-    hideCapco,
-    contNumber,
-    tot,
-    tof,
-  } = getStyle(node.attrs);
-  applyStyleDOMAttrs(output, style);
-  applyStyleLevelDOMAttrs(output, node, styleLevel, isListStyle);
-  applyIndentDOMAttrs(output, node, indentPosition, indentOverriden);
-  applyNumberingDOMAttrs(output, {
-    prefix,
-    numberingStyle,
-    tot,
-    tof,
-    hideNumbering,
-    hideCapco,
-    contNumber,
-  });
-  applyBulletDOMAttrs(output, bulletDetails);
+const CUSTOM_STYLE_DOM_ATTRIBUTES = [
+  ATTRIBUTE_PREFIX,
+  ATTRIBUTE_NUMBERING_STYLE,
+  ATTRIBUTE_TOT,
+  ATTRIBUTE_TOF,
+  ATTRIBUTE_HIDENUMBERING,
+  ATTRIBUTE_HIDECAPCO,
+  ATTRIBUTE_CONTNUMBER,
+  ATTRIBUTE_STYLE_LEVEL,
+  ATTRIBUTE_LIST_STYLE_LEVEL,
+  HIDE_STYLE_LEVEL,
+  ATTRIBUTE_BULLET_SYMBOL,
+  ATTRIBUTE_SHOW_SYMBOL,
+  ATTRIBUTE_BULLET_COLOR,
+  ATTRIBUTE_STYLE_NAME,
+  ATTRIBUTE_RESET,
+  ATTRIBUTE_INDENT,
+];
 
-  return output;
+/**
+ * Remove style-derived DOM attributes before recomputing them. Besides making
+ * serialization deterministic, this lets editor nodeViews re-resolve the same
+ * schema output against plugin state when the configured style list changes.
+ */
+function resetCustomStyleDOMAttrs(output: DOMOutputSpec, node: Node): void {
+  const attrs = output[1] as Record<string, unknown>;
+  for (const name of CUSTOM_STYLE_DOM_ATTRIBUTES) {
+    delete attrs[name];
+  }
+  for (const name of Object.keys(attrs)) {
+    if (name.startsWith('data-style-')) {
+      delete attrs[name];
+    }
+  }
+  delete attrs.style;
+
+  // `data-indent` is shared between the base paragraph spec (the explicit
+  // user override) and style resolution. Restore the base value; style-driven
+  // indentation is applied below only when no override exists.
+  if (node.attrs.indent) {
+    attrs[ATTRIBUTE_INDENT] = String(node.attrs.indent);
+  }
 }
 
-function applyStyleDOMAttrs(output: DOMOutputSpec, style: string) {
-  if (style) {
-    output[1].style = style;
+function hideNumberingForSource(source?: CustomStyleSource): boolean {
+  if (source && !Array.isArray(source)) {
+    if ('hideNumbering' in source && 'styles' in source) {
+      return Boolean(source.hideNumbering);
+    }
+    return isCustomStyleNumberingHidden(source as EditorState);
   }
+  return getHidenumberingFlag();
+}
+
+function toDOM(
+  base: toDOMFn | undefined,
+  node: Node,
+  source?: CustomStyleSource
+) {
+  const output = base(node);
+  resetCustomStyleDOMAttrs(output, node);
+  const styleName = node.attrs[STYLENAME];
+  if (styleName) {
+    output[1][ATTRIBUTE_STYLE_NAME] = styleName;
+  }
+
+  const data = getStyleDOMData(node, source);
+
+  if (data.css.length > 0) {
+    output[1].style = data.css.join('');
+  }
+
+  if (data.styleIndent !== undefined && data.styleIndent !== null) {
+    output[1][ATTRIBUTE_INDENT] = String(data.styleIndent);
+  }
+  applyStyleLevelDOMAttrs(output, node, data, hideNumberingForSource(source));
+  applyResetDOMAttr(output, node, data);
+  applyDecorationDOMAttrs(output, data.decorations);
+  applyNumberingDOMAttrs(output, {
+    prefix: data.prefix,
+    numberingStyle: data.numberingStyle,
+    tot: data.tot,
+    tof: data.tof,
+    hideNumbering: data.hideNumbering,
+    hideCapco: data.hideCapco,
+    contNumber: data.contNumber,
+  });
+  applyBulletDOMAttrs(output, data.bulletDetails);
+
+  return output;
 }
 
 function applyStyleLevelDOMAttrs(
   output: DOMOutputSpec,
   node: Node,
-  styleLevel: number,
-  isListStyle: boolean
+  data: StyleDOMData,
+  hideNumbering: boolean
 ) {
-  if (!styleLevel) {
+  if (!data.styleLevel) {
     return;
   }
 
-  if (isListStyle) {
+  if (data.isListStyle) {
     output[1][ATTRIBUTE_LIST_STYLE_LEVEL] =
-      node.attrs.indent === null ? styleLevel : node.attrs.indent + 1;
+      node.attrs.indent === null || node.attrs.indent === undefined
+        ? data.styleLevel
+        : Number(node.attrs.indent) + 1;
     return;
   }
 
-  output[1][ATTRIBUTE_STYLE_LEVEL] = String(styleLevel);
-  output[1][HIDE_STYLE_LEVEL] = getHidenumberingFlag();
+  output[1][ATTRIBUTE_STYLE_LEVEL] = String(data.styleLevel);
+  output[1][HIDE_STYLE_LEVEL] = hideNumbering;
 }
 
-function applyIndentDOMAttrs(
+/**
+ * Emit `reset="true"` on a numbered paragraph whose `reset` attr is set —
+ * the runtime stylesheet generates `[reset='true']` `counter-set` rules
+ * that re-seed the family counters. The base paragraph toDOM spreads raw
+ * node attrs, so a stray `reset` flag on a non-numbered paragraph is
+ * stripped here to keep the DOM meaningful.
+ */
+function applyResetDOMAttr(
   output: DOMOutputSpec,
   node: Node,
-  indentPosition: string,
-  indentOverriden: string
+  data: StyleDOMData
 ) {
-  if (indentPosition) {
-    output[1]['indentPosition'] = indentPosition;
+  if (
+    data.styleLevel &&
+    (node.attrs[ATTRIBUTE_RESET] === true ||
+      node.attrs[ATTRIBUTE_RESET] === 'true')
+  ) {
+    output[1][ATTRIBUTE_RESET] = 'true';
+  } else {
+    delete output[1][ATTRIBUTE_RESET];
   }
+}
 
-  if (node.attrs.overriddenIndent) {
-    output[1][ATTRIBUTE_INDENT] = String(node.attrs.overriddenIndentValue);
-    return;
-  }
-
-  if ('' !== indentOverriden) {
-    output[1][ATTRIBUTE_INDENT] = String(indentOverriden);
+function applyDecorationDOMAttrs(
+  output: DOMOutputSpec,
+  decorations: Record<string, boolean>
+) {
+  for (const key of Object.keys(decorations)) {
+    if (decorations[key]) {
+      output[1][`data-style-${key}`] = 'true';
+    }
   }
 }
 
@@ -290,7 +314,7 @@ function applyNumberingDOMAttrs(
 
 function applyBulletDOMAttrs(
   output: DOMOutputSpec,
-  bulletDetails?: { symbol: string; color: string }
+  bulletDetails?: BulletDetails
 ) {
   if (!bulletDetails?.symbol?.length) {
     return;
@@ -301,53 +325,57 @@ function applyBulletDOMAttrs(
   output[1][ATTRIBUTE_BULLET_COLOR] = bulletDetails.color || '#000000';
 }
 
-function getStyle(attrs) {
-  return getStyleEx(
-    attrs.align,
-    attrs.lineSpacing,
-    attrs.styleName,
-    attrs.marginTop,
-    attrs.marginBottom,
-    attrs.marginLeft,
-    attrs.marginRight
-    // attrs.indent
-  );
-}
+/**
+ * Emit the inline `counter-increment` / `counter-reset` declarations for a
+ * numbered paragraph.
+ *
+ * Semantics preserved from the old ltt-cust-style-numbered.css rules:
+ * - Every level-N paragraph increments `<fam><N>` and resets the FULL list of
+ *   deeper counters `<fam><N+1> … <fam><10>` (this keeps the
+ *   skipped-level-renders-0 behavior).
+ * - Level-1 paragraphs also reset the standalone `F1` (figure) and `D1`
+ *   (table/doc-level) counters, exactly like the old static rules.
+ * - `tof`/`tot` level-2 paragraphs increment `F1`/`D1` instead of the family
+ *   counter (`contNumber` suppresses the increment entirely).
+ */
+function applyCounterStyles(data: StyleDOMData, node: Node) {
+  if (!data.styleLevel) {
+    return;
+  }
 
-// [FS] IRAD-1202 2021-02-15
-function refreshCounters(styleLevel, isListStyle) {
-  let latestCounters = '';
-  let cssCounterReset = '';
-  let setCounterReset = false;
-  if (isListStyle) {
-    // set style counters in window variables,
-    // so that it is remapped later to add to document attribute via transaction.
-    for (let index = 1; index <= styleLevel; index++) {
-      const counterVar = 'set-cust-list-style-counter-' + index;
-      const setCounterVal = window[counterVar];
-      if (!setCounterVal) {
-        cssCounterReset += `L${index} `;
-        setCounterReset = true;
-      }
-      window[counterVar] = true;
+  if (data.tof || data.tot) {
+    const standalone = data.tof ? FIGURE_COUNTER : TABLE_COUNTER;
+    if (data.contNumber) {
+      data.css.push('counter-increment: none;');
+    } else {
+      data.css.push(`counter-increment: ${standalone};`);
     }
-  } else {
-    // set style counters in window variables,
-    // so that it is remapped later to add to document attribute via transaction.
-    for (let index = 1; index <= styleLevel; index++) {
-      const counterVar = 'set-cust-style-counter-' + index;
-      const setCounterVal = window[counterVar];
-      if (!setCounterVal) {
-        cssCounterReset += `C${index} `;
-        setCounterReset = true;
-      }
-      window[counterVar] = true;
-    }
+    data.css.push('counter-reset: none;');
+    return;
   }
-  if (setCounterReset) {
-    latestCounters = `counter-increment: ${cssCounterReset};`;
+
+  const family = data.isListStyle
+    ? LIST_COUNTER_FAMILY
+    : STYLE_COUNTER_FAMILY;
+  const level =
+    data.isListStyle &&
+    node.attrs.indent !== null &&
+    node.attrs.indent !== undefined
+      ? Number(node.attrs.indent) + 1
+      : data.styleLevel;
+
+  data.css.push(`counter-increment: ${family}${level};`);
+
+  const resets: string[] = [];
+  for (let i = level + 1; i <= MAX_COUNTER_LEVEL; i++) {
+    resets.push(`${family}${i}`);
   }
-  return latestCounters;
+  if (level === 1) {
+    resets.push(FIGURE_COUNTER, TABLE_COUNTER);
+  }
+  if (resets.length > 0) {
+    data.css.push(`counter-reset: ${resets.join(' ')};`);
+  }
 }
 
 function getBulletDetails(code) {
@@ -364,88 +392,122 @@ function getBulletDetails(code) {
   return bulletData;
 }
 
-function appendBaseStyle(style: string, align, lineSpacing) {
-  let nextStyle = style;
-  if (align && align !== 'left') {
-    nextStyle += `text-align: ${align};`;
+function appendBaseStyle(
+  css: string[],
+  align: string | null,
+  lineSpacing: string | null,
+  styleAlign: string | undefined,
+  styleLineHeight: string | undefined
+) {
+  // The paragraph `align`/`lineSpacing` attrs are per-paragraph overrides;
+  // when unset the resolved style provides the value. Legacy parity: an
+  // explicit 'left' counts as unset — the style's align still applies
+  // (left is the natural default; older importers stamped align='Left' on
+  // every paragraph, so the check is case-insensitive).
+  const effectiveAlign =
+    align && align.toLowerCase() !== 'left' ? align : styleAlign;
+  if (effectiveAlign && effectiveAlign !== 'left') {
+    css.push(`text-align: ${effectiveAlign};`);
   }
 
-  if (lineSpacing) {
-    const cssLineSpacing = toCSSLineSpacing(lineSpacing);
-    nextStyle +=
-      `line-height: ${cssLineSpacing};` +
-      `--czi-content-line-height: ${cssLineSpacing};`;
+  const effectiveLineSpacing =
+    lineSpacing ??
+    (styleLineHeight ? getLineSpacingValue(styleLineHeight) : null);
+  if (effectiveLineSpacing) {
+    const cssLineSpacing = toCSSLineSpacing(effectiveLineSpacing);
+    css.push(
+      `line-height: ${cssLineSpacing};`,
+      `--ltt-content-line-height: ${cssLineSpacing};`
+    );
   }
-
-  return nextStyle;
 }
 
-function applyIndentPositionStyle(style: string, indentPosition: string): string {
+function applyIndentPositionStyle(css: string[], indentPosition: string) {
   if (!indentPosition) {
-    return style;
+    return;
   }
 
   const hIndentpx = Number(indentPosition) * 96;
-  return `${style}--hangingIndentMargin: ${hIndentpx}px;`;
+  // Hanging indent: first line starts at the margin, wrapped lines indent.
+  css.push(`padding-left: ${hIndentpx}px;`);
+  css.push(`text-indent: -${hIndentpx}px;`);
+  css.push(`--hangingIndentMargin: ${hIndentpx}px;`);
 }
 
-function applyParagraphSpacingStyle(style: string, styles): string {
-  let nextStyle = style;
-  if (styles.paragraphSpacingAfter) {
-    nextStyle += `margin-bottom: ${styles.paragraphSpacingAfter}pt !important;`;
+function applyParagraphSpacingStyle(css: string[], attrs, styles): void {
+  // Per-paragraph spacing overrides win over the style's spacing values.
+  const spacingBefore =
+    attrs.paragraphSpacingBefore ?? styles.paragraphSpacingBefore;
+  const spacingAfter =
+    attrs.paragraphSpacingAfter ?? styles.paragraphSpacingAfter;
+  if (spacingBefore !== null && spacingBefore !== undefined && spacingBefore !== '') {
+    css.push(`margin-top: ${spacingBefore}pt;`);
   }
-  if (styles.paragraphSpacingBefore) {
-    nextStyle += `margin-top: ${styles.paragraphSpacingBefore}pt !important;`;
+  if (spacingAfter !== null && spacingAfter !== undefined && spacingAfter !== '') {
+    css.push(`margin-bottom: ${spacingAfter}pt;`);
   }
-  return nextStyle;
 }
 
-function applyExplicitMarginStyle(
-  style: string,
-  margins: {
-    marginTop?: string;
-    marginBottom?: string;
-    marginLeft?: string;
-    marginRight?: string;
-  }
-): string {
-  let nextStyle = style;
-  if (margins.marginTop) {
-    nextStyle += `margin-top: ${margins.marginTop} !important;`;
-  }
-  if (margins.marginBottom) {
-    nextStyle += `margin-bottom: ${margins.marginBottom} !important;`;
-  }
-  if (margins.marginLeft) {
-    nextStyle += `margin-left: ${margins.marginLeft} !important;`;
-  }
-  if (margins.marginRight) {
-    nextStyle += `margin-right: ${margins.marginRight} !important;`;
-  }
-  return nextStyle;
-}
-
-function applyTextFormattingStyle(style: string, styles): string {
-  let nextStyle = style;
+function applyTextFormattingStyle(css: string[], styles, data: StyleDOMData) {
   if (styles.strong) {
-    nextStyle += 'font-weight: bold;';
-  }
-  if (styles.boldNumbering) {
-    nextStyle += ' --czi-counter-bold: bold;';
+    css.push('font-weight: bold;');
+    data.decorations.bold = true;
   }
   if (styles.em) {
-    nextStyle += 'font-style: italic;';
+    css.push('font-style: italic;');
+    data.decorations.italic = true;
+  }
+  const textDecorations: string[] = [];
+  if (styles.underline) {
+    textDecorations.push('underline');
+    data.decorations.underline = true;
+  }
+  if (styles.strike) {
+    textDecorations.push('line-through');
+    data.decorations.strike = true;
+  }
+  if (textDecorations.length) {
+    css.push(`text-decoration: ${textDecorations.join(' ')};`);
+  }
+  if (styles.super) {
+    css.push('vertical-align: super;');
+    data.decorations.super = true;
+  }
+  if (styles.sub) {
+    css.push('vertical-align: sub;');
+    data.decorations.sub = true;
+  }
+  if (styles.boldNumbering) {
+    css.push(' --ltt-counter-bold: bold;');
   }
   if (styles.color) {
-    nextStyle += `color: ${styles.color};`;
+    css.push(`color: ${styles.color};`);
+  }
+  if (styles.textHighlight) {
+    css.push(`background-color: ${styles.textHighlight};`);
   }
   if (styles.fontSize) {
-    nextStyle += `font-size: ${styles.fontSize}pt;`;
+    css.push(`font-size: ${styles.fontSize}pt;`);
   }
   if (styles.fontName) {
-    nextStyle += `font-family: ${styles.fontName};`;
+    css.push(`font-family: ${styles.fontName};`);
   }
-  return nextStyle;
+}
+
+function applyIndentStyle(attrs, styles, data: StyleDOMData): void {
+  // The paragraph `indent` attr is the user override (already emitted as
+  // `data-indent` by the base toDOM); the style's indent is emitted as
+  // `data-indent` only when the attr is unset.
+  if (
+    (attrs.indent === null ||
+      attrs.indent === undefined ||
+      attrs.indent === 0) &&
+    styles.indent !== null &&
+    styles.indent !== undefined &&
+    styles.indent !== ''
+  ) {
+    data.styleIndent = styles.indent;
+  }
 }
 
 function getReservedStyleLevel(styleName: string): number {
@@ -458,117 +520,92 @@ function getReservedStyleLevel(styleName: string): number {
   return styleLevel;
 }
 
-function createStyleData(align, lineSpacing) {
-  return {
-    style: appendBaseStyle('', align, lineSpacing),
-    styleLevel: 0,
-    indentOverriden: '',
-    indentPosition: '',
-    bulletDetails: undefined,
-    isListStyle: false,
-    prefix: '',
-    numberingStyle: '',
-    tot: false,
-    tof: false,
-    hideNumbering: false,
-    hideCapco: undefined,
-    contNumber: undefined,
-  };
-}
-
-function applyBulletStyleData(styleData, styles) {
+function applyBulletStyleData(data: StyleDOMData, styles) {
   if (!styles.hasBullet) {
     return;
   }
 
-  styleData.bulletDetails = getBulletDetails(styles.bulletLevel);
-  styleData.styleLevel = styles.styleLevel;
+  data.bulletDetails = getBulletDetails(styles.bulletLevel);
 }
 
-function applyCounterStyleData(styleData, styles) {
+function applyNumberingStyleData(data: StyleDOMData, styles) {
   if (!styles.styleLevel) {
     return;
   }
 
-  styleData.style = applyTextFormattingStyle(styleData.style, styles);
-  styleData.indentOverriden = styles.indent || '';
-  styleData.styleLevel =
+  data.styleLevel =
     styles.hasNumbering || styles.isList ? styles.styleLevel : 0;
-  styleData.isListStyle = styles.isList;
-  styleData.tot = styles.tot;
-  styleData.tof = styles.tof;
-  styleData.prefix = styles.prefixValue;
-  styleData.numberingStyle = styles.numberingStyle || '';
-  styleData.hideNumbering = styles.hideNumbering;
-  styleData.contNumber = styles.contNumber;
-  styleData.style += refreshCounters(styleData.styleLevel, styleData.isListStyle);
+  data.isListStyle = !!styles.isList;
+  data.tot = !!styles.tot;
+  data.tof = !!styles.tof;
+  data.prefix = styles.prefixValue;
+  data.numberingStyle = styles.numberingStyle || '';
+  data.hideNumbering = !!styles.hideNumbering;
+  data.contNumber = styles.contNumber;
 }
 
-function applyCustomStyleData(styleData, align, styleProps) {
-  const { styles } = styleProps;
-  applyBulletStyleData(styleData, styles);
+/**
+ * Resolve the DOM payload (inline style + data attrs) for a paragraph from
+ * its attrs and the style looked up by `styleName` (via the runtime style
+ * list — no `resolvedStyle` attr is stored on the node).
+ */
+function getStyleDOMData(
+  node: Node,
+  source?: CustomStyleSource
+): StyleDOMData {
+  const attrs = node.attrs;
+  const data = createStyleData();
+  const styleName: string | null = attrs[STYLENAME];
 
-  styleData.indentPosition = styles.indentPosition || '';
-  styleData.style = applyIndentPositionStyle(
-    styleData.style,
-    styleData.indentPosition
+  if (null === styleName || undefined === styleName || RESERVED_STYLE_NONE === styleName) {
+    appendBaseStyle(data.css, attrs.align, attrs.lineSpacing, undefined, undefined);
+    applyParagraphSpacingStyle(data.css, attrs, {});
+    return data;
+  }
+
+  const styleProps = getCustomStyleByName(styleName, source);
+  const styles = styleProps?.styles;
+
+  if (styles) {
+    appendBaseStyle(
+      data.css,
+      attrs.align,
+      attrs.lineSpacing,
+      styles.align,
+      styles.lineHeight
+    );
+    applyTextFormattingStyle(data.css, styles, data);
+    applyIndentStyle(attrs, styles, data);
+    applyIndentPositionStyle(data.css, styles.indentPosition || '');
+    applyParagraphSpacingStyle(data.css, attrs, styles);
+    data.hideCapco = styles.hideCapco;
+    applyBulletStyleData(data, styles);
+    applyNumberingStyleData(data, styles);
+  } else if (styleName?.includes(RESERVED_STYLE_NONE_NUMBERING)) {
+    appendBaseStyle(data.css, attrs.align, attrs.lineSpacing, undefined, undefined);
+    applyParagraphSpacingStyle(data.css, attrs, {});
+    data.styleLevel = getReservedStyleLevel(styleName);
+  } else {
+    appendBaseStyle(data.css, attrs.align, attrs.lineSpacing, undefined, undefined);
+    applyParagraphSpacingStyle(data.css, attrs, {});
+  }
+
+  applyCounterStyles(data, node);
+  return data;
+}
+
+/**
+ * Whether `name` is controlled by custom-style rendering and therefore safe
+ * for a nodeView to remove when recomputing a paragraph DOM.
+ */
+export function isCustomStyleDOMAttribute(name: string): boolean {
+  return (
+    name === 'style' ||
+    name.startsWith('data-style-') ||
+    CUSTOM_STYLE_DOM_ATTRIBUTES.includes(name)
   );
-
-  if (null === align && styles.align) {
-    styleData.style += `text-align: ${styles.align};`;
-  }
-
-  styleData.style = applyParagraphSpacingStyle(styleData.style, styles);
-  styleData.hideCapco = styles.hideCapco;
-  applyCounterStyleData(styleData, styles);
-}
-
-function applyReservedStyleData(styleData, styleName: string) {
-  styleData.styleLevel = getReservedStyleLevel(styleName);
-  if (!styleData.styleLevel) {
-    return;
-  }
-
-  styleData.style += refreshCounters(
-    styleData.styleLevel,
-    styleData.isListStyle
-  );
-}
-
-function getStyleEx(
-  align,
-  lineSpacing,
-  styleName,
-  marginTop?,
-  marginBottom?,
-  marginLeft?,
-  marginRight?
-) {
-  const styleData = createStyleData(align, lineSpacing);
-  if (null === styleName || 'None' === styleName) {
-    return styleData;
-  }
-
-  const styleProps = getCustomStyleByName(styleName);
-  if (styleProps?.styles) {
-    applyCustomStyleData(styleData, align, styleProps);
-    styleData.style = applyExplicitMarginStyle(styleData.style, {
-      marginTop,
-      marginBottom,
-      marginLeft,
-      marginRight,
-    });
-    return styleData;
-  }
-
-  if (styleName?.includes(RESERVED_STYLE_NONE_NUMBERING)) {
-    applyReservedStyleData(styleData, styleName);
-  }
-
-  return styleData;
 }
 
 export const toCustomStyleDOM = toDOM;
 export const getCustomStyleAttrs = getAttrs;
 export const getDetailsBullet = getBulletDetails;
-export const countersRefresh = refreshCounters;

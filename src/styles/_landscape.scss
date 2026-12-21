@@ -1,0 +1,131 @@
+@use 'config' as cfg;
+
+@include cfg.scoped {
+  & .ltt-editor-frame-body-scroll {
+    container-type: inline-size;
+  }
+
+  & .section-landscape {
+    --ltt-landscape-border-width: 5px;
+        --ltt-landscape-page-width: var(--ltt-doc-width-us-letter-landscape);
+        --ltt-portrait-page-width: var(--ltt-doc-width-us-letter-portrait);
+        --ltt-portrait-half-page-width: 108mm;
+        --ltt-landscape-content-width: calc(var(--ltt-landscape-page-width) - (2 * var(--ltt-doc-padding-default)));
+  
+        border-left: var(--ltt-landscape-border-width) solid #5882eb;
+        padding: 2px var(--ltt-doc-padding-default);
+        padding-left: calc(var(--ltt-doc-padding-default) - var(--ltt-landscape-border-width));
+        margin: -2px 0 12px calc(-1 * var(--ltt-doc-padding-default));
+        width: clamp(
+            var(--ltt-portrait-page-width),
+            calc(50cqw + var(--ltt-portrait-half-page-width)),
+            var(--ltt-landscape-page-width)
+        );
+        max-width: var(--ltt-landscape-page-width);
+        background: #fdfdff;
+        position: relative;
+        box-sizing: border-box;
+        box-shadow: 0 1px 3px rgb(0 0 0 / 24%), 0 -1px 3px rgb(0 0 0 / 24%);
+        overflow-x: auto;
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+  }
+
+  & .ProseMirror:has(> .section-landscape) {
+    overflow: visible;
+  }
+
+  & .section-landscape::-webkit-scrollbar {
+    display: none;
+        height: 0;
+  }
+
+  & .section-landscape::before {
+    content: 'LANDSCAPE SECTION';
+        position: absolute;
+        top: -18px;
+        left: 0;
+        font-size: 10px;
+        color: #5882eb;
+        font-weight: bold;
+        letter-spacing: 1px;
+  }
+
+  // Force tables inside landscape section to fill width
+  & .section-landscape .tableWrapper {
+    min-width: var(--ltt-landscape-content-width);
+  }
+
+  & .ProseMirror[data-layout='a4_portrait'] .section-landscape {
+    --ltt-landscape-page-width: var(--ltt-doc-width-a4-landscape);
+        --ltt-portrait-page-width: var(--ltt-doc-width-a4-portrait);
+        --ltt-portrait-half-page-width: 105mm;
+  }
+
+  & .section-landscape .tableWrapper table {
+    table-layout: fixed;
+        width: 100%;
+  }
+
+  // Ensure content inside doesn't overflow baseline width if not needed,
+  // but allow it to use the full 10.5in
+  & .section-landscape>* {
+    min-width: var(--ltt-landscape-content-width);
+  }
+
+  // Horizontal scroll proxy pinned to the bottom of the frame body — the
+  // landscape section's own scrollbar is hidden, this bar scrolls it.
+  & .ltt-editor-frame-body-scroll.ltt-landscape-proxy-visible {
+    padding-bottom: 20px;
+  }
+
+  & .ltt-editor-frame-body .ltt-landscape-horizontal-proxy {
+    background: #b8b8b8;
+        border-top: 1px solid #8d8d8d;
+        bottom: 0;
+        display: none;
+        height: 18px;
+        left: 0;
+        overflow-x: auto;
+        overflow-y: hidden;
+        position: absolute;
+        right: 0;
+        scrollbar-color: #6b6b6b #c0c0c0;
+        scrollbar-width: thin;
+        z-index: 4;
+  }
+
+  & .ltt-editor-frame-body .ltt-landscape-horizontal-proxy.ltt-visible {
+    display: block;
+  }
+
+  & .ltt-editor-frame-body .ltt-landscape-horizontal-proxy-track {
+    height: 1px;
+  }
+
+  & .ltt-editor-frame-body .ltt-landscape-horizontal-proxy::-webkit-scrollbar {
+    background: #c0c0c0;
+        height: 14px;
+  }
+
+  & .ltt-editor-frame-body .ltt-landscape-horizontal-proxy::-webkit-scrollbar-track {
+    background: #c0c0c0;
+  }
+
+  & .ltt-editor-frame-body .ltt-landscape-horizontal-proxy::-webkit-scrollbar-thumb {
+    background: #6b6b6b;
+        border: 2px solid #c0c0c0;
+        border-radius: 8px;
+  }
+
+  & .ltt-editor-frame-body .ltt-landscape-horizontal-proxy::-webkit-scrollbar-thumb:hover {
+    background: #525252;
+  }
+}
+
+@media print {
+  .ltt-editor-frame-body .ltt-landscape-horizontal-proxy {
+    display: none !important;
+  }
+}
+

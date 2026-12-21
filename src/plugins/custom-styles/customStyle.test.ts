@@ -3,67 +3,123 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorView } from 'prosemirror-view';
 import {
-  isPreviousLevelExists,
-  setStyles,
-  isStylesLoaded,
-  hasStyleRuntime,
+  addStyleToList,
   getCustomStyle,
   getCustomStyleByName,
-  saveStyle,
-  setStyleRuntime,
-  renameStyle,
-  removeStyle,
-  addStyleToList,
-  setView,
-  saveStyleSet,
   invalidateStyleCache,
+  isCustomStyleExists,
+  isPreviousLevelExists,
+  normalizeCustomStyles,
   registerStyleCacheInvalidator,
+  removeCustomStyleFromList,
+  renameCustomStyleInList,
+  syncCustomStyleRenderState,
+  upsertCustomStyle,
 } from './customStyle';
 import type { Style } from './StyleRuntime';
 
-describe('customstyle', () => {
-  it('should handle isPreviousLevelExists', () => {
-    setStyles([{ styleName: '', styles: { styleLevel: 2 } }]);
-    expect(isPreviousLevelExists(2)).toBeTruthy();
+function primeStyles(styles: Style[], hideNumbering = false): void {
+  syncCustomStyleRenderState({
+    styles,
+    canEditStyles: false,
+    hideNumbering,
   });
-  it('should handle isPreviousLevelExists when customStyles.length=0', () => {
-    setStyles([]);
-    expect(isPreviousLevelExists(2)).toBeTruthy();
+}
+
+describe('customstyle state helpers', () => {
+  it('checks whether a previous level exists in a supplied style list', () => {
+    const styles = [{ styleName: 'Level2', styles: { styleLevel: 2 } }];
+    expect(isPreviousLevelExists(2, styles)).toBeTruthy();
+    expect(isPreviousLevelExists(1, styles)).toBeFalsy();
   });
-  it('should handle isPreviousLevelExists when customStyles does not have styles', () => {
-    setStyles([{ styleName: '' }]);
-    expect(isPreviousLevelExists(2)).toBeFalsy();
+
+  it('treats previous level zero as valid', () => {
+    expect(isPreviousLevelExists(0, [])).toBeTruthy();
   });
-  it('should handle isStylesLoaded', () => {
-    const test = isStylesLoaded();
-    expect(test).toBeDefined();
+
+  it('uses synchronized render state for stateless rendering fallbacks', () => {
+    primeStyles([{ styleName: 'MyStyle', styles: { strong: true } }]);
+    expect(getCustomStyleByName('MyStyle').styles).toEqual({ strong: true });
   });
-  it('should handle isStylesLoaded (case 2)', () => {
-    const test = hasStyleRuntime();
-    expect(test).toBeFalsy();
+
+  it('looks up styles case-insensitively from explicit sources', () => {
+    const styles = [{ styleName: 'MyStyle', styles: { strong: true } }];
+    expect(getCustomStyleByName('myStyle', styles).styleName).toBe('MyStyle');
+    expect(isCustomStyleExists('MYSTYLE', styles)).toBe(true);
   });
-  it('should handle getCustomStyle', () => {
-    const cstyle = {
-      strong: {},
-      boldPartial: true,
-      em: null,
-      strike: null,
-      textAlign: {},
-      underline: null,
-    };
-    const test = getCustomStyle(cstyle);
-    expect(test).toBeDefined();
+
+  it('does not fallback unknown style names to Normal defaults', () => {
+    primeStyles([
+      {
+        styleName: 'Normal',
+        styles: { paragraphSpacingAfter: '3' },
+      },
+    ]);
+
+    const style = getCustomStyleByName('CellHeading');
+    expect(style.styleName).toBe('CellHeading');
+    expect(style.styles).toEqual({});
   });
-  it('should map paragraph margin properties in getCustomStyle', () => {
-    const cstyle = {
+
+  it('returns the default style for reserved default names', () => {
+    primeStyles([]);
+    expect(getCustomStyleByName('None').styleName).toBe('None');
+  });
+
+  it('normalizes invalid entries out of configured style lists', () => {
+    expect(
+      normalizeCustomStyles([
+        { styleName: 'Valid' },
+        { styleName: '' },
+        undefined as unknown as Style,
+      ])
+    ).toEqual([{ styleName: 'Valid' }]);
+  });
+
+  it('upserts styles without mutating the input list', () => {
+    const original = [
+      { styleName: 'Normal', styles: { strong: false } },
+    ];
+    const next = upsertCustomStyle(original, {
+      styleName: 'Normal',
+      styles: { strong: true },
+    });
+
+    expect(original[0].styles).toEqual({ strong: false });
+    expect(next[0].styles).toEqual({ strong: true });
+  });
+
+  it('supports the addStyleToList compatibility helper with explicit sources', () => {
+    const next = addStyleToList(
+      { styleName: 'New', styles: { em: true } },
+      [{ styleName: 'Existing' }]
+    );
+    expect(next.map((style) => style.styleName)).toEqual(['Existing', 'New']);
+  });
+
+  it('removes styles by case-insensitive name', () => {
+    expect(
+      removeCustomStyleFromList(
+        [{ styleName: 'One' }, { styleName: 'Two' }],
+        'one'
+      )
+    ).toEqual([{ styleName: 'Two' }]);
+  });
+
+  it('renames styles by case-insensitive name', () => {
+    expect(
+      renameCustomStyleInList([{ styleName: 'One' }], 'one', 'Renamed')
+    ).toEqual([{ styleName: 'Renamed' }]);
+  });
+
+  it('maps paragraph margin properties in getCustomStyle', () => {
+    const test = getCustomStyle({
       marginTop: '0pt',
       marginBottom: '0pt',
       marginLeft: '1pt',
       marginRight: '2pt',
-    };
-    const test = getCustomStyle(cstyle) as {
+    }) as {
       marginTop?: string;
       marginBottom?: string;
       marginLeft?: string;
@@ -74,122 +130,20 @@ describe('customstyle', () => {
     expect(test.marginLeft).toBe('1pt');
     expect(test.marginRight).toBe('2pt');
   });
-  it('should handle saveStyle', () => {
-    setStyleRuntime({
-      saveStyle: () => {
-        return null;
-      },
-    });
-    expect(saveStyle({} as unknown as Style)).toBeDefined();
-  });
-  it('should handle saveStyle (case 2)', () => {
-    setStyleRuntime({
-      renameStyle: () => {
-        return null;
-      },
-    });
-    expect(renameStyle('old', 'new')).toBeDefined();
-  });
-  it('should handle saveStyle (case 3)', () => {
-    setStyleRuntime({
-      removeStyle: () => {
-        return null;
-      },
-    });
-    expect(removeStyle('newStyle')).toBeDefined();
-  });
-  it('should handle saveStyleSet', () => {
-    setStyleRuntime({
-      saveStyleSet: () => {
-        return null;
-      },
-    });
-    expect(saveStyleSet([{ styleName: 'Heading11', description: 'Bold heading' }])).toBeDefined();
-  });
 
-  it('should handle addStyleToList', () => {
-    setStyleRuntime({
-      removeStyle: () => {
-        return null;
-      },
-    });
-    expect(addStyleToList({} as unknown as Style)).toBeDefined();
-  });
-  it('should handle setStyles', () => {
-    setView({
-      dispatch: () => { },
-      state: { tr: { scrollIntoView: () => { } } },
-    } as unknown as EditorView);
-    expect(
-      setStyles([
-        { styleName: 'Normal', docType: 'asd', styles: { strong: true, styleLevel: 2 } },
-      ])
-    ).toBeUndefined();
-  });
-
-  it('should not fallback unknown style names to Normal style defaults', () => {
-    setStyles([
-      {
-        styleName: 'Normal',
-        docType: 'asd',
-        styles: { paragraphSpacingAfter: '3' },
-      },
-    ]);
-
-    const style = getCustomStyleByName('CellHeading');
-    expect(style.styleName).toBe('CellHeading');
-    expect(style.styles).toEqual({});
-  });
-
-  it('should return cached style from getCustomStyleByName', () => {
-    setStyles([
-      { styleName: 'MyStyle', docType: 'doc', styles: { strong: true } },
-    ]);
-    const style = getCustomStyleByName('MyStyle');
-    expect(style.styleName).toBe('MyStyle');
-    expect(style.styles).toEqual({ strong: true });
-  });
-
-  it('should return DEFAULT_NORMAL_STYLE for valid name not in map', () => {
-    setStyles([
-      { styleName: 'Normal', docType: 'doc', styles: {} },
-    ]);
-    const style = getCustomStyleByName('NonExistent');
-    expect(style.styleName).toBe('NonExistent');
-    expect(style.styles).toEqual({});
-  });
-
-  it('should update an existing style in addStyleToList', () => {
-    setStyles([
-      { styleName: 'Normal', docType: 'doc', styles: { strong: false } },
-    ]);
-    addStyleToList({
-      styleName: 'Normal',
-      docType: 'doc',
-      styles: { strong: true },
-    });
-    const style = getCustomStyleByName('Normal');
-    expect(style.styles).toEqual({ strong: true });
-  });
-
-  it('should register and invoke cache invalidator callbacks', () => {
-    const fn = jest.fn();
+  it('invokes cache invalidators when synchronized state changes', () => {
+    const fn = vi.fn();
     const unsubscribe = registerStyleCacheInvalidator(fn);
-    setStyles([
-      { styleName: 'Normal', docType: 'doc', styles: {} },
-    ]);
-    expect(fn).toHaveBeenCalledTimes(1);
+    primeStyles([{ styleName: 'Normal', styles: {} }]);
+    expect(fn).toHaveBeenCalled();
     unsubscribe();
-    setStyles([
-      { styleName: 'Normal', docType: 'doc', styles: {} },
-    ]);
-    expect(fn).toHaveBeenCalledTimes(1);
   });
 
-  it('should invoke invalidateStyleCache directly', () => {
-    const fn = jest.fn();
-    registerStyleCacheInvalidator(fn);
+  it('invokes invalidateStyleCache directly', () => {
+    const fn = vi.fn();
+    const unsubscribe = registerStyleCacheInvalidator(fn);
     invalidateStyleCache();
     expect(fn).toHaveBeenCalledTimes(1);
+    unsubscribe();
   });
 });

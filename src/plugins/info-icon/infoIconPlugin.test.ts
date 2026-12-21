@@ -4,9 +4,11 @@
  */
 
 import { schema, builders } from 'prosemirror-test-builder';
-import { EditorState, TextSelection, Transaction } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
-import { Schema } from 'prosemirror-model';
+import { Editor } from '@tiptap/core';
+import { StarterKit } from '@tiptap/starter-kit';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
+import { Schema } from '@tiptap/pm/model';
 import { InfoIconView } from './infoIconView';
 import { InfoIconCommand } from './infoIconCommand';
 import { InfoIconNodeSpec } from './infoIconNodeSpec';
@@ -14,10 +16,9 @@ import {
   bindInfoIconView,
   InfoIconPlugin,
   INFO_ICON,
+  KEY_INFO_ICON,
 } from './infoIconPlugin';
-import { markActive, getLink } from './plugins/menu/index';
-import { createEditor, doc, p } from 'jest-prosemirror';
-import type { PopUpHandle } from '../../commands/ui/PopUp';
+import { createEditor, doc, p } from '../../test-utils/prosemirrorTestEnv';
 
 describe('Info Icon Command', () => {
   const info = {
@@ -69,78 +70,59 @@ describe('Info Icon Command', () => {
     expect(cView.ignoreMutation()).toBe(true);
   });
 
-  it('waitForUserInput returns when popup exists', async () => {
+  it('waitForUserInput returns when a prompt is pending', async () => {
     const editor = createEditor(doc('<cursor>', p('Hello')));
     const dom = document.createElement('div');
     const view = new EditorView({ mount: dom }, { state: editor.state });
     const cmd = new InfoIconCommand();
-    cmd._popUp = { close: jest.fn() } as unknown as PopUpHandle;
+    cmd._pending = true;
     const result = await cmd.waitForUserInput(editor.state, undefined, view);
     expect(result).toBeUndefined();
   });
 });
 
-describe('Info Icon Menu Helpers', () => {
-  const mySchema = new Schema({
-    nodes: schema.spec.nodes.addToEnd('infoicon', InfoIconNodeSpec),
-    marks: schema.spec.marks,
-  });
-  const { doc: pmDoc, p: para } = builders(mySchema, {
-    p: { nodeType: 'paragraph' },
-  });
-
-  it('markActive and getLink should be callable', () => {
-    const selection = TextSelection.create(pmDoc(para('Hello')), 1, 6);
-    const state = EditorState.create({
-      doc: pmDoc(para('Hello')),
-      schema: mySchema,
-      selection,
-    });
-    const dom = document.createElement('div');
-    const view = new EditorView({ mount: dom }, { state });
-
-    const { marks } = view.state.schema;
-    expect(typeof markActive(view.state, marks.strong)).toBe('boolean');
-    expect(getLink(view)).toBe('Hello');
-  });
-});
-
 describe('InfoIconPlugin', () => {
-  it('adds node spec and creates commands for both themes', () => {
-    const plugin = new InfoIconPlugin();
-    const effectiveSchema = plugin.getEffectiveSchema(schema);
+  it('adds the infoicon node spec and nodeView plugin', () => {
+    const editor = new Editor({
+      extensions: [StarterKit, InfoIconPlugin()],
+    });
 
-    expect(effectiveSchema.nodes[INFO_ICON]).toBeDefined();
-    expect(plugin.initKeyCommands()).toBeDefined();
-    expect(Object.keys(plugin.initButtonCommands('light') as object)[0]).toContain(
-      'Add Info Icon'
+    expect(editor.schema.nodes[INFO_ICON]).toBeDefined();
+    const nodeViewPlugin = editor.state.plugins.find(
+      (p) => p.props.nodeViews?.[INFO_ICON]
     );
-    expect(Object.keys(plugin.initButtonCommands('dark') as object)[0]).toContain(
-      'Add Info Icon'
-    );
+    expect(nodeViewPlugin).toBeDefined();
+    editor.destroy();
   });
 
-  it('binds node views during plugin state init', () => {
-    const plugin = new InfoIconPlugin();
-    const state = EditorState.create({ schema });
-    plugin.spec.state?.init?.call(plugin, {}, {});
+  it('keeps the Mod-Alt-i keymap', () => {
+    expect(KEY_INFO_ICON.common).toContain('Mod-Alt');
+    const editor = new Editor({
+      extensions: [StarterKit, InfoIconPlugin()],
+    });
+    const keymapPlugin = editor.state.plugins.find((plugin) =>
+      (plugin as unknown as { key?: string }).key?.includes('InfoIconKeyMap')
+    );
+    expect(keymapPlugin).toBeDefined();
+    editor.destroy();
+  });
 
-    expect(plugin.spec.props?.nodeViews?.[INFO_ICON]).toBeDefined();
-    expect(
-      plugin.spec.state?.apply?.(
-        {} as Transaction,
-        state,
-        state,
-        state
-      )
-    ).toBeUndefined();
+  it('binds the infoicon nodeView', () => {
+    const editor = new Editor({
+      extensions: [StarterKit, InfoIconPlugin()],
+    });
+    const nodeViewPlugin = editor.state.plugins.find(
+      (p) => p.props.nodeViews?.[INFO_ICON]
+    );
+    expect(nodeViewPlugin?.props.nodeViews?.[INFO_ICON]).toBe(bindInfoIconView);
+    editor.destroy();
   });
 
   it('delegates createInfoIcon to command execution', () => {
     expect(
       InfoIconPlugin.createInfoIcon(
         {} as EditorState,
-        jest.fn(),
+        vi.fn(),
         {} as EditorView
       )
     ).toBe(false);

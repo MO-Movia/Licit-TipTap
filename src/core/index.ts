@@ -4,5 +4,7 @@
  */
 
 export * from './SetDocAttrStep';
+export * from './ToolbarButtonsPlugin';
 export * from './UICommand';
 export * from './KeyCommand';
+export * from './changedRanges';

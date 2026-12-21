@@ -15,8 +15,8 @@
  * Copyright (c) 2025 Modus Operandi
  */
 
-import {DOMSerializer, Node} from 'prosemirror-model';
-import {EditorView, NodeView} from 'prosemirror-view';
+import {DOMSerializer, Node} from '@tiptap/pm/model';
+import {EditorView, NodeView} from '@tiptap/pm/view';
 
 export class CapcoView implements NodeView {
   dom: HTMLElement;

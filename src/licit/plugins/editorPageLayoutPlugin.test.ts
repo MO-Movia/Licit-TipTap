@@ -3,11 +3,10 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState } from 'prosemirror-state';
-import { Schema } from 'prosemirror-model';
+import { EditorState } from '@tiptap/pm/state';
+import { Schema } from '@tiptap/pm/model';
 import EditorPageLayoutPlugin from './editorPageLayoutPlugin';
 import { ATTRIBUTE_LAYOUT, LAYOUT } from '../constants';
-
 
 // Custom schema with doc attributes for width, padding, and layout
 const customSchema = new Schema({
@@ -32,7 +31,6 @@ const customSchema = new Schema({
   },
 });
 
-
 describe('EditorPageLayoutPlugin', () => {
   let plugin;
   let state: EditorState;
@@ -56,7 +54,7 @@ describe('EditorPageLayoutPlugin', () => {
   test('should apply default attributes when no width or padding is provided', () => {
     const attributes = plugin.props.attributes(state);
     expect(attributes).toEqual({
-      class: 'czi-prosemirror-editor',
+      class: 'ltt-prosemirror-editor',
       style: '',
     });
   });
@@ -70,7 +68,7 @@ describe('EditorPageLayoutPlugin', () => {
 
     const attributes = plugin.props.attributes(customState);
     expect(attributes).toEqual({
-      class: 'czi-prosemirror-editor',
+      class: 'ltt-prosemirror-editor',
       style: 'width: 800pt;padding-left: 20pt;padding-right: 20pt;',
     });
   });

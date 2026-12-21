@@ -5,22 +5,23 @@
 
 import { resolveImage, isImgInstance } from './ResolveImage';
 
-
-jest.mock('url', () => {
-  const parse = (src: string) => {
-    if (!src) return { protocol: null };
-    try {
-      return new URL(src);
-    } catch {
-      return { protocol: null };
-    }
-  };
-  return {
-    __esModule: true,
-    default: { parse },
-    parse,
-  };
-});
+vi.mock('url', () =>
+  mockModule(() => {
+    const parse = (src: string) => {
+      if (!src) return { protocol: null };
+      try {
+        return new URL(src);
+      } catch {
+        return { protocol: null };
+      }
+    };
+    return {
+      __esModule: true,
+      default: { parse },
+      parse,
+    };
+  })
+);
 
 const setNavigatorOnline = (isOnline: boolean) => {
   Object.defineProperty(globalThis.navigator, 'onLine', {
@@ -36,7 +37,7 @@ describe('Image Resolver Module', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   describe('isImgInstance', () => {
@@ -100,8 +101,8 @@ describe('Image Resolver Module', () => {
       Object.defineProperty(img, 'width', { value: 100 });
       Object.defineProperty(img, 'height', { value: 200 });
 
-      jest.spyOn(document, 'createElement').mockImplementation(() => img);
-      jest.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
+      vi.spyOn(document, 'createElement').mockImplementation(() => img);
+      vi.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
 
       setTimeout(() => {
         img.onload?.(new Event('load'));
@@ -123,8 +124,8 @@ describe('Image Resolver Module', () => {
       const src = 'https://example.com/invalid.jpg';
       const img = new Image();
 
-      jest.spyOn(document, 'createElement').mockImplementation(() => img);
-      jest.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
+      vi.spyOn(document, 'createElement').mockImplementation(() => img);
+      vi.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
 
       setTimeout(() => {
         img.onerror?.(new Event('error'));
@@ -146,8 +147,8 @@ describe('Image Resolver Module', () => {
       Object.defineProperty(img, 'width', { value: 1 });
       Object.defineProperty(img, 'height', { value: 1 });
 
-      jest.spyOn(document, 'createElement').mockImplementation(() => img);
-      jest.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
+      vi.spyOn(document, 'createElement').mockImplementation(() => img);
+      vi.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
 
       setTimeout(() => img.onload?.(new Event('load')) as unknown, 5);
 
@@ -162,8 +163,8 @@ describe('Image Resolver Module', () => {
       Object.defineProperty(img, 'width', { value: 30 });
       Object.defineProperty(img, 'height', { value: 40 });
 
-      jest.spyOn(document, 'createElement').mockImplementation(() => img);
-      jest.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
+      vi.spyOn(document, 'createElement').mockImplementation(() => img);
+      vi.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
 
       setTimeout(() => img.onload?.(new Event('load')) as unknown, 5);
 
@@ -176,10 +177,9 @@ describe('Image Resolver Module', () => {
 
   describe('resolveImage — resolveRes branches', () => {
     it('resolves with default result when src is an empty string', async () => {
-
       const img = new Image();
-      jest.spyOn(document, 'createElement').mockImplementation(() => img);
-      jest.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
+      vi.spyOn(document, 'createElement').mockImplementation(() => img);
+      vi.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
 
       const result = await resolveImage('');
 
@@ -200,8 +200,8 @@ describe('Image Resolver Module', () => {
       Object.defineProperty(img1, 'width', { value: 88 });
       Object.defineProperty(img1, 'height', { value: 99 });
 
-      jest.spyOn(document, 'createElement').mockImplementation(() => img1);
-      jest.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
+      vi.spyOn(document, 'createElement').mockImplementation(() => img1);
+      vi.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
 
       setTimeout(() => img1.onload?.(new Event('load')) as unknown, 5);
 
@@ -212,10 +212,9 @@ describe('Image Resolver Module', () => {
 
       const second = await resolveImage(src);
       expect(second).toEqual(first);
-      expect(second).not.toBe(first); 
+      expect(second).not.toBe(first);
     });
   });
-
 
   describe('resolveImage — unsupported protocols', () => {
     it('skips resolution for ftp URLs', async () => {
@@ -235,7 +234,6 @@ describe('Image Resolver Module', () => {
 
   describe('resolveImage — dispose & queue branches', () => {
     it('skips DOM removal when the created element is not an HTMLElement', async () => {
-      
       const src = 'https://example.com/not-html-element.jpg';
       const fakeImg = {
         style: { cssText: '' },
@@ -246,10 +244,10 @@ describe('Image Resolver Module', () => {
         src: '',
       };
 
-      jest
-        .spyOn(document, 'createElement')
-        .mockImplementation(() => fakeImg as unknown as HTMLImageElement);
-      jest.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
+      vi.spyOn(document, 'createElement').mockImplementation(
+        () => fakeImg as HTMLImageElement
+      );
+      vi.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
 
       setTimeout(() => fakeImg.onload?.(new Event('load')), 5);
 
@@ -263,14 +261,13 @@ describe('Image Resolver Module', () => {
     });
 
     it('handles the onload handler firing again after the img has been nulled', async () => {
-     
       const src = 'https://example.com/double-dispose.jpg';
       const img = new Image();
       Object.defineProperty(img, 'width', { value: 5 });
       Object.defineProperty(img, 'height', { value: 5 });
 
-      jest.spyOn(document, 'createElement').mockImplementation(() => img);
-      jest.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
+      vi.spyOn(document, 'createElement').mockImplementation(() => img);
+      vi.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
 
       setTimeout(() => {
         // Capture the handler reference BEFORE it gets nulled by dispose()
@@ -297,16 +294,18 @@ describe('Image Resolver Module', () => {
       Object.defineProperty(imgB, 'width', { value: 30 });
       Object.defineProperty(imgB, 'height', { value: 40 });
 
-      jest
-        .spyOn(document, 'createElement')
+      vi.spyOn(document, 'createElement')
         .mockImplementationOnce(() => imgA)
         .mockImplementationOnce(() => imgB);
-      jest.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
+      vi.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
 
       setTimeout(() => imgA.onload?.(new Event('load')) as unknown, 5);
       setTimeout(() => imgB.onload?.(new Event('load')) as unknown, 10);
 
-      const [rA, rB] = await Promise.all([resolveImage(srcA), resolveImage(srcB)]);
+      const [rA, rB] = await Promise.all([
+        resolveImage(srcA),
+        resolveImage(srcB),
+      ]);
 
       expect(rA.src).toBe(srcA);
       expect(rA.width).toBe(10);

@@ -1,0 +1,21 @@
+// Bundled licit-tiptap document stylesheet — @use order preserves the
+// original cascade order of stylesAll.css. Fonts are intentionally separate:
+// @use 'fonts' (or link fonts.css) only when bundled-font fidelity is needed.
+@use 'citation-note';
+@use 'bookmark-view';
+@use 'cursor-placeholder';
+@use 'cust-style-numbered';
+@use 'editor';
+@use 'frag';
+@use 'heading';
+@use 'image-view';
+@use 'indent';
+@use 'list';
+@use 'selection-placeholder';
+@use 'table';
+@use 'tokens';
+@use 'infoicon-note';
+@use 'licit';
+@use 'landscape';
+@use 'table-figure';
+@use 'capco';

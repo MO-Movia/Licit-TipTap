@@ -5,17 +5,16 @@
 
 import { MARK_TEXT_COLOR, MARK_TEXT_HIGHLIGHT } from './MarkNames';
 import { TextHighlightCommand } from './TextHighlightCommand';
-import { EditorView } from 'prosemirror-view';
+import { EditorView } from '@tiptap/pm/view';
 import * as applymark from './applyMark';
-import { EditorState, TextSelection } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
 import * as ismarkcommandenabled from './isTextStyleMarkCommandEnabled';
 import * as isNodeSelectionForNodeType from './isNodeSelectionForNodeType';
 import { MATH } from './NodeNames';
-import { Mark, Node } from 'prosemirror-model';
+import { Mark, Node } from '@tiptap/pm/model';
 import * as findNodesWithSameMark from './findNodesWithSameMark';
-import * as createPopUpModule from './ui/createPopUp';
-import type { PopUpHandle } from './ui/createPopUp';
+import * as uiHostModule from '../licit/uiHost';
 
 describe('TextHighlightCommand', () => {
   let plugin!: TextHighlightCommand;
@@ -65,15 +64,15 @@ describe('TextHighlightCommand', () => {
         resolve: () => {
           return { pos: 0 };
         },
-        selection: { from: 0, to: 1 }
+        selection: { from: 0, to: 1 },
       },
     } as unknown as EditorState;
 
     const editorview = {} as unknown as EditorView;
 
-    jest
-      .spyOn(applymark, 'applyMark')
-      .mockReturnValue({ docChanged: true } as unknown as Transform);
+    vi.spyOn(applymark, 'applyMark').mockReturnValue({
+      docChanged: true,
+    } as unknown as Transform);
     const test = plugin.executeWithUserInput(
       state,
       (_x) => {
@@ -100,9 +99,9 @@ describe('TextHighlightCommand', () => {
 
     const editorview = {} as unknown as EditorView;
 
-    jest
-      .spyOn(applymark, 'applyMark')
-      .mockReturnValue({ docChanged: true } as unknown as Transform);
+    vi.spyOn(applymark, 'applyMark').mockReturnValue({
+      docChanged: true,
+    } as unknown as Transform);
     const test = plugin.executeWithUserInput(
       state,
       (_x) => {
@@ -128,9 +127,9 @@ describe('TextHighlightCommand', () => {
     } as unknown as EditorState;
 
     const editorview = {} as unknown as EditorView;
-    jest
-      .spyOn(applymark, 'applyMark')
-      .mockReturnValue({ storedMarksSet: true } as unknown as Transform);
+    vi.spyOn(applymark, 'applyMark').mockReturnValue({
+      storedMarksSet: true,
+    } as unknown as Transform);
     const test = plugin.executeWithUserInput(
       state,
       (_x) => {
@@ -162,18 +161,18 @@ describe('TextHighlightCommand', () => {
         return '';
       },
     } as unknown as Transform;
-    jest
-      .spyOn(TextSelection, 'create')
-      .mockReturnValue({} as unknown as TextSelection);
-    jest
-      .spyOn(applymark, 'applyMark')
-      .mockReturnValue({ storedMarks: [] } as unknown as Transform);
+    vi.spyOn(TextSelection, 'create').mockReturnValue(
+      {} as unknown as TextSelection
+    );
+    vi.spyOn(applymark, 'applyMark').mockReturnValue({
+      storedMarks: [],
+    } as unknown as Transform);
     const test = plugin.executeCustom(state, tr, 2, 2);
     expect(test).toStrictEqual({ storedMarks: [] });
   });
 
   it('should call when executeCustom function return false', () => {
-    const mock = jest.spyOn(
+    const mock = vi.spyOn(
       ismarkcommandenabled,
       'isTextStyleMarkCommandEnabled'
     );
@@ -188,7 +187,7 @@ describe('TextHighlightCommand', () => {
   });
 
   it('should call when executeCustom function return false (case 2)', () => {
-    const mock = jest.spyOn(
+    const mock = vi.spyOn(
       ismarkcommandenabled,
       'isTextStyleMarkCommandEnabled'
     );
@@ -213,7 +212,7 @@ describe('TextHighlightCommand', () => {
   });
 
   it('should call when executeCustom function return true', () => {
-    const mock = jest.spyOn(
+    const mock = vi.spyOn(
       ismarkcommandenabled,
       'isTextStyleMarkCommandEnabled'
     );
@@ -234,9 +233,10 @@ describe('TextHighlightCommand', () => {
 
     const test = plugin.isEnabled(state);
     expect(mock).toHaveBeenLastCalledWith(state, 'mark-text-highlight');
-    jest
-      .spyOn(isNodeSelectionForNodeType, 'isNodeSelectionForNodeType')
-      .mockReturnValue(true);
+    vi.spyOn(
+      isNodeSelectionForNodeType,
+      'isNodeSelectionForNodeType'
+    ).mockReturnValue(true);
     expect(test).toBeTruthy();
   });
   it('waitForUserInput function() should be return undefined', () => {
@@ -254,11 +254,11 @@ describe('TextHighlightCommand', () => {
           nodeAt: (_x) => {
             return { isAtom: true, isLeaf: true, isText: false, marks: [] };
           },
-        }
-      }
+        },
+      },
     } as unknown as EditorState;
 
-    const _dispatch = jest.fn();
+    const _dispatch = vi.fn();
     const event_ = {
       currentTarget: document.createElement('div'),
     } as unknown as Event;
@@ -289,17 +289,17 @@ describe('TextHighlightCommand', () => {
           nodeAt: (_x) => {
             return { isAtom: true, isLeaf: true, isText: false, marks: [] };
           },
-        }
-      }
+        },
+      },
     } as unknown as EditorState;
 
-    const _dispatch = jest.fn();
+    const _dispatch = vi.fn();
     const event_ = {
       currentTarget: document.createElement('div'),
     } as unknown as Event;
 
     const editorview = {} as unknown as EditorView;
-    plugin._popUp = {};
+    plugin._pending = true;
     const result = plugin.waitForUserInput(
       state,
       _dispatch,
@@ -309,7 +309,6 @@ describe('TextHighlightCommand', () => {
 
     expect(result).toBeDefined();
   });
-
 
   it('should resolve with undefined when event is not defined or currentTarget is not an HTMLElement', async () => {
     const state = {
@@ -323,7 +322,7 @@ describe('TextHighlightCommand', () => {
       },
     } as unknown as EditorState;
 
-    const _dispatch = jest.fn();
+    const _dispatch = vi.fn();
     const editorview = {} as unknown as EditorView;
     const event_ = {
       currentTarget: 'not an HTMLElement',
@@ -340,7 +339,7 @@ describe('TextHighlightCommand', () => {
   it('should resolve with undefined when event is not defined or currentTarget is not an HTMLElement (case 2)', async () => {
     const state = {} as unknown as EditorState;
 
-    const _dispatch = jest.fn();
+    const _dispatch = vi.fn();
     const editorview = {} as unknown as EditorView;
     const event_ = {
       currentTarget: 'not an HTMLElement',
@@ -369,11 +368,11 @@ describe('TextHighlightCommand', () => {
           nodeAt: (_x) => {
             return { isAtom: true, isLeaf: true, isText: false, marks: [] };
           },
-        }
-      }
+        },
+      },
     } as unknown as EditorState;
 
-    const _dispatch = jest.fn();
+    const _dispatch = vi.fn();
     const event_ = {
       currentTarget: document.createElement('div'),
     } as unknown as Event;
@@ -388,9 +387,9 @@ describe('TextHighlightCommand', () => {
         pos: 1,
       },
     };
-    jest
-      .spyOn(findNodesWithSameMark, 'findNodesWithSameMark')
-      .mockReturnValue(result1);
+    vi.spyOn(findNodesWithSameMark, 'findNodesWithSameMark').mockReturnValue(
+      result1
+    );
     const editorview = {} as unknown as EditorView;
 
     const result = plugin.waitForUserInput(
@@ -403,14 +402,9 @@ describe('TextHighlightCommand', () => {
     expect(result).toBeDefined();
   });
 
-  it('should resolve selected highlight when popup closes with an active highlight', async () => {
-    const popUpHandle: PopUpHandle = {
-      close: jest.fn(),
-      update: jest.fn(),
-    };
-    const createPopUpSpy = jest
-      .spyOn(createPopUpModule, 'createPopUp')
-      .mockReturnValue(popUpHandle);
+  it('should resolve selected highlight when the host prompt resolves', async () => {
+    const promptColor = vi.fn().mockResolvedValue('yellow');
+    vi.spyOn(uiHostModule, 'getUiHost').mockReturnValue({ promptColor });
     const markType = { name: MARK_TEXT_HIGHLIGHT };
     const state = {
       plugins: [],
@@ -425,28 +419,27 @@ describe('TextHighlightCommand', () => {
         },
       },
     } as unknown as EditorState;
-    jest
-      .spyOn(findNodesWithSameMark, 'findNodesWithSameMark')
-      .mockReturnValue(null);
+    vi.spyOn(findNodesWithSameMark, 'findNodesWithSameMark').mockReturnValue(
+      null
+    );
 
     const promise = plugin.waitForUserInput(
       state,
-      jest.fn(),
+      vi.fn(),
       {} as unknown as EditorView,
       { currentTarget: document.createElement('button') } as unknown as Event
     );
 
-    const popUpParams = createPopUpSpy.mock.calls[0][2];
-    popUpParams.onClose?.('yellow');
-
     await expect(promise).resolves.toBe('yellow');
-    popUpParams.onClose?.('ignored');
-    expect(createPopUpSpy.mock.calls[0][1]).toMatchObject({
-      hex: null,
-      Textcolor: 'yellow',
-    });
+    expect(promptColor).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hex: null,
+        textColor: 'yellow',
+        variant: 'highlight',
+      })
+    );
   });
-    it('executeWithUserInput function() should be return true, If storedMarksSet = false', () => {
+  it('executeWithUserInput function() should be return true, If storedMarksSet = false', () => {
     const state = {
       plugins: [],
       schema: { marks: null },
@@ -461,9 +454,9 @@ describe('TextHighlightCommand', () => {
 
     const editorview = {} as unknown as EditorView;
 
-    jest
-      .spyOn(applymark, 'applyMark')
-      .mockReturnValue({ storedMarksSet: false } as unknown as Transform);
+    vi.spyOn(applymark, 'applyMark').mockReturnValue({
+      storedMarksSet: false,
+    } as unknown as Transform);
     const test = plugin.executeWithUserInput(
       state,
       (_x) => {

@@ -3,13 +3,13 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Editor} from '@tiptap/core';
-import type {Node as PMNode} from 'prosemirror-model';
-import {StarterKit} from '@tiptap/starter-kit';
-import {Table} from '@tiptap/extension-table';
-import {TableRowEx} from '../tableRowEx';
-import {TableCellEx} from '../tableCellEx';
-import {TableHeaderEx} from './tableHeaderEx';
+import { Editor } from '@tiptap/core';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { StarterKit } from '@tiptap/starter-kit';
+import { Table } from '@tiptap/extension-table';
+import { TableRowEx } from '../tableRowEx';
+import { TableCellEx } from '../tableCellEx';
+import { TableHeaderEx } from './tableHeaderEx';
 
 describe('TableHeaderEx Extension', () => {
   let editor: Editor;
@@ -68,7 +68,10 @@ describe('TableHeaderEx Extension', () => {
     editor.commands.setTextSelection(headerPos);
     editor
       .chain()
-      .setCellAttribute('cellStyle', 'line-height: 22px; text-transform: uppercase;')
+      .setCellAttribute(
+        'cellStyle',
+        'line-height: 22px; text-transform: uppercase;'
+      )
       .setCellAttribute('fontSize', '19px')
       .run();
 

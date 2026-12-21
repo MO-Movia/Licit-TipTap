@@ -5,7 +5,7 @@
 
 // Local storage of CAPCO
 import { CAPCOKEY } from './constants';
-import { EditorView } from 'prosemirror-view';
+import { EditorView } from '@tiptap/pm/view';
 
 export type CList = { key: string; value: string; isCustomCAPCO: boolean };
 
