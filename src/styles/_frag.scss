@@ -1,0 +1,7 @@
+@use 'config' as cfg;
+
+@include cfg.scoped {
+  & .ltt-frag {
+    display: contents;
+  }
+}

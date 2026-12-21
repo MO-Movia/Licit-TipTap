@@ -1,0 +1,53 @@
+@use 'config' as cfg;
+
+@include cfg.scoped {
+    --ltt-blockquote-background-color: rgb(0 0 0 / 5%);
+      --ltt-blockquote-border: solid 8px rgb(0 0 0 / 60%);
+      --ltt-blockquote-color: #555;
+      --ltt-blockquote-font-family: "Open Sans";
+      --ltt-border-blue: solid 1px #5882eb;
+      --ltt-border-grey: solid 1px #ccc;
+      --ltt-border-red: solid 1px #f00;
+      --ltt-button-hover-background-color: rgb(0 0 0 / 50%);
+      --ltt-button-radius: 5px;
+      --ltt-button-text-color: #dedede;
+      --ltt-color-grey-200: rgb(0 0 0 / 46%);
+      --ltt-font-family: helvetica;
+      --ltt-font-size-small: 12px;
+      --ltt-font-size: 13px;
+      --ltt-link-color: rgb(0 0 238);
+      --ltt-overlay-radius: 3px;
+      --ltt-overlay-shadow: 0 1px 2px rgb(0 0 0 / 46%);
+      --ltt-page-background-color: #e6e6e6;
+      --ltt-placeholder-text-color: #dedede;
+      --ltt-selection-highlight-color-dark: rgb(152 204 253 / 80%);
+      --ltt-selection-highlight-color: rgb(152 204 253 / 40%);
+      --ltt-table-header-background-color: rgb(0 0 0 / 5%);
+      --ltt-table-border-color: #000;
+      --ltt-doc-padding-default: 14.5mm;
+      --ltt-doc-width-us-letter-portrait: 216mm;
+      --ltt-doc-width-us-letter-landscape: 279mm;
+      --ltt-doc-width-a4-portrait: 210mm;
+      --ltt-doc-width-a4-landscape: 297mm;
+      --ltt-doc-width-us-desktop-screen-4-3: 120vh;
+      --ltt-doc-width-us-desktop-screen-16-9: 142vh;
+      --ltt-button-bg: #4d4d4d;
+      --ltt-button-hover: #6d6868;
+  
+      /* content styles */
+      --ltt-content-body-background-color: #fff;
+      --ltt-content-font-color: #000;
+      --ltt-content-font-family: arial;
+      --ltt-content-font-size-h1: 18px;
+      --ltt-content-font-size-h2: 16px;
+      --ltt-content-font-size-h3: 13px;
+      --ltt-content-font-size: 11pt;
+  
+      /* This maps to the default line spacing value of 1.5 in Google Doc */
+      --ltt-content-line-height: 138%;
+      --ltt-content-link-color: rgb(0 0 238);
+
+      // hanging indent (name set by CustomStyleNodeSpec — do not rename)
+      // stylelint-disable-next-line custom-property-pattern
+      --hangingIndentMargin: 250px;
+}
