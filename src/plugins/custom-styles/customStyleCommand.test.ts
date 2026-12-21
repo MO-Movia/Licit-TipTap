@@ -1035,7 +1035,7 @@ describe('allowCustomLevelIndent', () => {
     } as Style);
     const state = makeState();
     expect(() =>
-      csc.allowCustomLevelIndent(state.tr as unknown as Transform, 0, 'X', -1)
+      csc.allowCustomLevelIndent(state.tr, 0, 'X', -1)
     ).not.toThrow();
   });
 

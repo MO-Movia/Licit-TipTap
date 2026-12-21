@@ -3,17 +3,22 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Schema } from '@tiptap/pm/model';
+import { Fragment, Schema, Slice } from '@tiptap/pm/model';
 import { EditorState, Transaction } from '@tiptap/pm/state';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { EnhancedTableFigure } from './EnhancedTableFigure';
+import { removeEmptyNotesCommand } from './EnhancedTableCommands';
 import { EnhancedTableFigureView } from './EnhancedTableFigureView';
+import { normalizeLegacyEnhancedTableFigureBodies } from './EnhancedTableNormalizer';
+import { canNodeTypeReplaceBlockAt } from '../../utils/utils/canNodeTypeReplaceBlock';
 import { EditorView } from '@tiptap/pm/view';
 
 // Mock dependencies
 vi.mock('./EnhancedTableCommands');
 vi.mock('./ImageUploadCommand');
 vi.mock('./EnhancedTableFigureView');
+vi.mock('./EnhancedTableNormalizer');
+vi.mock('../../utils/utils/canNodeTypeReplaceBlock');
 vi.mock('./EnhancedTableNodeSpec', () =>
   mockModule(() => ({
     enhancedTableFigureNodeSpec: { content: 'block+' },
@@ -165,5 +170,180 @@ describe('EnhancedTableFigure', () => {
       const pluginState = plugin.getState(state);
       expect(pluginState).toBeUndefined();
     });
+  });
+});
+
+describe('EnhancedTableFigure behavior', () => {
+  let plugin: EnhancedTableFigure;
+
+  beforeEach(() => {
+    plugin = new EnhancedTableFigure();
+    vi.clearAllMocks();
+  });
+
+  function createBehaviorSchema() {
+    return new Schema({
+      nodes: {
+        doc: { content: 'block+' },
+        paragraph: {
+          content: 'inline*',
+          group: 'block',
+          toDOM: () => ['p', 0],
+          parseDOM: [{ tag: 'p' }],
+        },
+        table: {
+          content: 'inline*',
+          group: 'block',
+          toDOM: () => ['table', 0],
+          parseDOM: [{ tag: 'table' }],
+        },
+        text: { group: 'inline' },
+      },
+    });
+  }
+
+  function createView(schema = createBehaviorSchema()) {
+    const state = EditorState.create({ schema });
+    return {
+      state,
+      dispatch: vi.fn(),
+      isDestroyed: false,
+    } as unknown as EditorView;
+  }
+
+  it('registers its ProseMirror plugins and bundled node extensions', () => {
+    expect(plugin.config.addProseMirrorPlugins?.()).toHaveLength(2);
+    expect(plugin.config.addExtensions?.()).toHaveLength(6);
+  });
+
+  it('handles Backspace through removeEmptyNotesCommand and ignores other keys', () => {
+    const view = createView();
+    const handleKeyDown = plugin.spec.props.handleKeyDown;
+
+    expect(handleKeyDown(view, new KeyboardEvent('keydown', { key: 'x' }))).toBe(
+      false
+    );
+    expect(removeEmptyNotesCommand).not.toHaveBeenCalled();
+
+    vi.mocked(removeEmptyNotesCommand).mockReturnValueOnce(true);
+    expect(
+      handleKeyDown(view, new KeyboardEvent('keydown', { key: 'Backspace' }))
+    ).toBe(true);
+
+    vi.mocked(removeEmptyNotesCommand).mockReturnValueOnce(false);
+    expect(
+      handleKeyDown(view, new KeyboardEvent('keydown', { key: 'Backspace' }))
+    ).toBe(false);
+  });
+
+  it('ignores paste and drop when the schema has no paragraph type', () => {
+    const view = {
+      state: { schema: { nodes: {} } },
+      dispatch: vi.fn(),
+    } as unknown as EditorView;
+    const slice = new Slice(Fragment.empty, 0, 0);
+
+    expect(plugin.spec.props.handlePaste(view, null, slice)).toBe(false);
+    expect(plugin.spec.props.handleDrop(view, null, slice, false)).toBe(false);
+  });
+
+  it('leaves fully allowed paste content to ProseMirror', () => {
+    const schema = createBehaviorSchema();
+    const view = createView(schema);
+    vi.mocked(canNodeTypeReplaceBlockAt).mockReturnValue(true);
+    const slice = new Slice(
+      Fragment.from(schema.nodes.paragraph.create(null, schema.text('allowed'))),
+      0,
+      0
+    );
+
+    expect(plugin.spec.props.handlePaste(view, null, slice)).toBe(false);
+    expect(view.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('flattens disallowed paste blocks to paragraphs with text content', () => {
+    const schema = createBehaviorSchema();
+    const view = createView(schema);
+    vi.mocked(canNodeTypeReplaceBlockAt).mockReturnValue(false);
+    const slice = new Slice(
+      Fragment.from(schema.nodes.table.create(null, schema.text('table text'))),
+      0,
+      0
+    );
+
+    expect(plugin.spec.props.handlePaste(view, null, slice)).toBe(true);
+    expect(view.dispatch).toHaveBeenCalledTimes(1);
+    expect(view.dispatch.mock.calls[0][0].doc.textContent).toBe('table text');
+  });
+
+  it('flattens disallowed dropped blocks without text to empty paragraphs', () => {
+    const schema = createBehaviorSchema();
+    const view = createView(schema);
+    vi.mocked(canNodeTypeReplaceBlockAt).mockReturnValue(false);
+    const slice = new Slice(
+      Fragment.from(schema.nodes.table.create()),
+      0,
+      0
+    );
+
+    expect(plugin.spec.props.handleDrop(view, null, slice, false)).toBe(true);
+    expect(view.dispatch).toHaveBeenCalledTimes(1);
+    expect(view.dispatch.mock.calls[0][0].doc.textContent).toBe('');
+  });
+
+  it('normalizes legacy figures only for document-changing transactions', () => {
+    const state = EditorState.create({ schema: createBehaviorSchema() });
+    vi.mocked(normalizeLegacyEnhancedTableFigureBodies).mockReturnValue({
+      steps: [],
+    } as unknown as Transaction);
+
+    expect(plugin.spec.appendTransaction([], state, state)).toBeNull();
+    expect(normalizeLegacyEnhancedTableFigureBodies).not.toHaveBeenCalled();
+
+    expect(
+      plugin.spec.appendTransaction(
+        [{ docChanged: true } as unknown as Transaction],
+        state,
+        state
+      )
+    ).toBeNull();
+
+    const normalizedTr = { steps: [{}] } as unknown as Transaction;
+    vi.mocked(normalizeLegacyEnhancedTableFigureBodies).mockReturnValue(
+      normalizedTr
+    );
+    expect(
+      plugin.spec.appendTransaction(
+        [{ docChanged: true } as unknown as Transaction],
+        state,
+        state
+      )
+    ).toBe(normalizedTr);
+  });
+
+  it('normalizes legacy figures after view initialization unless destroyed or unchanged', async () => {
+    const view = createView();
+    const normalizedTr = { steps: [{}] } as unknown as Transaction;
+    vi.mocked(normalizeLegacyEnhancedTableFigureBodies).mockReturnValue(
+      normalizedTr
+    );
+
+    expect(plugin.spec.view(view)).toEqual({});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(view.dispatch).toHaveBeenCalledWith(normalizedTr);
+
+    vi.clearAllMocks();
+    vi.mocked(normalizeLegacyEnhancedTableFigureBodies).mockReturnValue({
+      steps: [],
+    } as unknown as Transaction);
+    plugin.spec.view(view);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(view.dispatch).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    (view as unknown as { isDestroyed: boolean }).isDestroyed = true;
+    plugin.spec.view(view);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(normalizeLegacyEnhancedTableFigureBodies).not.toHaveBeenCalled();
   });
 });

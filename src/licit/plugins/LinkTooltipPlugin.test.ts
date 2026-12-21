@@ -565,6 +565,289 @@ describe('LinkTooltipPlugin - No Warning / In-Bounds Selection', () => {
     vi.useRealTimers();
   });
 
+  it('handles link DOM events and click dispatch branches', () => {
+    const plugin = editorView.state.plugins.find(
+      (pl) => pl instanceof LinkTooltipPlugin
+    );
+    const events = plugin.spec.props.handleDOMEvents;
+    const anchor = document.createElement('a');
+    anchor.setAttribute('href', 'https://example.com');
+    const clickEvent = new MouseEvent('click');
+    const preventDefault = vi.spyOn(clickEvent, 'preventDefault');
+
+    expect(events.click(editorView, clickEvent)).toBe(false);
+    expect(preventDefault).not.toHaveBeenCalled();
+    Object.defineProperty(clickEvent, 'target', { value: anchor });
+    expect(events.click(editorView, clickEvent)).toBe(false);
+    expect(preventDefault).toHaveBeenCalled();
+
+    const mouseOver = vi.spyOn(pluginView, '_handleMouseOver');
+    const mouseOut = vi.spyOn(pluginView, '_handleLinkMouseOut');
+    editorView.dom._linkTooltipView = pluginView;
+    const overEvent = new MouseEvent('mouseover');
+    Object.defineProperty(overEvent, 'target', { value: anchor });
+    events.mouseover(editorView, overEvent);
+    expect(mouseOver).toHaveBeenCalledWith(editorView, anchor);
+
+    const outEvent = new MouseEvent('mouseout');
+    Object.defineProperty(outEvent, 'target', { value: anchor });
+    events.mouseout(editorView, outEvent);
+    expect(mouseOut).toHaveBeenCalledWith(anchor, null);
+
+    const plainClick = new MouseEvent('click');
+    expect(
+      plugin.spec.props.handleClickOn(
+        editorView,
+        editorView.state.doc.content.size,
+        null,
+        0,
+        plainClick,
+        true
+      )
+    ).toBe(false);
+    expect(
+      plugin.spec.props.handleClickOn(
+        editorView,
+        1,
+        null,
+        0,
+        plainClick,
+        false
+      )
+    ).toBe(false);
+  });
+
+  it('destroys the tooltip when update can no longer find the link mark', () => {
+    const close = vi.fn();
+    pluginView._popup = { close, update: vi.fn() };
+    (
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
+    ).mockReturnValue(null);
+
+    pluginView.update(editorView, null);
+
+    expect(close).toHaveBeenCalled();
+  });
+
+  it('tolerates a missing tooltip host or missing openLinkTooltip implementation', () => {
+    const anchor = document.createElement('a');
+    const markType = editorView.state.schema.marks[MARK_LINK];
+    const result = {
+      mark: markType.create({ href: 'https://example.com' }),
+      from: { node: null, pos: 5 },
+      to: { node: null, pos: 8 },
+    };
+
+    (getUiHost as Mock).mockReturnValue(undefined);
+    pluginView._showTooltip(editorView, result, anchor);
+    expect(pluginView._popup).toBeNull();
+
+    (getUiHost as Mock).mockReturnValue({});
+    pluginView._showTooltip(editorView, result, anchor);
+    expect(pluginView._popup).toBeNull();
+  });
+
+  it('returns from mouseover handling when the link mark or target range is absent', () => {
+    const anchor = document.createElement('a');
+    const viewWithoutMark = {
+      ...editorView,
+      state: { ...editorView.state, schema: { marks: {} } },
+    } as unknown as EditorView;
+    const showTooltip = vi.spyOn(pluginView, '_showTooltip');
+
+    pluginView._handleMouseOver(viewWithoutMark, anchor);
+    expect(showTooltip).not.toHaveBeenCalled();
+
+    (
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
+    ).mockReturnValue(null);
+    const viewWithPos = {
+      ...editorView,
+      posAtDOM: vi.fn().mockReturnValue(5),
+      state: editorView.state,
+    } as unknown as EditorView;
+    pluginView._handleMouseOver(viewWithPos, anchor);
+    expect(showTooltip).not.toHaveBeenCalled();
+  });
+
+  it('closes the tooltip after the delay when it is not hovered', () => {
+    vi.useFakeTimers();
+    const close = vi.fn();
+    pluginView._popup = { close, update: vi.fn() };
+
+    pluginView._scheduleClose();
+    vi.advanceTimersByTime(1200);
+
+    expect(close).toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it('does not open a duplicate editor and handles missing edit prerequisites', () => {
+    const existingClose = vi.fn();
+    pluginView._editor = { close: existingClose };
+    pluginView._onEdit(editorView);
+    expect(existingClose).not.toHaveBeenCalled();
+
+    pluginView._editor = null;
+    const viewWithoutMark = {
+      ...editorView,
+      state: { ...editorView.state, schema: { marks: {} } },
+    } as unknown as EditorView;
+    pluginView._onEdit(viewWithoutMark);
+    expect(pluginView._editor).toBeNull();
+
+    (
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
+    ).mockReturnValue(null);
+    pluginView._onEdit(editorView);
+    expect(pluginView._editor).toBeNull();
+  });
+
+  it('closes the transient editor when no link dialog runtime is available', () => {
+    const markType = editorView.state.schema.marks[MARK_LINK];
+    (
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
+    ).mockReturnValue({
+      mark: markType.create({ href: 'https://example.com' }),
+      from: { node: null, pos: 5 },
+      to: { node: null, pos: 8 },
+    });
+    (getEditorRuntime as Mock).mockReturnValue(undefined);
+
+    pluginView._onEdit(editorView);
+
+    expect(pluginView._editor).toBeNull();
+  });
+
+  it('passes dialog display text through the edit completion path', async () => {
+    const markType = editorView.state.schema.marks[MARK_LINK];
+    (
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
+    ).mockReturnValue({
+      mark: markType.create({ href: 'https://example.com' }),
+      from: { node: null, pos: 5 },
+      to: { node: null, pos: 8 },
+    });
+    const runtime = {
+      openLinkDialog: vi.fn((_href, _text, applyLink) => {
+        applyLink?.('https://edited.com', 'display text');
+      }),
+    };
+    (getEditorRuntime as Mock).mockReturnValue(runtime);
+    const focusSpy = vi.spyOn(editorView, 'focus').mockImplementation(() => {});
+
+    pluginView._onEdit(editorView);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(runtime.openLinkDialog).toHaveBeenCalled();
+    expect(focusSpy).toHaveBeenCalled();
+  });
+
+  it('handles open-link actions with missing marks and missing ranges', () => {
+    const clickSpy = vi.spyOn(pluginView, '_handleClick');
+    const viewWithoutMark = {
+      ...editorView,
+      state: { ...editorView.state, schema: { marks: {} } },
+    } as unknown as EditorView;
+    pluginView._onOpen(viewWithoutMark);
+    expect(clickSpy).not.toHaveBeenCalled();
+
+    (
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
+    ).mockReturnValue(null);
+    pluginView._onOpen(editorView);
+    expect(clickSpy).not.toHaveBeenCalled();
+  });
+
+  it('delegates unresolved inner-link selections to the runtime', () => {
+    const goToInnerLinkSection = vi.fn();
+    (getEditorRuntime as Mock).mockReturnValue({ goToInnerLinkSection });
+    const event = new MouseEvent('click');
+    const preventDefault = vi.spyOn(event, 'preventDefault');
+    const mark = editorView.state.schema.marks[MARK_LINK].create({
+      href: '#missing-target',
+    });
+
+    expect(pluginView._handleClick(editorView, mark, event)).toBe(true);
+    expect(goToInnerLinkSection).toHaveBeenCalledWith('missing-target');
+    expect(preventDefault).toHaveBeenCalled();
+  });
+
+  it('opens external links in a new browsing context', () => {
+    const open = vi.spyOn(globalThis, 'open').mockImplementation(() => null);
+    const mark = editorView.state.schema.marks[MARK_LINK].create({
+      href: 'https://example.com/page',
+    });
+
+    expect(pluginView._handleClick(editorView, mark)).toBe(true);
+    expect(open).toHaveBeenCalledWith(
+      'https://example.com/page',
+      '_blank',
+      'noopener,noreferrer'
+    );
+  });
+
+  it('handles direct bookmark and empty href open attempts', () => {
+    const open = vi.spyOn(globalThis, 'open').mockImplementation(() => null);
+    pluginView._openLink('#missing-bookmark-element');
+    pluginView._openLink('');
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('handles runtime section navigation guards', () => {
+    const goToInnerLinkSection = vi.fn();
+    pluginView.openSelectedSection('');
+    expect(goToInnerLinkSection).not.toHaveBeenCalled();
+
+    (getEditorRuntime as Mock).mockReturnValue(undefined);
+    pluginView.openSelectedSection('section-id');
+
+    (getEditorRuntime as Mock).mockReturnValue({ goToInnerLinkSection });
+    pluginView.openSelectedSection('section-id');
+    expect(goToInnerLinkSection).toHaveBeenCalledWith('section-id');
+  });
+
+  it('dispatches unchanged transactions when edit completion receives no href', () => {
+    const dispatch = vi.spyOn(editorView, 'dispatch');
+    const focus = vi.spyOn(editorView, 'focus').mockImplementation(() => {});
+    const selection = TextSelection.create(editorView.state.doc, 1, 2);
+
+    pluginView._onEditEnd(editorView, selection);
+
+    expect(dispatch).toHaveBeenCalled();
+    expect(focus).toHaveBeenCalled();
+  });
+
+  it('leaves edit application unchanged when mark type or range is missing', () => {
+    const tr = editorView.state.tr;
+    const selection = TextSelection.create(editorView.state.doc, 1, 2);
+    const stateWithoutMark = {
+      ...editorView.state,
+      schema: { ...editorView.state.schema, marks: {} },
+    } as unknown as EditorState;
+
+    expect(
+      pluginView.applyEditedLinkChange(
+        tr,
+        stateWithoutMark,
+        selection,
+        'https://example.com'
+      )
+    ).toBe(tr);
+
+    (
+      findNodesWithSameMark as MockedFunction<typeof findNodesWithSameMark>
+    ).mockReturnValue(null);
+    expect(
+      pluginView.applyEditedLinkChange(
+        tr,
+        editorView.state,
+        selection,
+        'https://example.com'
+      )
+    ).toBe(tr);
+  });
+
   it('does not schedule close when leaving the link for a child element', () => {
     const anchor = document.createElement('a');
     const child = document.createElement('span');

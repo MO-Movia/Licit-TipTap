@@ -106,7 +106,7 @@ describe('buildInputRules()', () => {
     } as unknown as EditorView;
     const rule = plugin.spec.props.handleTextInput.bind(plugin);
 
-    const applied = rule(mockView, 1, 4, '1. ');
+    const applied = rule(mockView, 1, 1, '1. ');
 
     expect(applied).toBe(false);
     expect(mockView.dispatch).not.toHaveBeenCalled();

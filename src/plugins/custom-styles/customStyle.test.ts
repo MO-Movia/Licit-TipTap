@@ -72,7 +72,7 @@ describe('customstyle state helpers', () => {
       normalizeCustomStyles([
         { styleName: 'Valid' },
         { styleName: '' },
-        undefined as unknown as Style,
+        undefined,
       ])
     ).toEqual([{ styleName: 'Valid' }]);
   });

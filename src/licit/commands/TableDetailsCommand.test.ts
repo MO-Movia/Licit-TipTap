@@ -1128,12 +1128,12 @@ describe('TableDetailsCommand', () => {
     const customTr = state.tr;
     const customStyleTr = state.tr;
     expect(
-      command.executeCustom(state, customTr as unknown as Transform, 0, 1)
+      command.executeCustom(state, customTr, 0, 1)
     ).toBe(customTr);
     expect(
       command.executeCustomStyleForTable(
         state,
-        customStyleTr as unknown as Transform
+        customStyleTr
       )
     ).toBe(customStyleTr);
 

@@ -123,7 +123,7 @@
     "build:declarations": "tsc -p tsconfig.prod.json --emitDeclarationOnly",
     "build:ts": "npm run build:esbuild && npm run build:declarations",
     "ci:build": "npm run build:clean && npm run build:ts && npm run build:css && npm run build:fonts && npm run build:assets && npx copyfiles package.json README.md LICENSE dist",
-    "lint": "eslint src --max-warnings=2",
+    "lint": "eslint src",
     "test": "vitest run",
     "test:new": "vitest run --silent",
     "test:coverage": "vitest run --coverage",

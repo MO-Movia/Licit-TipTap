@@ -10,6 +10,12 @@ import {
   enhancedTableFigureNotesNodeSpec,
   enhancedTableFigureCapcoNodeSpec,
   enhancedTableFigureNodeSpec,
+  EnhancedTableFigureNode,
+  EnhancedTableFigureImageNode,
+  EnhancedTableFigureTableNode,
+  EnhancedTableFigureBodyNode,
+  EnhancedTableFigureNotesNode,
+  EnhancedTableFigureCapcoNode,
 } from './EnhancedTableNodeSpec';
 import {
   DOMParser as ProseMirrorDOMParser,
@@ -327,5 +333,122 @@ describe('Enhanced Table Figure schema integration', () => {
 
     expect(payload?.type.name).toBe('enhanced_table_figure_table');
     expect(payload?.firstChild?.type.name).toBe('table');
+  });
+});
+
+describe('Enhanced Table Figure Tiptap attribute serializers', () => {
+  it('serializes notes style names and parses fallbacks', () => {
+    const attributes = EnhancedTableFigureNotesNode.config.addAttributes();
+    const element = document.createElement('div');
+
+    expect(attributes.styleName.parseHTML(element)).toBe('None');
+    element.dataset.stylename = 'NotesStyle';
+    expect(attributes.styleName.parseHTML(element)).toBe('NotesStyle');
+    expect(attributes.styleName.renderHTML({ styleName: 'NotesStyle' })).toEqual({
+      'data-styleName': 'NotesStyle',
+    });
+    expect(attributes.styleName.renderHTML({ styleName: 42 })).toEqual({
+      'data-styleName': '42',
+    });
+    expect(attributes.styleName.renderHTML({ styleName: null })).toEqual({});
+  });
+
+  it('serializes capco form and classification attributes', () => {
+    const attributes = EnhancedTableFigureCapcoNode.config.addAttributes();
+    const element = document.createElement('div');
+
+    expect(attributes.form.parseHTML(element)).toBe('long');
+    expect(attributes.capco.parseHTML(element)).toBeNull();
+    element.dataset.form = 'short';
+    element.dataset.capco = 'SECRET';
+    expect(attributes.form.parseHTML(element)).toBe('short');
+    expect(attributes.capco.parseHTML(element)).toBe('SECRET');
+    expect(attributes.form.renderHTML({ form: 'short' })).toEqual({
+      'data-form': 'short',
+    });
+    expect(attributes.capco.renderHTML({ capco: 'SECRET' })).toEqual({
+      'data-capco': 'SECRET',
+    });
+    expect(attributes.capco.renderHTML({ capco: null })).toEqual({});
+    expect(attributes.style.renderHTML({ style: 'display:none' })).toEqual({});
+  });
+
+  it('serializes figure attributes and landscape/maximized classes', () => {
+    const attributes = EnhancedTableFigureNode.config.addAttributes();
+    const element = document.createElement('div');
+
+    expect(attributes.id.parseHTML(element)).toBe('');
+    expect(attributes.figureType.parseHTML(element)).toBe('table');
+    expect(attributes.orientation.parseHTML(element)).toBe('portrait');
+    expect(attributes.maximized.parseHTML(element)).toBe(false);
+    expect(attributes.dirty.parseHTML(element)).toBe(false);
+
+    element.dataset.id = 'figure-1';
+    element.dataset.figureType = 'figure';
+    element.dataset.orientation = 'landscape';
+    element.dataset.maximized = 'true';
+    element.dataset.dirty = 'true';
+    expect(attributes.id.parseHTML(element)).toBe('figure-1');
+    expect(attributes.figureType.parseHTML(element)).toBe('figure');
+    expect(attributes.orientation.parseHTML(element)).toBe('landscape');
+    expect(attributes.maximized.parseHTML(element)).toBe(true);
+    expect(attributes.dirty.parseHTML(element)).toBe(true);
+
+    expect(attributes.id.renderHTML({ id: 'figure-1' })).toEqual({
+      'data-id': 'figure-1',
+    });
+    expect(attributes.figureType.renderHTML({ figureType: 'figure' })).toEqual({
+      'data-figure-type': 'figure',
+    });
+    expect(attributes.orientation.renderHTML({ orientation: 'landscape' })).toEqual({
+      'data-orientation': 'landscape',
+    });
+    expect(attributes.maximized.renderHTML({ maximized: true })).toEqual({
+      'data-maximized': 'true',
+    });
+    expect(attributes.maximized.renderHTML({ maximized: false })).toEqual({
+      'data-maximized': 'false',
+    });
+    expect(attributes.width.renderHTML({ width: 600 })).toEqual({});
+    expect(attributes.height.renderHTML({ height: 300 })).toEqual({});
+    expect(attributes.dirty.renderHTML({ dirty: true })).toEqual({});
+
+    const rendered = EnhancedTableFigureNode.config.renderHTML({
+      HTMLAttributes: {},
+      node: {
+        attrs: { orientation: 'landscape', maximized: true },
+      },
+    });
+    expect(rendered[1].class).toBe('enhanced-table-figure landscape maximized');
+
+    const plain = EnhancedTableFigureNode.config.renderHTML({
+      HTMLAttributes: {},
+      node: {
+        attrs: { orientation: 'portrait', maximized: false },
+      },
+    });
+    expect(plain[1].class).toBe('enhanced-table-figure  ');
+  });
+
+  it('provides parse and render output for the Tiptap wrapper nodes', () => {
+    expect(EnhancedTableFigureImageNode.config.parseHTML()).toEqual([
+      { tag: "div[data-type='enhanced-table-figure-image']" },
+    ]);
+    expect(EnhancedTableFigureImageNode.config.renderHTML({ HTMLAttributes: {} })[0]).toBe('div');
+    expect(EnhancedTableFigureTableNode.config.parseHTML()).toEqual([
+      { tag: "div[data-type='enhanced-table-figure-table']" },
+    ]);
+    expect(EnhancedTableFigureBodyNode.config.parseHTML()).toEqual([
+      { tag: "div[data-type='enhanced-table-figure-body']" },
+    ]);
+    expect(EnhancedTableFigureNotesNode.config.parseHTML()).toEqual([
+      { tag: "div[data-type='enhanced-table-figure-notes']" },
+    ]);
+    expect(EnhancedTableFigureCapcoNode.config.parseHTML()).toEqual([
+      { tag: "div[data-type='enhanced-table-figure-capco']" },
+    ]);
+    expect(EnhancedTableFigureNode.config.parseHTML()).toEqual([
+      { tag: "div[data-type='enhanced-table-figure']" },
+    ]);
   });
 });

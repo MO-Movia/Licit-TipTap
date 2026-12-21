@@ -139,7 +139,7 @@ export class VignetteView {
   ): boolean {
     return VignetteView.isVignette(state, null)
       ? false
-      : Boolean(isEnabled.call(this as unknown as UICommand, state, view));
+      : Boolean(isEnabled.call(this, state, view));
   }
 
   destroy = (): void => {

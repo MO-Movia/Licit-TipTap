@@ -1214,7 +1214,7 @@ describe('capco plugin', () => {
     expect(
       capcoplugin.setCapcoContent(
         mockEditorState,
-        undefined as unknown as string,
+        undefined,
         capcomark,
         '',
         0

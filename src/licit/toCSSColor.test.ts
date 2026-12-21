@@ -33,7 +33,7 @@ describe('colorUtils', () => {
     it('should return an empty string for falsy input', () => {
       expect(toCSSColor('')).toBe('');
       expect(toCSSColor(null)).toBe('');
-      expect(toCSSColor(undefined as string)).toBe('');
+      expect(toCSSColor(undefined)).toBe('');
     });
 
     it('should return transparent rgba for the "transparent" keyword', () => {
@@ -75,7 +75,7 @@ describe('colorUtils', () => {
     it('should return true for empty or falsy input', () => {
       expect(isTransparent('')).toBe(true);
       expect(isTransparent(null)).toBe(true);
-      expect(isTransparent(undefined as string)).toBe(true);
+      expect(isTransparent(undefined)).toBe(true);
     });
 
     it('should return true for rgba(0,0,0,0)', () => {

@@ -458,7 +458,7 @@ describe('TableEx Extension', () => {
       expect(
         applyTableStyle(
           editor.state,
-          tr as unknown as Transform,
+          tr,
           0,
           'Table body'
         )
@@ -466,11 +466,11 @@ describe('TableEx Extension', () => {
       expect(
         applyStoredTableStyleAtSelection(
           editor.state,
-          tr as unknown as Transform
+          tr
         )
       ).toBe(tr);
       expect(
-        applyStoredTableStyles(editor.state, tr as unknown as Transform)
+        applyStoredTableStyles(editor.state, tr)
       ).toBe(tr);
     });
 
@@ -491,7 +491,7 @@ describe('TableEx Extension', () => {
       expect(
         applyStoredTableStyleAtSelection(
           editor.state,
-          tr as unknown as Transform
+          tr
         )
       ).toBe(tr);
     });

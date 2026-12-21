@@ -46,9 +46,7 @@ import * as ccommand from './CustomStyleCommand';
 import { Style } from './StyleRuntime';
 
 type ApplyNextArgs = Parameters<typeof applyStyleForNextParagraph>;
-type ApplyNextState = ApplyNextArgs[0];
 type ApplyNextTr = ApplyNextArgs[2];
-type ApplyNextView = ApplyNextArgs[3];
 type InitArgs = Parameters<typeof onInitAppendTransaction>;
 type InitTr = InitArgs[1];
 type UpdateArgs = Parameters<typeof onUpdateAppendTransaction>;
@@ -2359,10 +2357,10 @@ describe('Cus Style Plugin-Pass', () => {
 
     expect(
       applyStyleForNextParagraph(
-        prevstate as unknown as ApplyNextState,
-        nextstate as unknown as ApplyNextState,
+        prevstate as unknown,
+        nextstate as unknown,
         transaction1,
-        mockview as unknown as ApplyNextView
+        mockview as unknown
       )
     ).toBeDefined();
     const nextstate1 = {
@@ -2465,10 +2463,10 @@ describe('Cus Style Plugin-Pass', () => {
     };
     expect(
       applyStyleForNextParagraph(
-        prevstate1 as unknown as ApplyNextState,
-        nextstate1 as unknown as ApplyNextState,
+        prevstate1 as unknown,
+        nextstate1 as unknown,
         transaction1,
-        mockview as unknown as ApplyNextView
+        mockview as unknown
       )
     ).toBeDefined();
     vi.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
@@ -2484,24 +2482,24 @@ describe('Cus Style Plugin-Pass', () => {
     // propagated unchanged (it used to be dropped via a null return).
     expect(
       applyStyleForNextParagraph(
-        prevstate1 as unknown as ApplyNextState,
-        nextstate1 as unknown as ApplyNextState,
+        prevstate1 as unknown,
+        nextstate1 as unknown,
         transaction1,
-        mockview as unknown as ApplyNextView
+        mockview as unknown
       )
     ).toBe(transaction1);
     expect(
       applyStyleForNextParagraph(
-        prevstate1 as unknown as ApplyNextState,
-        nextstate1 as unknown as ApplyNextState,
+        prevstate1 as unknown,
+        nextstate1 as unknown,
         null,
-        mockview as unknown as ApplyNextView
+        mockview as unknown
       )
     ).toBeNull();
     expect(
       applyStyleForNextParagraph(
-        prevstate1 as unknown as ApplyNextState,
-        nextstate1 as unknown as ApplyNextState,
+        prevstate1 as unknown,
+        nextstate1 as unknown,
         null,
         null
       )
@@ -3006,10 +3004,10 @@ describe('Cus Style Plugin-Pass', () => {
 
     expect(
       applyStyleForNextParagraph(
-        prevstate as unknown as ApplyNextState,
-        nextstate as unknown as ApplyNextState,
+        prevstate as unknown,
+        nextstate as unknown,
         transaction1,
-        mockview as unknown as ApplyNextView
+        mockview as unknown
       )
     ).toBeDefined();
     const nextstate1 = {
@@ -3112,10 +3110,10 @@ describe('Cus Style Plugin-Pass', () => {
     };
     expect(
       applyStyleForNextParagraph(
-        prevstate1 as unknown as ApplyNextState,
-        nextstate1 as unknown as ApplyNextState,
+        prevstate1 as unknown,
+        nextstate1 as unknown,
         transaction1,
-        mockview as unknown as ApplyNextView
+        mockview as unknown
       )
     ).toBeDefined();
     vi.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
@@ -3131,24 +3129,24 @@ describe('Cus Style Plugin-Pass', () => {
     // propagated unchanged (it used to be dropped via a null return).
     expect(
       applyStyleForNextParagraph(
-        prevstate1 as unknown as ApplyNextState,
-        nextstate1 as unknown as ApplyNextState,
+        prevstate1 as unknown,
+        nextstate1 as unknown,
         transaction1,
-        mockview as unknown as ApplyNextView
+        mockview as unknown
       )
     ).toBe(transaction1);
     expect(
       applyStyleForNextParagraph(
-        prevstate1 as unknown as ApplyNextState,
-        nextstate1 as unknown as ApplyNextState,
+        prevstate1 as unknown,
+        nextstate1 as unknown,
         null,
-        mockview as unknown as ApplyNextView
+        mockview as unknown
       )
     ).toBeNull();
     expect(
       applyStyleForNextParagraph(
-        prevstate1 as unknown as ApplyNextState,
-        nextstate1 as unknown as ApplyNextState,
+        prevstate1 as unknown,
+        nextstate1 as unknown,
         null,
         null
       )
@@ -3667,10 +3665,10 @@ describe('Cus Style Plugin-Pass', () => {
 
     expect(
       applyStyleForNextParagraph(
-        prevstate as unknown as ApplyNextState,
-        nextstate as unknown as ApplyNextState,
+        prevstate as unknown,
+        nextstate as unknown,
         transaction1,
-        mockview as unknown as ApplyNextView
+        mockview as unknown
       )
     ).toBeDefined();
     const nextstate1 = {
@@ -3773,10 +3771,10 @@ describe('Cus Style Plugin-Pass', () => {
     };
     expect(
       applyStyleForNextParagraph(
-        prevstate1 as unknown as ApplyNextState,
-        nextstate1 as unknown as ApplyNextState,
+        prevstate1 as unknown,
+        nextstate1 as unknown,
         transaction1,
-        mockview as unknown as ApplyNextView
+        mockview as unknown
       )
     ).toBeDefined();
     vi.spyOn(CustStyl, 'getCustomStyleByName').mockReturnValue({
@@ -3792,24 +3790,24 @@ describe('Cus Style Plugin-Pass', () => {
     // propagated unchanged (it used to be dropped via a null return).
     expect(
       applyStyleForNextParagraph(
-        prevstate1 as unknown as ApplyNextState,
-        nextstate1 as unknown as ApplyNextState,
+        prevstate1 as unknown,
+        nextstate1 as unknown,
         transaction1,
-        mockview as unknown as ApplyNextView
+        mockview as unknown
       )
     ).toBe(transaction1);
     expect(
       applyStyleForNextParagraph(
-        prevstate1 as unknown as ApplyNextState,
-        nextstate1 as unknown as ApplyNextState,
+        prevstate1 as unknown,
+        nextstate1 as unknown,
         null,
-        mockview as unknown as ApplyNextView
+        mockview as unknown
       )
     ).toBeNull();
     expect(
       applyStyleForNextParagraph(
-        prevstate1 as unknown as ApplyNextState,
-        nextstate1 as unknown as ApplyNextState,
+        prevstate1 as unknown,
+        nextstate1 as unknown,
         null,
         null
       )
@@ -4852,10 +4850,10 @@ describe('applyStyleForNextParagraph', () => {
     const tr = {};
     expect(
       applyStyleForNextParagraph(
-        prevstate as unknown as ApplyNextState,
-        nextstate as unknown as ApplyNextState,
+        prevstate as unknown,
+        nextstate as unknown,
         tr as ApplyNextTr,
-        view as unknown as ApplyNextView
+        view
       )
     ).toBeDefined();
   });
@@ -4970,10 +4968,10 @@ describe('applyStyleForNextParagraph', () => {
     const tr = {};
     expect(
       applyStyleForNextParagraph(
-        prevstate as unknown as ApplyNextState,
-        nextstate as unknown as ApplyNextState,
+        prevstate as unknown,
+        nextstate as unknown,
         tr as ApplyNextTr,
-        view as unknown as ApplyNextView
+        view
       )
     ).toBeDefined();
   });

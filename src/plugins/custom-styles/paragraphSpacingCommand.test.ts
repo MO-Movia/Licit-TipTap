@@ -39,7 +39,7 @@ describe('paragraphspacingcommand', () => {
 
     expect(
       setParagraphSpacing(
-        trmock as unknown as Transform,
+        trmock,
         mockschema as unknown as Schema
       )
     ).toBeDefined();
@@ -68,7 +68,7 @@ describe('paragraphspacingcommand', () => {
     };
     expect(
       setParagraphSpacing(
-        trmock as unknown as Transform,
+        trmock,
         mockschema as unknown as Schema
       )
     ).toBeDefined();
@@ -84,7 +84,7 @@ describe('paragraphspacingcommand', () => {
     const mockschema = {} as Schema;
 
     expect(
-      setParagraphSpacing(trmock as unknown as Transform, mockschema)
+      setParagraphSpacing(trmock, mockschema)
     ).toBeDefined();
   });
 });

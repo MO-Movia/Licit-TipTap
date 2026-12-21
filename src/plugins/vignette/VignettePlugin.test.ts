@@ -286,3 +286,103 @@ describe('VignettePlugin', () => {
     plugin?.parseDOM?.[0].getAttrs?.call(plugin?.parseDOM?.[0], dom);
   });
 });
+
+describe('VignettePlugin global attribute serialization', () => {
+  function globalAttributes() {
+    return new VignettePlugin().config.addGlobalAttributes();
+  }
+
+  it('parses and renders table vignette and margin attributes', () => {
+    const tableAttributes = globalAttributes()[0].attributes;
+    const vignette = tableAttributes.vignette;
+    const marginLeft = tableAttributes.marginLeft;
+    const element = document.createElement('table');
+
+    element.setAttribute('vignette', 'true');
+    expect(vignette.parseHTML(element)).toBe(true);
+    element.setAttribute('vignette', 'false');
+    expect(vignette.parseHTML(element)).toBe(false);
+    expect(vignette.renderHTML({ vignette: true })).toEqual({
+      vignette: 'true',
+      style: 'border: none ',
+    });
+    expect(vignette.renderHTML({ vignette: false })).toEqual({
+      vignette: 'false',
+    });
+
+    element.style.marginLeft = '12px';
+    expect(marginLeft.parseHTML(element)).toBe(12);
+    element.style.marginLeft = '';
+    expect(marginLeft.parseHTML(element)).toBeNull();
+    element.style.marginLeft = '12em';
+    expect(marginLeft.parseHTML(element)).toBeNull();
+    expect(marginLeft.renderHTML({ marginLeft: '12' })).toEqual({
+      style: 'margin-left: 12px',
+    });
+    expect(marginLeft.renderHTML({ marginLeft: 12 })).toEqual({});
+  });
+
+  it('renders cell vignette outlines with custom and default colors', () => {
+    const cellAttributes = globalAttributes()[1].attributes;
+    const vignette = cellAttributes.vignette;
+    const element = document.createElement('td');
+
+    element.setAttribute('vignette', 'true');
+    expect(vignette.parseHTML(element)).toBe(true);
+    element.setAttribute('vignette', 'false');
+    expect(vignette.parseHTML(element)).toBe(false);
+
+    const custom = vignette.renderHTML({
+      vignette: true,
+      borderColor: 'rgb(1, 2, 3)',
+    });
+    expect(custom.vignette).toBe('true');
+    expect(custom.style).toContain('rgb(1, 2, 3)');
+
+    const fallback = vignette.renderHTML({ vignette: true, borderColor: '' });
+    expect(fallback.style).toContain('#36598d');
+    expect(vignette.renderHTML({ vignette: false })).toEqual({
+      vignette: 'false',
+    });
+  });
+
+  it('parses border colors from inline border-color and box-shadow declarations', () => {
+    const borderColor = globalAttributes()[1].attributes.borderColor;
+    const element = document.createElement('td');
+
+    element.style.borderColor = 'rgb(9, 8, 7)';
+    expect(borderColor.parseHTML(element)).toBe('rgb(9, 8, 7)');
+
+    element.style.borderColor = '';
+    element.setAttribute(
+      'style',
+      'box-shadow: inset 0 0 0 1px rgb(1, 2, 3); border: none;'
+    );
+    expect(borderColor.parseHTML(element)).toBe('rgb(1, 2, 3)');
+
+    element.setAttribute(
+      'style',
+      'box-shadow: inset 0 0 0 1px rgb(4, 5, 6)'
+    );
+    expect(borderColor.parseHTML(element)).toBe('rgb(4, 5, 6)');
+
+    element.setAttribute('style', 'box-shadow: inset 0 0 0 1px red;');
+    expect(borderColor.parseHTML(element)).toBeNull();
+    element.setAttribute('style', 'border: none;');
+    expect(borderColor.parseHTML(element)).toBeNull();
+    element.removeAttribute('style');
+    expect(borderColor.parseHTML(element)).toBeNull();
+  });
+
+  it('renders border colors only when a value is present', () => {
+    const borderColor = globalAttributes()[1].attributes.borderColor;
+
+    expect(borderColor.renderHTML({ borderColor: 'red' })).toEqual({
+      style: 'border-color: red;',
+    });
+    expect(borderColor.renderHTML({ borderColor: 10 })).toEqual({
+      style: 'border-color: ;',
+    });
+    expect(borderColor.renderHTML({ borderColor: null })).toEqual({});
+  });
+});

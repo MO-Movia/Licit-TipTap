@@ -493,7 +493,7 @@ describe('image upload place holder plugin', () => {
       uploadImageFiles(
         customeditorView,
         mockFiles,
-        undefined as unknown as { x: number; y: number }
+        undefined
       )
     ).toBeDefined();
   });

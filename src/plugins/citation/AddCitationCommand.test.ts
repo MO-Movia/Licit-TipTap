@@ -168,7 +168,7 @@ describe('AddCitationCommand', () => {
           },
           selection: {},
         } as unknown as EditorState,
-        undefined as unknown as () => undefined,
+        undefined,
         {} as unknown as EditorView,
         citation
       )
