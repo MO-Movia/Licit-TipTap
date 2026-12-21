@@ -3,30 +3,42 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-jest.mock('./ui/Icon', () => ({
-  __esModule: true,
-  Icon: {
-    get: jest.fn(() => null),
-  },
-}));
+vi.mock('./ui/Icon', () =>
+  mockModule(() => ({
+    __esModule: true,
+    Icon: {
+      get: vi.fn(() => null),
+    },
+  }))
+);
 
-import {VideoUploadCommand} from './VideoUploadCommand';
-import {EditorState} from 'prosemirror-state';
-import {schema} from 'prosemirror-schema-basic';
-import {EditorView} from 'prosemirror-view';
-import {Transform} from 'prosemirror-transform';
+import { VideoUploadCommand } from './VideoUploadCommand';
+import { EditorState } from '@tiptap/pm/state';
+import { schema } from 'prosemirror-schema-basic';
+import { EditorView } from '@tiptap/pm/view';
+import { Transform } from '@tiptap/pm/transform';
+import { getEditorRuntime } from '../../commands/runtimePlugin';
 
-import {MultimediaPlugin} from './index';
-import {createEditor, doc, p} from 'jest-prosemirror';
+import { createMultimediaPMPlugin } from './index';
+import { createEditor, doc, p } from '../../test-utils/prosemirrorTestEnv';
+
+import type { Mock } from 'vitest';
+vi.mock('../../commands/runtimePlugin', () =>
+  mockModule(() => ({
+    getEditorRuntime: vi.fn(),
+    createRuntimePlugin: vi.fn(() => ({})),
+    RUNTIME_PLUGIN_KEY: {},
+  }))
+);
 // Mock data
-const plugin = new MultimediaPlugin();
+const plugin = createMultimediaPMPlugin();
 const editor = createEditor(doc(p('<cursor>')), {
   plugins: [plugin],
 });
 const editorState = EditorState.create({
   schema: schema,
   selection: editor.selection,
-  plugins: [new MultimediaPlugin()],
+  plugins: [createMultimediaPMPlugin()],
 });
 
 // Mock ProseMirror editor view
@@ -35,16 +47,19 @@ const dummyEditorview = {
   runtime: undefined,
   readOnly: false,
   state: editorState,
-  dispatch: jest.fn(),
-  update: jest.fn(),
+  dispatch: vi.fn(),
+  update: vi.fn(),
 
   dom: document.createElement('div'),
 
-  focus: jest.fn(),
-  hasFocus: jest.fn(),
+  focus: vi.fn(),
+  hasFocus: vi.fn(),
 };
 describe('video upload command', () => {
   const videouploadcommand = new VideoUploadCommand();
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
   it('should be defined', () => {
     expect(videouploadcommand).toBeDefined();
   });
@@ -65,12 +80,15 @@ describe('video upload command', () => {
       runtime: {},
       readOnly: false,
       state: editorState,
-      dispatch: jest.fn(),
-      update: jest.fn(),
+      dispatch: vi.fn(),
+      update: vi.fn(),
       dom: document.createElement('div'),
-      focus: jest.fn(),
-      hasFocus: jest.fn(),
+      focus: vi.fn(),
+      hasFocus: vi.fn(),
     };
+    (getEditorRuntime as unknown as Mock).mockReturnValue(
+      dummyEditorview.runtime
+    );
     expect(
       videouploadcommand.isEnabled(
         editorState,
@@ -81,15 +99,18 @@ describe('video upload command', () => {
   it('should handle isEnabled when  !uploadVideo', () => {
     const dummyEditorview = {
       focused: true,
-      runtime: {canUploadVideo: () => undefined},
+      runtime: { canUploadVideo: () => undefined },
       readOnly: false,
       state: editorState,
-      dispatch: jest.fn(),
-      update: jest.fn(),
+      dispatch: vi.fn(),
+      update: vi.fn(),
       dom: document.createElement('div'),
-      focus: jest.fn(),
-      hasFocus: jest.fn(),
+      focus: vi.fn(),
+      hasFocus: vi.fn(),
     };
+    (getEditorRuntime as unknown as Mock).mockReturnValue(
+      dummyEditorview.runtime
+    );
     expect(
       videouploadcommand.isEnabled(
         editorState,
@@ -100,15 +121,18 @@ describe('video upload command', () => {
   it('should handle isEnabled when !canUploadVideo and uploadVideo', () => {
     const dummyEditorview = {
       focused: true,
-      runtime: {uploadVideo: () => undefined},
+      runtime: { uploadVideo: () => undefined },
       readOnly: false,
       state: editorState,
-      dispatch: jest.fn(),
-      update: jest.fn(),
+      dispatch: vi.fn(),
+      update: vi.fn(),
       dom: document.createElement('div'),
-      focus: jest.fn(),
-      hasFocus: jest.fn(),
+      focus: vi.fn(),
+      hasFocus: vi.fn(),
     };
+    (getEditorRuntime as unknown as Mock).mockReturnValue(
+      dummyEditorview.runtime
+    );
     expect(
       videouploadcommand.isEnabled(
         editorState,
@@ -119,15 +143,21 @@ describe('video upload command', () => {
   it('should handle isEnabled when !canUploadVideo and uploadVideo (case 2)', () => {
     const dummyEditorview = {
       focused: true,
-      runtime: {uploadVideo: () => undefined, canUploadVideo: () => undefined},
+      runtime: {
+        uploadVideo: () => undefined,
+        canUploadVideo: () => undefined,
+      },
       readOnly: false,
       state: editorState,
-      dispatch: jest.fn(),
-      update: jest.fn(),
+      dispatch: vi.fn(),
+      update: vi.fn(),
       dom: document.createElement('div'),
-      focus: jest.fn(),
-      hasFocus: jest.fn(),
+      focus: vi.fn(),
+      hasFocus: vi.fn(),
     };
+    (getEditorRuntime as unknown as Mock).mockReturnValue(
+      dummyEditorview.runtime
+    );
     expect(
       videouploadcommand.isEnabled(
         editorState,
@@ -138,15 +168,18 @@ describe('video upload command', () => {
   it('should handle isEnabled when canUploadVideo and uploadVideo', () => {
     const dummyEditorview = {
       focused: true,
-      runtime: {uploadVideo: () => true, canUploadVideo: () => true},
+      runtime: { uploadVideo: () => true, canUploadVideo: () => true },
       readOnly: false,
       state: editorState,
-      dispatch: jest.fn(),
-      update: jest.fn(),
+      dispatch: vi.fn(),
+      update: vi.fn(),
       dom: document.createElement('div'),
-      focus: jest.fn(),
-      hasFocus: jest.fn(),
+      focus: vi.fn(),
+      hasFocus: vi.fn(),
     };
+    (getEditorRuntime as unknown as Mock).mockReturnValue(
+      dummyEditorview.runtime
+    );
     expect(
       videouploadcommand.isEnabled(
         editorState,
@@ -167,14 +200,14 @@ describe('video upload command', () => {
       mockTransform
     );
   });
-    it('should noop executeCustom', () => {
-      const tr = {} as Transform;
-      const command = new VideoUploadCommand();
-      expect(command.executeCustom(null!, tr)).toBe(tr);
-    });
-    it('should noop executeCustomStyleForTable', () => {
-      const tr = {} as Transform;
-      const command = new VideoUploadCommand();
-      expect(command.executeCustomStyleForTable(null!, tr)).toBe(tr);
-    });
+  it('should noop executeCustom', () => {
+    const tr = {} as Transform;
+    const command = new VideoUploadCommand();
+    expect(command.executeCustom(null!, tr)).toBe(tr);
+  });
+  it('should noop executeCustomStyleForTable', () => {
+    const tr = {} as Transform;
+    const command = new VideoUploadCommand();
+    expect(command.executeCustomStyleForTable(null!, tr)).toBe(tr);
+  });
 });

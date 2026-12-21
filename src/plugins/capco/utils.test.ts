@@ -2,14 +2,14 @@
  * @license MIT
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 import { Item } from './item';
 import * as utils from './utils';
 import * as item from './item';
-import { Schema } from 'prosemirror-model';
-import { EditorState } from 'prosemirror-state';
+import { Schema } from '@tiptap/pm/model';
+import { EditorState } from '@tiptap/pm/state';
 
 describe('utils', () => {
   it('should handle getCursorPosition', () => {
@@ -55,7 +55,7 @@ describe('utils', () => {
     expect(utils.getValueWithoutSlash('TEST,,')).toBe('TEST');
   });
   it('should handle getCapcoString else statement', () => {
-    expect(utils.getCapcoString('CUI')).toBe('error');
+    expect(utils.getCapcoString('CUI')).toBe('CUI');
   });
   it('should handle removeAnItem', () => {
     const fnitem = () => {
@@ -104,7 +104,7 @@ describe('utils', () => {
     ['wrapped image', 'figure', true, false],
     ['wrapped landscape image', 'figure', true, true],
   ])('finds the CAPCO payload for a %s', (_name, type, wrapped, landscape) => {
-    const {state, capcoPos, payloadPos} = createEicState(
+    const { state, capcoPos, payloadPos } = createEicState(
       type,
       wrapped,
       landscape
@@ -133,14 +133,12 @@ function createEicState(
   const schema = createEicSchema();
   const isImage = figureType === 'figure';
   const payload = isImage
-    ? schema.nodes.image.create({src: 'eic.png'})
+    ? schema.nodes.image.create({ src: 'eic.png' })
     : schema.nodes.table.create();
   let bodyPayload = payload;
   if (wrapped) {
     bodyPayload = schema.nodes[
-      isImage
-        ? 'enhanced_table_figure_image'
-        : 'enhanced_table_figure_table'
+      isImage ? 'enhanced_table_figure_image' : 'enhanced_table_figure_table'
     ].create({}, payload);
   } else if (isImage) {
     bodyPayload = schema.nodes.paragraph.create({}, payload);
@@ -148,10 +146,10 @@ function createEicState(
 
   const body = schema.nodes.enhanced_table_figure_body.create({}, bodyPayload);
   const capco = schema.nodes.enhanced_table_figure_capco.create();
-  const figure = schema.nodes.enhanced_table_figure.create(
-    {figureType},
-    [body, capco]
-  );
+  const figure = schema.nodes.enhanced_table_figure.create({ figureType }, [
+    body,
+    capco,
+  ]);
   const root = landscape
     ? schema.nodes.landscape_section.create({}, figure)
     : figure;
@@ -169,25 +167,24 @@ function createEicState(
 function createEicSchema(): Schema {
   return new Schema({
     nodes: {
-      doc: {content: 'block+'},
-      text: {group: 'inline'},
-      paragraph: {content: 'inline*', group: 'block'},
-      image: {attrs: {src: {default: ''}}, group: 'inline', inline: true},
-      table: {group: 'block'},
-      enhanced_table_figure_table: {content: 'table', group: 'block'},
-      enhanced_table_figure_image: {content: 'image', group: 'block'},
+      doc: { content: 'block+' },
+      text: { group: 'inline' },
+      paragraph: { content: 'inline*', group: 'block' },
+      image: { attrs: { src: { default: '' } }, group: 'inline', inline: true },
+      table: { group: 'block' },
+      enhanced_table_figure_table: { content: 'table', group: 'block' },
+      enhanced_table_figure_image: { content: 'image', group: 'block' },
       enhanced_table_figure_body: {
         content:
           '(table | paragraph | enhanced_table_figure_table | enhanced_table_figure_image)',
       },
-      enhanced_table_figure_capco: {content: 'text*'},
+      enhanced_table_figure_capco: { content: 'text*' },
       enhanced_table_figure: {
-        attrs: {figureType: {default: 'table'}},
-        content:
-          'enhanced_table_figure_body enhanced_table_figure_capco',
+        attrs: { figureType: { default: 'table' } },
+        content: 'enhanced_table_figure_body enhanced_table_figure_capco',
         group: 'block',
       },
-      landscape_section: {content: 'block+', group: 'block'},
+      landscape_section: { content: 'block+', group: 'block' },
     },
   });
 }

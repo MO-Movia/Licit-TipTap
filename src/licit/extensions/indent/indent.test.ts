@@ -3,9 +3,9 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Editor, KeyboardShortcutCommand, Extension, Mark} from '@tiptap/core';
-import type {Node as PMNode} from 'prosemirror-model';
-import {StarterKit} from '@tiptap/starter-kit';
+import { Editor, KeyboardShortcutCommand, Extension, Mark } from '@tiptap/core';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { StarterKit } from '@tiptap/starter-kit';
 import {
   clamp,
   findActualItemIndex,
@@ -13,21 +13,21 @@ import {
   handleSingleItemIndent,
   createSplitLists,
 } from './indent';
-import {EditorState, Transaction} from 'prosemirror-state';
+import { EditorState, Transaction } from '@tiptap/pm/state';
 
 describe('Indent Extension', () => {
   let editor: Editor;
 
-    beforeEach(() => {
-        editor = new Editor({
-            extensions: [StarterKit, Indent],
-            content: '<p>Hello World</p>',
-        });
+  beforeEach(() => {
+    editor = new Editor({
+      extensions: [StarterKit, Indent],
+      content: '<p>Hello World</p>',
     });
+  });
 
-    afterEach(() => {
-        editor.destroy();
-    });
+  afterEach(() => {
+    editor.destroy();
+  });
 
   test('should increase indent level on indent command', () => {
     editor.commands.focus();
@@ -46,13 +46,13 @@ describe('Indent Extension', () => {
     expect(outdentedLevel).not.toEqual(indentedLevel);
   });
 
-    test('should not decrease indent below minimum', () => {
-        editor.commands.focus();
-        const initialIndent = editor.getAttributes('paragraph').indent || 0;
-        editor.commands.outdent();
-        const newIndent = editor.getAttributes('paragraph').indent;
-        expect(newIndent).toBe(initialIndent);
-    });
+  test('should not decrease indent below minimum', () => {
+    editor.commands.focus();
+    const initialIndent = editor.getAttributes('paragraph').indent || 0;
+    editor.commands.outdent();
+    const newIndent = editor.getAttributes('paragraph').indent;
+    expect(newIndent).toBe(initialIndent);
+  });
 
   test('should not exceed maximum indent level', () => {
     editor.commands.focus();
@@ -75,26 +75,26 @@ type IndentExtensionType = Extension & {
 };
 describe('Indent Extension - Keyboard Shortcuts', () => {
   let editor: Editor;
-let shortcuts: Record<string, (props?: unknown) => boolean>;
+  let shortcuts: Record<string, (props?: unknown) => boolean>;
 
-    beforeEach(() => {
-        editor = new Editor({
-            extensions: [StarterKit, Indent],
-            content: '<p>Hello World</p>',
-        });
+  beforeEach(() => {
+    editor = new Editor({
+      extensions: [StarterKit, Indent],
+      content: '<p>Hello World</p>',
+    });
 
     const indentExtension = editor.extensionManager.extensions.find(
       (ext) => ext.name === 'indent'
     ) as IndentExtensionType;
 
-    const boundContext = {editor, ...indentExtension};
+    const boundContext = { editor, ...indentExtension };
     const shortcutFunction = indentExtension.config.addKeyboardShortcuts;
     shortcuts = shortcutFunction.call(boundContext);
   });
 
-    afterEach(() => {
-        editor.destroy();
-    });
+  afterEach(() => {
+    editor.destroy();
+  });
 
   test.each([['Mod-['], ['Mod-]'], ['Tab'], ['Backspace']])(
     'should register %s shortcut',
@@ -105,7 +105,7 @@ let shortcuts: Record<string, (props?: unknown) => boolean>;
   );
 
   it('should NOT indent when cursor is inside list item but not at start', () => {
-    const indentSpy = jest.spyOn(editor.commands, 'indent');
+    const indentSpy = vi.spyOn(editor.commands, 'indent');
 
     editor.commands.setContent('<ul><li><p>Item</p></li></ul>');
     editor.chain().focus().setTextSelection(4).run();
@@ -126,7 +126,7 @@ let shortcuts: Record<string, (props?: unknown) => boolean>;
   it('should not indent when not at start of list item', () => {
     editor.commands.setContent('<ul><li><p>Test</p></li></ul>');
     editor.chain().focus().setTextSelection(4).run();
-    const indentSpy = jest.spyOn(editor.commands, 'indent');
+    const indentSpy = vi.spyOn(editor.commands, 'indent');
     shortcuts.Tab();
     expect(indentSpy).not.toHaveBeenCalled();
   });
@@ -135,19 +135,19 @@ let shortcuts: Record<string, (props?: unknown) => boolean>;
     editor.commands.setContent('<ul><li><p>Item</p></li></ul>');
     editor.chain().focus().setTextSelection(2).run();
     const backspaceHandler = shortcuts.Backspace;
-    const result = backspaceHandler({editor});
+    const result = backspaceHandler({ editor });
     expect(result).toBeDefined();
   });
 
   it('Mod-] should call indent', () => {
     const indentHandler = shortcuts['Mod-]'];
-    const result = indentHandler({editor});
+    const result = indentHandler({ editor });
     expect(result).toBeDefined();
   });
 
   it('Mod-[ should call outdent with false', () => {
     const outdentHandler = shortcuts['Mod-['];
-    const result = outdentHandler({editor});
+    const result = outdentHandler({ editor });
     expect(result).toBeDefined();
   });
 });
@@ -169,14 +169,14 @@ describe('Indent Extension - addCommands', () => {
   describe('indent command', () => {
     test('should return false if selection is not TextSelection', () => {
       const mockState = {
-        selection: {instanceof: false},
+        selection: { instanceof: false },
         tr: editor.state.tr,
       };
 
       const indentCommand = editor.extensionManager.commands.indent;
       const result = indentCommand()({
         state: mockState as unknown as EditorState,
-        dispatch: jest.fn((_tr: Transaction) => {}),
+        dispatch: vi.fn((_tr: Transaction) => {}),
         editor,
         tr: editor.state.tr,
         commands: editor.commands,
@@ -213,8 +213,8 @@ describe('Indent Extension - addCommands', () => {
       editor.commands.focus();
       editor.commands.setTextSelection(4);
 
-      const {state} = editor;
-      const {$from} = state.selection;
+      const { state } = editor;
+      const { $from } = state.selection;
 
       let listDepth = -1;
       let listItemDepth = -1;
@@ -229,19 +229,17 @@ describe('Indent Extension - addCommands', () => {
         }
       }
 
+      const listNode = $from.node(listDepth);
+      const listPos = $from.before(listDepth);
+      const listItem = $from.node(listItemDepth);
+      const listItemPos = $from.before(listItemDepth);
 
-        const listNode = $from.node(listDepth);
-        const listPos = $from.before(listDepth);
-        const listItem = $from.node(listItemDepth);
-        const listItemPos = $from.before(listItemDepth);
-
-        expect(listNode).toBeDefined();
-        expect(listNode.type.name).toBe('bulletList');
-        expect(listPos).toBeGreaterThanOrEqual(0);
-        expect(listItem).toBeDefined();
-        expect(listItem.type.name).toBe('listItem');
-        expect(listItemPos).toBeGreaterThanOrEqual(0);
-
+      expect(listNode).toBeDefined();
+      expect(listNode.type.name).toBe('bulletList');
+      expect(listPos).toBeGreaterThanOrEqual(0);
+      expect(listItem).toBeDefined();
+      expect(listItem.type.name).toBe('listItem');
+      expect(listItemPos).toBeGreaterThanOrEqual(0);
     });
 
     test('should return false when currentIndent >= maxIndentLevel', () => {
@@ -272,8 +270,8 @@ describe('Indent Extension - addCommands', () => {
       editor.commands.focus();
       editor.commands.setTextSelection(4);
 
-      const dispatchSpy = jest.fn((_tr: Transaction) => {});
-      const {state} = editor;
+      const dispatchSpy = vi.fn((_tr: Transaction) => {});
+      const { state } = editor;
 
       const indentCommand = editor.extensionManager.commands.indent;
       const result = indentCommand()({
@@ -296,7 +294,7 @@ describe('Indent Extension - addCommands', () => {
       );
       editor.commands.focus();
 
-      const {state} = editor;
+      const { state } = editor;
       let secondItemPos = 0;
       let itemCount = 0;
       state.doc.descendants((node: PMNode, pos: number) => {
@@ -311,7 +309,7 @@ describe('Indent Extension - addCommands', () => {
 
       editor.commands.setTextSelection(secondItemPos);
 
-      const dispatchSpy = jest.fn((_tr: Transaction) => {});
+      const dispatchSpy = vi.fn((_tr: Transaction) => {});
       const indentCommand = editor.extensionManager.commands.indent;
       const result = indentCommand()({
         state: editor.state,
@@ -327,14 +325,12 @@ describe('Indent Extension - addCommands', () => {
       expect(typeof result).toBe('boolean');
     });
 
-
-
     test('should dispatch transaction when dispatch is provided', () => {
       editor.commands.setContent('<ul><li><p>Item</p></li></ul>');
       editor.commands.focus();
       editor.commands.setTextSelection(4);
 
-      const dispatchSpy = jest.fn((_tr: Transaction) => {});
+      const dispatchSpy = vi.fn((_tr: Transaction) => {});
       const indentCommand = editor.extensionManager.commands.indent;
 
       indentCommand()({
@@ -392,7 +388,7 @@ describe('Indent Extension - addCommands', () => {
       `,
       });
 
-      const {doc} = localEditor.state;
+      const { doc } = localEditor.state;
       let listNode: PMNode | null = null;
       let listPos: number | null = null;
       const listItemPositions: number[] = [];
@@ -409,32 +405,19 @@ describe('Indent Extension - addCommands', () => {
       });
 
       // Test each item index
-      expect(
-        findActualItemIndex(
-          listNode,
-          listPos,
-          listItemPositions[0]
-        )
-      ).toBe(0);
-      expect(
-        findActualItemIndex(
-          listNode,
-          listPos,
-          listItemPositions[1]
-        )
-      ).toBe(1);
-      expect(
-        findActualItemIndex(
-          listNode,
-          listPos,
-          listItemPositions[2]
-        )
-      ).toBe(2);
+      expect(findActualItemIndex(listNode, listPos, listItemPositions[0])).toBe(
+        0
+      );
+      expect(findActualItemIndex(listNode, listPos, listItemPositions[1])).toBe(
+        1
+      );
+      expect(findActualItemIndex(listNode, listPos, listItemPositions[2])).toBe(
+        2
+      );
 
       // Test a position that doesn't exist in the list
-      expect(
-        findActualItemIndex(listNode, listPos, 9999)
-      ).toBe(-1);
+      expect(findActualItemIndex(listNode, listPos, 9999)).toBe(-1);
+      localEditor.destroy();
     });
     it('handleSingleItemIndent', () => {
       const localEditor = new Editor({
@@ -448,7 +431,7 @@ describe('Indent Extension - addCommands', () => {
       `,
       });
 
-      const {doc} = localEditor.state;
+      const { doc } = localEditor.state;
       let listNode: PMNode | null = null;
       let listPos: number | null = null;
 
@@ -460,13 +443,14 @@ describe('Indent Extension - addCommands', () => {
         }
       });
       const test = handleSingleItemIndent(
-        {setNodeMarkup: () => {}},
+        { setNodeMarkup: () => {} },
         listPos,
         listNode,
         0,
         () => {}
       );
       expect(test).toBeTruthy();
+      localEditor.destroy();
     });
 
     it('createSplitLists', () => {
@@ -481,7 +465,7 @@ describe('Indent Extension - addCommands', () => {
       `,
       });
 
-      const {doc} = localEditor.state;
+      const { doc } = localEditor.state;
       let listNode: PMNode | null = null;
       let listPos: number | null = null;
 
@@ -512,6 +496,7 @@ describe('Indent Extension - addCommands', () => {
         listNode
       );
       expect(test).toBeTruthy();
+      localEditor.destroy();
     });
   });
 
@@ -557,7 +542,7 @@ describe('Indent Extension - addCommands', () => {
       editor.commands.focus();
       editor.commands.setTextSelection(2);
 
-      const chainSpy = jest.spyOn(editor, 'chain');
+      const chainSpy = vi.spyOn(editor, 'chain');
 
       editor.commands.outdent();
 
@@ -572,7 +557,7 @@ describe('Indent Extension - addCommands', () => {
 
       editor.commands.indent();
 
-      const dispatchSpy = jest.fn((_tr: Transaction) => {});
+      const dispatchSpy = vi.fn((_tr: Transaction) => {});
       const outdentCommand = editor.extensionManager.commands.outdent;
 
       outdentCommand()({
@@ -594,13 +579,13 @@ describe('Indent Extension - addCommands', () => {
       editor.commands.focus();
       editor.commands.setTextSelection(2);
 
-      const {state} = editor;
+      const { state } = editor;
 
       const outdentCommand = editor.extensionManager.commands.outdent;
       const result = outdentCommand()({
         tr: state.tr,
         state,
-        dispatch: jest.fn((_tr: Transaction) => {}),
+        dispatch: vi.fn((_tr: Transaction) => {}),
         editor,
         commands: editor.commands,
         can: editor.can,
@@ -739,7 +724,7 @@ describe('Indent Extension - Shortcut Constraints', () => {
       content: '<p data-indent="1">Text</p>',
     });
 
-    const indentSpy = jest.spyOn(editor.commands, 'outdent');
+    const indentSpy = vi.spyOn(editor.commands, 'outdent');
 
     // Set selection to the end of the text
     editor.commands.setTextSelection(5);
@@ -752,10 +737,11 @@ describe('Indent Extension - Shortcut Constraints', () => {
       options: indentExt.options,
     });
 
-    shortcuts.Backspace({editor});
+    shortcuts.Backspace({ editor });
 
     expect(indentSpy).not.toHaveBeenCalled();
     indentSpy.mockRestore();
+    editor.destroy();
   });
 
   it('Tab should NOT indent if cursor is not at the start of a list item', () => {
@@ -764,7 +750,7 @@ describe('Indent Extension - Shortcut Constraints', () => {
       content: '<ul><li><p>Item</p></li></ul>',
     });
 
-    const indentSpy = jest.spyOn(editor.commands, 'indent');
+    const indentSpy = vi.spyOn(editor.commands, 'indent');
 
     // Pos 4 is start, Pos 6 is middle of "Item"
     editor.commands.setTextSelection(6);
@@ -781,6 +767,7 @@ describe('Indent Extension - Shortcut Constraints', () => {
 
     expect(indentSpy).not.toHaveBeenCalled();
     indentSpy.mockRestore();
+    editor.destroy();
   });
   it('Tab should indent with SpacerMark', () => {
     const SpacerMark = Mark.create({
@@ -795,11 +782,11 @@ describe('Indent Extension - Shortcut Constraints', () => {
       },
 
       parseHTML() {
-        return [{tag: 'span[data-spacer]'}];
+        return [{ tag: 'span[data-spacer]' }];
       },
 
-      renderHTML({HTMLAttributes}) {
-        return ['span', {'data-spacer': '', ...HTMLAttributes}, 0];
+      renderHTML({ HTMLAttributes }) {
+        return ['span', { 'data-spacer': '', ...HTMLAttributes }, 0];
       },
     });
     const editor = new Editor({
@@ -807,7 +794,7 @@ describe('Indent Extension - Shortcut Constraints', () => {
       content: '<ul><li><p>Item</p></li></ul>',
     });
 
-    const indentSpy = jest.spyOn(editor.commands, 'indent');
+    const indentSpy = vi.spyOn(editor.commands, 'indent');
 
     // Pos 4 is start, Pos 6 is middle of "Item"
     editor.commands.setTextSelection(6);
@@ -824,6 +811,6 @@ describe('Indent Extension - Shortcut Constraints', () => {
 
     expect(indentSpy).not.toHaveBeenCalled();
     indentSpy.mockRestore();
+    editor.destroy();
   });
-
 });

@@ -2,13 +2,13 @@
  * @license MIT
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 import { updateDocument } from './customCapco';
-import { EditorView } from 'prosemirror-view';
-import { Schema } from 'prosemirror-model';
-import { EditorState, TextSelection } from 'prosemirror-state';
+import { EditorView } from '@tiptap/pm/view';
+import { Schema } from '@tiptap/pm/model';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
 describe('Capco Storage', () => {
   afterEach(() => {
     // Clear localStorage after each test

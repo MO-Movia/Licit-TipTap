@@ -3,7 +3,7 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {CitationRuntime} from './CitationRuntime';
+import { CitationRuntime } from './CitationRuntime';
 import * as http from './http';
 
 describe('CitationRuntime', () => {
@@ -42,7 +42,7 @@ describe('CitationRuntime', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('buildRouteForCitation returns the correct URL', () => {
@@ -52,8 +52,8 @@ describe('CitationRuntime', () => {
   });
 
   it('saveCitation calls POST with the correct URL and citation', async () => {
-    const mockPOST = jest.spyOn(http, 'POST').mockResolvedValueOnce(undefined);
-    const mockFetchCitations = jest
+    const mockPOST = vi.spyOn(http, 'POST').mockResolvedValueOnce(undefined);
+    const mockFetchCitations = vi
       .spyOn(citationRuntime, 'fetchCitations')
       .mockResolvedValueOnce([]);
     await citationRuntime.saveCitation(citation);
@@ -67,7 +67,7 @@ describe('CitationRuntime', () => {
 
   it('fetchCitations calls GET with the correct URL and updates the citations', async () => {
     const mockCitations = ['citation1', 'citation2'];
-    const mockGET = jest
+    const mockGET = vi
       .spyOn(http, 'GET')
       .mockResolvedValueOnce(JSON.stringify(mockCitations));
     const result = await citationRuntime.fetchCitations();
@@ -83,7 +83,7 @@ describe('CitationRuntime', () => {
     const mockCitation = {
       /* citation object */
     };
-    const mockGET = jest
+    const mockGET = vi
       .spyOn(http, 'GET')
       .mockResolvedValueOnce(JSON.stringify(mockCitation));
     const result = await citationRuntime.fetchCitationsByRefId(referenceId);
@@ -97,9 +97,9 @@ describe('CitationRuntime', () => {
   it('getCitationsAsync fetches citations if the array is empty', async () => {
     citationRuntime.citations = [];
 
-    jest
-      .spyOn(citationRuntime, 'fetchCitations')
-      .mockResolvedValueOnce([citation]);
+    vi.spyOn(citationRuntime, 'fetchCitations').mockResolvedValueOnce([
+      citation,
+    ]);
 
     const result = await citationRuntime.getCitationsAsync();
 
@@ -116,10 +116,10 @@ describe('CitationRuntime', () => {
 
   it('removeCitation calls DELETE with the correct URL and citation', async () => {
     const referenceId = 'refId';
-    const mockDELETE = jest
+    const mockDELETE = vi
       .spyOn(http, 'DELETE')
       .mockResolvedValueOnce(undefined);
-    const mockFetchCitations = jest
+    const mockFetchCitations = vi
       .spyOn(citationRuntime, 'fetchCitations')
       .mockResolvedValueOnce([]);
 
@@ -138,11 +138,15 @@ describe('CitationRuntime', () => {
   });
 
   it('fetchCitations handles errors and returns null on failure', async () => {
-    const mockGET = jest.spyOn(http, 'GET').mockRejectedValueOnce(new Error('Failed to fetch data'));
+    const mockGET = vi
+      .spyOn(http, 'GET')
+      .mockRejectedValueOnce(new Error('Failed to fetch data'));
 
     const result = await citationRuntime.fetchCitations();
 
-    expect(mockGET).toHaveBeenCalledWith('http://greathints.com:3003/citations');
+    expect(mockGET).toHaveBeenCalledWith(
+      'http://greathints.com:3003/citations'
+    );
     expect(result).toBeNull();
     expect(citationRuntime.citations).toEqual([]);
   });

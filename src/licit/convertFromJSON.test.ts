@@ -1,116 +1,43 @@
 /**
  * @license MIT
- * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
+ * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Schema } from 'prosemirror-model';
-import { Plugin } from 'prosemirror-state';
-import { getEffectiveSchema, LicitPlugin } from './convertFromJSON';
+import { Extension, Mark, Node } from '@tiptap/core';
+import { Plugin } from '@tiptap/pm/state';
+import { isTiptapExtension, partitionPlugins } from './convertFromJSON';
 
-describe('getEffectiveSchema', () => {
-    let defaultSchema: Schema;
-    let defaultPlugins: Plugin[];
+describe('isTiptapExtension', () => {
+  test('returns true for Extension/Node/Mark instances', () => {
+    expect(isTiptapExtension(Extension.create({ name: 'ext' }))).toBe(true);
+    expect(isTiptapExtension(Node.create({ name: 'node' }))).toBe(true);
+    expect(isTiptapExtension(Mark.create({ name: 'mark' }))).toBe(true);
+  });
 
-    beforeEach(() => {
-        defaultSchema = new Schema({
-            nodes: {
-                doc: {},
-                paragraph: {},
-                text: {},
-            },
-            marks: {},
-        });
+  test('returns false for plain ProseMirror plugins', () => {
+    expect(isTiptapExtension(new Plugin({}))).toBe(false);
+    expect(isTiptapExtension({})).toBe(false);
+    expect(isTiptapExtension(null)).toBe(false);
+  });
+});
 
-        defaultPlugins = [new Plugin({})];
+describe('partitionPlugins', () => {
+  test('returns empty lists for nullish input', () => {
+    expect(partitionPlugins(null)).toEqual({ extensions: [], legacy: [] });
+    expect(partitionPlugins(undefined)).toEqual({
+      extensions: [],
+      legacy: [],
     });
+  });
 
-    test('should return default schema when no plugins are provided', () => {
-        const result = getEffectiveSchema(defaultSchema, defaultPlugins);
-        expect(result).toBe(defaultSchema);
-    });
+  test('splits extensions and PM plugins into separate lists', () => {
+    const ext = Extension.create({ name: 'ext' });
+    const node = Node.create({ name: 'node' });
+    const pm = new Plugin({});
 
-    test('should return updated schema if plugin has getEffectiveSchema', () => {
-        const mockPlugin: LicitPlugin = {
-            ...new Plugin({}),
-            getEffectiveSchema: jest.fn((schema) => {
-                return new Schema({
-                    nodes: schema.spec.nodes.append({
-                        customNode: {}, // Properly define NodeSpec
-                    }),
-                    marks: schema.spec.marks,
-                });
-            }),
-            initKeyCommands: jest.fn(() => new Plugin({})),
-            initButtonCommands: jest.fn(),
-            getState: jest.fn()
-        };
+    const { extensions, legacy } = partitionPlugins([ext, pm, node]);
 
-        const result = getEffectiveSchema(defaultSchema, defaultPlugins, [mockPlugin]);
-
-        expect(mockPlugin.getEffectiveSchema).toHaveBeenCalledWith(defaultSchema);
-        expect(result.spec.nodes.get('customNode')).toBeDefined(); // Correct check
-    });
-
-    test('should add key command plugins when initKeyCommands exists', () => {
-        const keyCommandPlugin = new Plugin({});
-        const mockPlugin: LicitPlugin = {
-            ...new Plugin({}),
-            getEffectiveSchema: jest.fn((schema) => schema),
-            initKeyCommands: jest.fn(() => keyCommandPlugin),
-            initButtonCommands: jest.fn(),
-            getState: jest.fn()
-        };
-
-        const result = getEffectiveSchema(defaultSchema, defaultPlugins, [mockPlugin]);
-
-        expect(mockPlugin.initKeyCommands).toHaveBeenCalled();
-        expect(result).toBe(defaultSchema);
-    });
-
-    test('should add multiple key command plugins when initKeyCommands returns an array', () => {
-        const keyCommandPlugins = [new Plugin({}), new Plugin({})];
-        const mockPlugin: LicitPlugin = {
-            ...new Plugin({}),
-            getEffectiveSchema: jest.fn((schema) => schema),
-            initKeyCommands: jest.fn(() => keyCommandPlugins as unknown as Plugin),
-            initButtonCommands: jest.fn(),
-            getState: jest.fn()
-        };
-
-        getEffectiveSchema(defaultSchema, defaultPlugins, [mockPlugin]);
-
-        expect(mockPlugin.initKeyCommands).toHaveBeenCalled();
-        expect(defaultPlugins).toEqual(expect.arrayContaining(keyCommandPlugins));
-    });
-
-    test('should ignore falsy key command plugin results', () => {
-        const mockPlugin: LicitPlugin = {
-            ...new Plugin({}),
-            getEffectiveSchema: jest.fn((schema) => schema),
-            initKeyCommands: jest.fn(() => null),
-            initButtonCommands: jest.fn(),
-            getState: jest.fn()
-        };
-
-        const result = getEffectiveSchema(defaultSchema, defaultPlugins, [mockPlugin]);
-
-        expect(mockPlugin.initKeyCommands).toHaveBeenCalled();
-        expect(defaultPlugins).toHaveLength(2);
-        expect(result).toBe(defaultSchema);
-    });
-
-    test('should avoid adding duplicate plugins', () => {
-        const mockPlugin: LicitPlugin = {
-            ...new Plugin({}),
-            getEffectiveSchema: jest.fn((schema) => schema),
-            initKeyCommands: jest.fn(() => new Plugin({})),
-            initButtonCommands: jest.fn(),
-            getState: jest.fn()
-        };
-
-        const result = getEffectiveSchema(defaultSchema, [...defaultPlugins, mockPlugin], [mockPlugin]);
-
-        expect(defaultPlugins.length).toBe(1); // Ensures no duplicates are added
-        expect(result).toBe(defaultSchema);
-    });
+    expect(extensions).toEqual([ext, node]);
+    expect(legacy).toEqual([pm]);
+  });
 });

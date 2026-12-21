@@ -8,24 +8,21 @@ import {
   Node as ProseMirrorNode,
   NodeType,
   Schema,
-} from 'prosemirror-model';
-import {EditorState, Selection, TextSelection, Transaction} from 'prosemirror-state';
-import * as React from 'react';
-import {Transform} from 'prosemirror-transform';
-import {EditorView} from 'prosemirror-view';
+} from '@tiptap/pm/model';
+import {EditorState, Selection, TextSelection, Transaction} from '@tiptap/pm/state';
+import {Transform} from '@tiptap/pm/transform';
+import {EditorView} from '@tiptap/pm/view';
 import {findParentNodeOfType} from 'prosemirror-utils';
-import {RuntimeService} from '../../commands';
+import { getEditorRuntime } from '../../commands/runtimePlugin';
 import {
-  MARK_EM,
+  MARK_COMBINED_STYLE,
   MARK_FONT_SIZE,
   MARK_FONT_TYPE,
   MARK_LETTER_SPACING,
-  MARK_STRONG,
   MARK_TEXT_COLOR,
-  MARK_UNDERLINE,
 } from '../../commands/MarkNames';
 import {UICommand} from '../../core';
-import {TableMap} from 'prosemirror-tables';
+import {TableMap} from '@tiptap/pm/tables';
 import Color from 'color';
 
 type ParentNodeRef = {
@@ -416,7 +413,7 @@ class TableDetailsCommand extends UICommand {
     _state: EditorState,
     _dispatch: (tr: Transform) => void,
     _view: EditorView,
-    _event: React.SyntheticEvent
+    _event: Event
   ): Promise<undefined> => {
     return Promise.resolve(undefined);
   };
@@ -515,10 +512,8 @@ class TableDetailsCommand extends UICommand {
     };
   }
 
-  getTableEditorRuntime = (view?: EditorView): TableEditorRuntime | null => {
-    const viewRuntime = (view as EditorView & { runtime?: TableEditorRuntime })
-      ?.runtime;
-    return viewRuntime ?? RuntimeService.Runtime;
+  getTableEditorRuntime = (view?: EditorView): TableEditorRuntime | undefined => {
+    return view ? getEditorRuntime(view.state) as TableEditorRuntime | undefined : undefined;
   };
 
   getSelectedCellRefs(
@@ -831,13 +826,13 @@ class TableDetailsCommand extends UICommand {
       }
     }
 
-    for (const [key, markName] of [
-      ['bold', MARK_STRONG],
-      ['italic', MARK_EM],
-      ['underline', MARK_UNDERLINE],
-    ] as const) {
+    // Bold/italic/underline now live as tri-state flags on the single
+    // `combinedStyle` mark — a flag is "on" only when attrs[key] === true.
+    for (const key of ['bold', 'italic', 'underline'] as const) {
       const values = textNodes.map(
-        (node) => fallback[key] || Boolean(this.getNodeMark(node, markName))
+        (node) =>
+          fallback[key] ||
+          this.getNodeMark(node, MARK_COMBINED_STYLE)?.attrs[key] === true
       );
       const isMixed = values.some((value) => value !== values[0]);
       if (isMixed) {
@@ -862,15 +857,13 @@ class TableDetailsCommand extends UICommand {
     const textAlignments = textBlocks.map((node) =>
       this.toTextAlign(
         this.toStringValue(node.attrs.align) ??
-        this.toStringValue(node.attrs.textAlign) ??
-        this.toStringValue(node.attrs.overriddenAlignValue),
+        this.toStringValue(node.attrs.textAlign),
         fallback.textAlign
       )
     );
     const lineHeights = textBlocks.map((node) =>
       this.toStringValue(node.attrs.lineSpacing) ??
       this.toStringValue(node.attrs.lineHeight) ??
-      this.toStringValue(node.attrs.overriddenLineSpacingValue) ??
       fallback.lineHeight
     );
     const textAlignment = this.getUniformStringValue(textAlignments);
@@ -1966,10 +1959,10 @@ class TableDetailsCommand extends UICommand {
         result.typography.lineHeight
       );
 
+      // `align`/`lineSpacing` are plain per-paragraph override attrs now —
+      // a user-set value goes into the attr directly (null = inherit).
       if (changes.textAlign && Object.hasOwn(attrs, 'align')) {
         attrs.align = textAlign;
-        attrs.overriddenAlign = Boolean(textAlign);
-        attrs.overriddenAlignValue = textAlign;
         changed = true;
       }
 
@@ -1978,8 +1971,6 @@ class TableDetailsCommand extends UICommand {
         Object.hasOwn(attrs, 'lineSpacing')
       ) {
         attrs.lineSpacing = lineSpacing;
-        attrs.overriddenLineSpacing = Boolean(lineSpacing);
-        attrs.overriddenLineSpacingValue = lineSpacing;
         changed = true;
       }
 
@@ -2018,9 +2009,15 @@ class TableDetailsCommand extends UICommand {
       const to = from + node.nodeSize;
 
       for (const update of markUpdates) {
+        const attrs = update.merge
+          ? {
+            ...(update.markType.isInSet(node.marks)?.attrs ?? {}),
+            ...update.attrs,
+          }
+          : update.attrs;
         tr = tr.removeMark(from, to, update.markType);
-        if (update.attrs) {
-          tr = tr.addMark(from, to, update.markType.create(update.attrs));
+        if (attrs && Object.keys(attrs).length) {
+          tr = tr.addMark(from, to, update.markType.create(attrs));
         }
       }
 
@@ -2034,62 +2031,53 @@ class TableDetailsCommand extends UICommand {
     result: TableEditorResult,
     schema: Schema,
     changes: TableEditorApplyChanges
-  ): {markType: MarkType; attrs: Record<string, unknown> | null}[] {
-    const updates: {markType: MarkType; attrs: Record<string, unknown> | null}[] = [];
+  ): {markType: MarkType; attrs: Record<string, unknown> | null; merge?: boolean}[] {
+    const updates: {markType: MarkType; attrs: Record<string, unknown> | null; merge?: boolean}[] = [];
     if (changes.fontSize) {
       this.addMarkUpdate(updates, schema, MARK_FONT_SIZE, {
         pt: this.normalizeFontPointSize(result.typography.fontSize),
-        overridden: true,
       });
     }
     if (changes.fontFamily) {
       this.addMarkUpdate(updates, schema, MARK_FONT_TYPE, {
         name: this.normalizeInheritedValue(result.typography.fontFamily),
-        overridden: true,
       });
     }
     if (changes.textColor) {
       this.addMarkUpdate(updates, schema, MARK_TEXT_COLOR, {
         color: this.normalizeString(result.typography.textColor),
-        overridden: true,
       });
     }
     if (changes.letterSpacing) {
       this.addMarkUpdate(updates, schema, MARK_LETTER_SPACING, {
         letterSpacing: this.normalizeString(result.typography.letterSpacing),
-        overridden: true,
       });
     }
+
+    // Bold/italic/underline are tri-state flags on the `combinedStyle` mark:
+    // true = on, false = explicit-off (suppresses style formatting). The
+    // flags merge into any existing combinedStyle attrs so unrelated flags
+    // are preserved.
+    const combinedAttrs: Record<string, unknown> = {};
     if (changes.bold) {
-      this.addMarkUpdate(
-        updates,
-        schema,
-        MARK_STRONG,
-        result.typography.bold ? {overridden: true} : null
-      );
+      combinedAttrs.bold = result.typography.bold;
     }
     if (changes.italic) {
-      this.addMarkUpdate(
-        updates,
-        schema,
-        MARK_EM,
-        result.typography.italic ? {overridden: true} : null
-      );
+      combinedAttrs.italic = result.typography.italic;
     }
     if (changes.underline) {
-      this.addMarkUpdate(
-        updates,
-        schema,
-        MARK_UNDERLINE,
-        result.typography.underline ? {overridden: true} : null
-      );
+      combinedAttrs.underline = result.typography.underline;
+    }
+    const combinedMarkType = schema.marks[MARK_COMBINED_STYLE];
+    if (combinedMarkType && Object.keys(combinedAttrs).length > 0) {
+      updates.push({markType: combinedMarkType, attrs: combinedAttrs, merge: true});
     }
 
     return updates;
   }
 
   addMarkUpdate(
-    updates: {markType: MarkType; attrs: Record<string, unknown> | null}[],
+    updates: {markType: MarkType; attrs: Record<string, unknown> | null; merge?: boolean}[],
     schema: Schema,
     markName: string,
     attrs: Record<string, unknown> | null
@@ -2104,12 +2092,7 @@ class TableDetailsCommand extends UICommand {
       return;
     }
 
-    const styleEntries = Object.entries(attrs).filter(
-      ([key]) => key !== 'overridden'
-    );
-    const hasValue = styleEntries.length === 0 || styleEntries.some(
-      ([key, value]) => key !== 'overridden' && value !== null
-    );
+    const hasValue = Object.values(attrs).some((value) => value !== null);
     updates.push({markType, attrs: hasValue ? attrs : null});
   }
 

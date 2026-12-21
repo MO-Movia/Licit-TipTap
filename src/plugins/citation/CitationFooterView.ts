@@ -3,12 +3,17 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorView } from 'prosemirror-view';
+import { EditorView } from '@tiptap/pm/view';
+import type { Node as PMNode } from '@tiptap/pm/model';
 import { AddCitationCommand } from './AddCitationCommand';
-import { TextSelection } from 'prosemirror-state';
-import { CITATION_NOTE } from './Constants';
+import { TextSelection } from '@tiptap/pm/state';
+import { CITATION_MARK } from './Constants';
 import { defaultCitationText } from './CitationBuilder';
 import { Citation, pluginKey } from './Types';
+import { findMergeableMarks } from '../overlapping-marks';
+import type { CitationEntry } from './CitationMarkSpec';
+import { getRegisteredCitation, registerCitation } from './CitationRegistry';
+import { CitationRuntime } from './CitationRuntime';
 
 type ViewDescNode = {
   attrs?: {
@@ -29,6 +34,7 @@ export class CitationFooterView {
   dom?: globalThis.Node;
   view?: EditorView;
   lastAddedCitation?: string;
+  private readonly citationRuntime = new CitationRuntime();
 
   constructor(view, addCitationCommand: AddCitationCommand) {
     this.view = view;
@@ -41,9 +47,12 @@ export class CitationFooterView {
 
   selectNode(e: MouseEvent): void {
     const attrsFrom = (e.target as Element)?.getAttribute('citation-from');
-    const editor = document.querySelector('.czi-editor-frame-body-scroll');
+    const editor = document.querySelector('.ltt-editor-frame-body-scroll');
     const element = this.findElementByObjectId(editor, attrsFrom);
-    this.scrollToSpecificNode(this.view, element?.['pmViewDesc'].node);
+    const descNode = (
+      element as ElementWithPmViewDesc | undefined
+    )?.pmViewDesc?.node;
+    this.scrollToSpecificNode(this.view, descNode);
   }
 
   findElementByObjectId(root: Element, id: string): Element {
@@ -72,6 +81,9 @@ export class CitationFooterView {
   }
 
   scrollToSpecificNode(view, node) {
+    if (!view || !node) {
+      return;
+    }
     const { doc } = view.state;
     doc.descendants((n, pos) => {
       if (n === node) {
@@ -95,52 +107,79 @@ export class CitationFooterView {
     return pluginKey.getState(state) as Record<string, unknown>;
   }
 
-  buildCitationObject(node): Citation {
-    return {
-      author: node.attrs.author,
-      overallDocumentCapco: node.attrs.overallDocumentCapco,
-      authorTitle: node.attrs.authorTitle,
-      referenceId: node.attrs.referenceId,
-      referenceType: node.attrs.referenceType,
-      publishedDate: node.attrs.publishedDate,
-      icod: node.attrs.icod,
-      documentTitleCapco: node.attrs.documentTitleCapco,
-      documentTitle: node.attrs.documentTitle,
-      dateAccessed: node.attrs.dateAccessed,
-      overallCitationCAPCO: node.attrs.overallCitationCAPCO,
-      pageTitle: node.attrs.pageTitle,
-      extractedInfoCAPCO: node.attrs.extractedInfoCAPCO,
-      declassifyDate: node.attrs.declassifyDate,
-      declassifyDateType: node.attrs.declassifyDateType,
-      descriptionCAPCO: node.attrs.descriptionCAPCO,
-      description: node.attrs.description,
-      citationObjectRefId: node.attrs.citationObjectRefId,
-      pages: node.attrs.pages,
-      publishedDateTitle: node.attrs.publishedDateTitle,
-      from: node.attrs.from,
-      isCitationObject: node.attrs.isCitationObject,
-      to: node.attrs.to,
-    };
+  /**
+   * Resolves the full citation for a mark entry: session registry first,
+   * then an async provider fetch by `referenceId`. Once a fetch resolves the
+   * citation is registered and the footer repopulates.
+   */
+  resolveCitation(entry: CitationEntry): Citation | undefined {
+    const cached = getRegisteredCitation(entry.id);
+    if (cached) {
+      return cached;
+    }
+    if (
+      entry.referenceId &&
+      typeof this.citationRuntime.fetchCitationsByRefId === 'function'
+    ) {
+      Promise.resolve(
+        this.citationRuntime.fetchCitationsByRefId(entry.referenceId)
+      )
+        .then((citation) => {
+          if (citation) {
+            registerCitation(entry.id, citation);
+            if (this.view) {
+              this.populateCitationsOnLoad(this.view.state.doc);
+            }
+          }
+        })
+        .catch(() => undefined);
+    }
+    return undefined;
   }
 
-  populateCitationsOnLoad(doc) {
-    const citations = [];
-    doc.descendants((child, pos) => {
-      if (child.type.name === CITATION_NOTE) {
-        const citationText = defaultCitationText(
-          this.buildCitationObject(child)
-        );
+  getObjectId(doc: PMNode, pos: number): string | undefined {
+    try {
+      const attrs = doc.resolve(pos).parent?.attrs as
+        | { objectId?: string }
+        | undefined;
+      return attrs?.objectId;
+    } catch (_e) {
+      return undefined;
+    }
+  }
+
+  populateCitationsOnLoad(doc: PMNode) {
+    const citations: {
+      citationText: string;
+      pos: number;
+      refId: string;
+      citationId: string;
+      objectId: string;
+    }[] = [];
+    const seen = new Set<string>();
+    const builder = this.addCitationCommand?.citationBuilder ?? defaultCitationText;
+    for (const markRange of findMergeableMarks<CitationEntry>(
+      doc,
+      CITATION_MARK
+    )) {
+      for (const entry of markRange.entries) {
+        if (seen.has(entry.id)) {
+          continue;
+        }
+        seen.add(entry.id);
+        const citation = this.resolveCitation(entry);
+        const citationText = citation ? builder(citation) : '';
         if (citationText) {
           citations.push({
             citationText,
-            pos,
-            refId: child.attrs.referenceId,
-            citationId: child.attrs.citationId,
-            objectId: this.view?.state?.tr?.doc?.nodeAt(pos)?.attrs?.objectId,
+            pos: markRange.from,
+            refId: entry.referenceId,
+            citationId: entry.id,
+            objectId: this.getObjectId(doc, markRange.from),
           });
         }
       }
-    });
+    }
     citations.sort((a, b) => a.pos - b.pos);
     (this.dom as HTMLElement).innerText = '';
     for (const citation of citations) {
@@ -152,7 +191,7 @@ export class CitationFooterView {
       this.dom.appendChild(content);
     };
     if (citations.length > 0) {
-      this.lastAddedCitation = citations.at(-1)!.citationText;
+      this.lastAddedCitation = citations.at(-1).citationText;
     }
   }
 

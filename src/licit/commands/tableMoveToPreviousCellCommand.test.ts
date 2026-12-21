@@ -3,22 +3,13 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
-import { Editor } from '@tiptap/react';
+import { EditorState } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { Editor } from '@tiptap/core';
 import tableMoveToPreviousCellCommand from './tableMoveToPreviousCellCommand';
-import { Schema } from 'prosemirror-model';
+import { Schema } from '@tiptap/pm/model';
 
 // Mock Editor (used by tableMoveToPreviousCellCommand)
-jest.mock('@tiptap/react', () => {
-  return {
-    Editor: jest.fn().mockImplementation(() => ({
-      commands: {
-        goToPreviousCell: jest.fn(),
-      },
-    })),
-  };
-});
 
 describe('tableMoveToPreviousCellCommand', () => {
   let command: tableMoveToPreviousCellCommand;
@@ -93,7 +84,7 @@ describe('tableMoveToPreviousCellCommand', () => {
       schema: mySchema,
       selection: {},
       tr: {
-        setSelection: jest.fn().mockReturnThis(),
+        setSelection: vi.fn().mockReturnThis(),
       },
     } as unknown as EditorState;
   });
@@ -105,7 +96,7 @@ describe('tableMoveToPreviousCellCommand', () => {
 
   it('should call goToPreviousCell when execute is called', () => {
     // Mock the goToPreviousCell command method
-    const goToPreviousCellMock = jest
+    const goToPreviousCellMock = vi
       .spyOn(command, 'getEditor')
       .mockReturnValue({
         commands: {
@@ -124,7 +115,7 @@ describe('tableMoveToPreviousCellCommand', () => {
 
   it('should return the result of goToPreviousCell when execute is called', () => {
     // Mock the return value of goToPreviousCell
-    jest.spyOn(command, 'getEditor').mockReturnValue({
+    vi.spyOn(command, 'getEditor').mockReturnValue({
       commands: {
         goToPreviousCell: () => {
           return true;
@@ -141,7 +132,7 @@ describe('tableMoveToPreviousCellCommand', () => {
 
   it('should call the getEditor method', () => {
     // Spy on the getEditor method to ensure it is called
-    const getEditorSpy = jest.spyOn(command, 'getEditor');
+    const getEditorSpy = vi.spyOn(command, 'getEditor');
 
     // Call the method
     command.getEditor();

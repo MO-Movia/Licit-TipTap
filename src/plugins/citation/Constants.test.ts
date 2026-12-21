@@ -3,131 +3,37 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { getNode } from './Constants';
-import { Transform } from 'prosemirror-transform';
+import {
+  CITATION_HOVER_CLASS,
+  CITATION_HOVER_META_KEY,
+  CITATION_MARK,
+  CITATION_MARK_CLASS,
+  CITATION_NUMBER_CLASS,
+  CITATION_NUMBERS_CLASS,
+  CITATION_TOOLTIP_CLASS,
+  CITATION_TOOLTIP_CONTENT_CLASS,
+  MODE,
+  PARAGRAPH,
+} from './Constants';
 
-const createMockTransform = (nodes) => ({
-  doc: {
-    nodesBetween: jest.fn((_from, _to, callback) => {
-      nodes.forEach((node, index) => callback(node, index) as unknown);
-    }),
-  },
-});
-
-describe('getNode', () => {
-  test('should return the selected node when it exists', () => {
-    const from = 0;
-    const to = 10;
-    const paragraphNode = { type: { name: 'paragraph' } };
-    const nodes = [
-      { type: { name: 'heading' } },
-      paragraphNode,
-      { type: { name: 'blockquote' } },
-    ];
-
-    const mockTransform = createMockTransform(nodes) as unknown as Transform;
-
-    const result = getNode(from, to, mockTransform);
-    expect(result).toBe(paragraphNode);
+describe('citation constants', () => {
+  it('should expose the citation mark name and classes', () => {
+    expect(CITATION_MARK).toBe('citation');
+    expect(CITATION_MARK_CLASS).toBe('citation-mark');
+    expect(CITATION_HOVER_CLASS).toBe('citation-hover');
+    expect(CITATION_NUMBERS_CLASS).toBe('molcit-citation-numbers');
+    expect(CITATION_NUMBER_CLASS).toBe('molcit-citation-number');
+    expect(CITATION_TOOLTIP_CLASS).toBe('molcit-citationnote-tooltip');
+    expect(CITATION_TOOLTIP_CONTENT_CLASS).toBe(
+      'molcit-citation-tooltip-content'
+    );
+    expect(CITATION_HOVER_META_KEY).toBe('citationHover');
+    expect(PARAGRAPH).toBe('paragraph');
   });
 
-  test('should return null when no paragraph node is found', () => {
-    const from = 0;
-    const to = 10;
-    const nodes = [
-      { type: { name: 'heading' } },
-      { type: { name: 'blockquote' } },
-    ];
-
-    const mockTransform = createMockTransform(nodes) as unknown as Transform;
-
-    const result = getNode(from, to, mockTransform);
-    expect(result).toBeUndefined();
-  });
-
-  it('should update selectedNode when it is null', () => {
-    const from = 0;
-    const to = 10;
-
-    const paragraphNode = { type: { name: 'paragraph' } } as unknown as Node;
-
-    const nodesBetweenMock = jest.fn((_from, _to, callback) => {
-      callback(paragraphNode, 0);
-    });
-
-    const tr = {
-      doc: {
-        nodesBetween: nodesBetweenMock,
-      },
-    } as unknown as Transform;
-
-    const result = getNode(from, to, tr);
-
-    expect(result).toBe(paragraphNode);
-  });
-
-  it('should not update selectedNode when it is not null', () => {
-    const from = 0;
-    const to = 10;
-
-    const paragraphNode = { type: { name: 'paragraph' } } as unknown as Node;
-
-    const nodesBetweenMock = jest.fn((_from, _to, callback) => {
-      callback(paragraphNode, 0);
-    });
-
-    const tr = {
-      doc: {
-        nodesBetween: nodesBetweenMock,
-      },
-    } as unknown as Transform;
-
-    const result = getNode(from, to, tr);
-
-    expect(result).toBeDefined();
-  });
-
-  it('should update selectedNode when it is null 2', () => {
-    const from = 0;
-    const to = 10;
-
-    const paragraphNode = { type: { name: 'paragraph' } } as unknown as Node;
-
-    const nodesBetweenMock = jest.fn((_from, _to, callback) => {
-      callback(paragraphNode, 0);
-    });
-
-    const tr = {
-      doc: {
-        nodesBetween: nodesBetweenMock,
-      },
-    } as unknown as Transform;
-
-    const result = getNode(from, to, tr);
-
-    expect(result).toBe(paragraphNode);
-  });
-
-  it('should not update selectedNode when it is not null 3', () => {
-    const from = 0;
-    const to = 10;
-
-    const nonParagraphNode = {
-      type: { name: 'other_node_type' },
-    } as unknown as Node;
-
-    const nodesBetweenMock = jest.fn((_from, _to, callback) => {
-      callback(nonParagraphNode, 0);
-    });
-
-    const tr = {
-      doc: {
-        nodesBetween: nodesBetweenMock,
-      },
-    } as unknown as Transform;
-
-    const result = getNode(from, to, tr);
-
-    expect(result).toBeUndefined();
+  it('should expose MODE enum values', () => {
+    expect(MODE.new).toBe(1);
+    expect(MODE.modify).toBe(2);
+    expect(MODE.delete).toBe(3);
   });
 });

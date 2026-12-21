@@ -2,23 +2,26 @@
  * @license MIT
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
-import { Schema, ResolvedPos, Slice } from 'prosemirror-model';
-import { EditorState, Transaction, TextSelection } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
-import { CapcoContextMenu, capcoContextMenuProps } from './capcoContextMenu';
+import { Schema, ResolvedPos, Slice } from '@tiptap/pm/model';
+import { EditorState, Transaction, TextSelection } from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
+import { CapcoMenuModel, CapcoMenuModelProps } from './capcoMenuModel';
 import { builders } from 'prosemirror-test-builder';
 import { getValueWithoutSlash } from './utils';
 import { getAnItem, removeAnItem, Item } from './item';
 import { CapcoPlugin } from './CapcoPlugin';
 import { getParagraphNodeAttrs } from './capcoNodeSpec';
-import { createEditor, doc, p, schema } from 'jest-prosemirror';
-import { CAPCOMODE } from './editorSchema';
 import {
-  TABLE_FIGURE,
-} from './constants';
+  createEditor,
+  doc,
+  p,
+  schema,
+} from '../../test-utils/prosemirrorTestEnv';
+import { CAPCOMODE, effectiveSchema } from './editorSchema';
+import { TABLE_FIGURE } from './constants';
 import * as utils from './utils';
 
 describe('Capco Plugin', () => {
@@ -118,7 +121,7 @@ describe('Capco Plugin', () => {
     marks: {},
   });
   const plugin = new CapcoPlugin(1);
-  const effSchema = plugin.getEffectiveSchema(customSchema);
+  const effSchema = effectiveSchema(customSchema);
   const docSchema = builders(effSchema, { p: { nodeType: 'paragraph' } });
 
   const state = EditorState.create({
@@ -139,13 +142,13 @@ describe('Capco Plugin', () => {
       ],
     },
   } as unknown as Event;
-  jest.spyOn(view, 'posAtCoords').mockImplementation(() => {
+  vi.spyOn(view, 'posAtCoords').mockImplementation(() => {
     return {
       pos: 5,
       inside: 0,
     };
   });
-  jest.spyOn(view, 'coordsAtPos').mockImplementation(() => {
+  vi.spyOn(view, 'coordsAtPos').mockImplementation(() => {
     return {
       left: 10,
       right: 15,
@@ -381,6 +384,64 @@ describe('Capco Plugin', () => {
     expect(decorationSet).toBeDefined();
   });
 
+  it('does not duplicate capco widgets when typing inside marked text', () => {
+    const markedSchema = new Schema({
+      nodes: {
+        doc: { content: 'block+' },
+        paragraph: { group: 'block', content: 'inline*' },
+        text: { group: 'inline' },
+      },
+      marks: {
+        combinedStyle: {
+          attrs: { bold: { default: null } },
+        },
+      },
+    });
+    const capcoPlugin = new CapcoPlugin(1);
+    const mark = markedSchema.marks.combinedStyle.create({ bold: true });
+    const markedDoc = markedSchema.node('doc', null, [
+      markedSchema.node('paragraph', null, [
+        markedSchema.text('plain '),
+        markedSchema.text('marked', [mark]),
+        markedSchema.text(' tail'),
+      ]),
+    ]);
+    let testState = EditorState.create({
+      schema: markedSchema,
+      doc: markedDoc,
+      plugins: [capcoPlugin.pm],
+    });
+    const decoCount = () =>
+      capcoPlugin.getState(testState).decorations.find().length;
+    const initial = decoCount();
+    expect(initial).toBeGreaterThan(0);
+    // 'plain ' spans 1..7, 'marked' spans 7..13 — pos 10 stays inside the
+    // marked run across each insert. Before the fix, expandRangeToNodes
+    // only covered the same-marked text run, so the paragraph widget at
+    // pos 1 was never found as stale and a duplicate was added per step.
+    for (const ch of ['X', 'Y', 'Z']) {
+      testState = testState.apply(testState.tr.insertText(ch, 10));
+    }
+    expect(decoCount()).toBe(initial);
+  });
+
+  it('still replaces widgets for typing in unmarked text', () => {
+    const capcoPlugin = new CapcoPlugin(1);
+    let testState = EditorState.create({
+      schema: effSchema,
+      doc: doc(p('hello world')),
+      plugins: [capcoPlugin.pm],
+    });
+    const decoCount = () =>
+      capcoPlugin.getState(testState).decorations.find().length;
+    const initial = decoCount();
+    expect(initial).toBeGreaterThan(0);
+    for (const ch of ['X', 'Y', 'Z']) {
+      testState = testState.apply(testState.tr.insertText(ch, 3));
+    }
+    expect(decoCount()).toBe(initial);
+  });
+
   it('getPendingTransactions', () => {
     const state = EditorState.create({
       doc: doc(p('foo')),
@@ -526,7 +587,7 @@ describe('Capco Plugin', () => {
   });
 
   it('getAttrs', () => {
-    const mockGetAttrs = jest.fn((dom) => {
+    const mockGetAttrs = vi.fn((dom) => {
       return {
         capco: dom.getAttribute('capco'),
       };
@@ -541,7 +602,7 @@ describe('Capco Plugin', () => {
   });
 
   it('getAttrs - skips HTMLElement logic when dom is string', () => {
-    const mockGetAttrs = jest.fn((dom) => {
+    const mockGetAttrs = vi.fn((dom) => {
       return { source: dom };
     });
     const dom = 'plain-string-dom';
@@ -552,27 +613,26 @@ describe('Capco Plugin', () => {
 
   it('should handle capco plugin', () => {
     const capcoplugin = new CapcoPlugin(1);
-    const capcocontextmenu: capcoContextMenuProps = {
+    const capcocontextmenu: CapcoMenuModelProps = {
       editorView: view,
-      position: { x: 2, y: 2 },
       pos: 1,
       customCapcoListItems: [],
       close: () => {
         return 1;
       },
     };
-    capcoplugin.cMenu = new CapcoContextMenu(capcocontextmenu);
+    capcoplugin.cMenu = new CapcoMenuModel(capcocontextmenu);
     expect(capcoplugin.cMenu).toBeDefined();
   });
 });
 
 describe('capco plugin', () => {
   const capcoplugin = new CapcoPlugin();
-  const editor = createEditor(doc(p()), { plugins: [capcoplugin] });
+  const editor = createEditor(doc(p()), { plugins: [capcoplugin.pm] });
   const state: EditorState = EditorState.create({
     schema: schema,
     selection: editor.selection,
-    plugins: [capcoplugin],
+    plugins: [capcoplugin.pm],
   });
 
   const directeditorprops = { state };
@@ -581,7 +641,7 @@ describe('capco plugin', () => {
   const view = new EditorView(dom, directeditorprops);
 
   it('should handle Capcoplugin', () => {
-    createEditor(doc(p('<cursor>')), { plugins: [capcoplugin] })
+    createEditor(doc(p('<cursor>')), { plugins: [capcoplugin.pm] })
       .command((_dispatch) => true)
       .callback((content) => {
         expect(content.state.doc).toEqualProsemirrorNode(doc(p()));
@@ -729,19 +789,19 @@ describe('capco plugin', () => {
   });
 
   it('should correctly handle handleOnEnter logic', () => {
-    jest.spyOn(capcoplugin, 'getPos').mockReturnValue(1);
-    jest.spyOn(capcoplugin, 'resetCapco').mockReturnValue({ updated: true });
+    vi.spyOn(capcoplugin, 'getPos').mockReturnValue(1);
+    vi.spyOn(capcoplugin, 'resetCapco').mockReturnValue({ updated: true });
     const mockEditorView = {
       state: {
         doc: {
-          nodeAt: jest.fn().mockReturnValue({ attrs: { capco: 'SECRET' } }),
+          nodeAt: vi.fn().mockReturnValue({ attrs: { capco: 'SECRET' } }),
         },
         selection: {
           $head: {
-            posAtIndex: jest.fn().mockReturnValue(1),
+            posAtIndex: vi.fn().mockReturnValue(1),
             depth: 1,
             pos: 2,
-            node: jest.fn().mockReturnValue({ content: { size: 10 } }),
+            node: vi.fn().mockReturnValue({ content: { size: 10 } }),
           },
         },
       },
@@ -771,7 +831,7 @@ describe('capco plugin', () => {
     Object.defineProperty(event, 'target', {
       value: {
         classList: {
-          contains: jest
+          contains: vi
             .fn()
             .mockImplementation(
               (className) =>
@@ -781,7 +841,7 @@ describe('capco plugin', () => {
       },
       writable: false,
     });
-    jest.spyOn(capcoplugin, 'containsStart').mockReturnValue(true);
+    vi.spyOn(capcoplugin, 'containsStart').mockReturnValue(true);
     expect(
       capcoplugin.initMenu('key', CAPCOMODE.FORCED, view, event, 1)
     ).toBeTruthy();
@@ -806,9 +866,9 @@ describe('capco plugin', () => {
     };
     const event = new MouseEvent('click');
     const capcoplugin = new CapcoPlugin();
-    jest.spyOn(capcoplugin, 'isInsideDesired').mockReturnValue(true);
-    jest.spyOn(capcoplugin, 'isSupportedNode').mockReturnValue(true);
-    jest.spyOn(capcoplugin, 'getStartPos').mockReturnValue({
+    vi.spyOn(capcoplugin, 'isInsideDesired').mockReturnValue(true);
+    vi.spyOn(capcoplugin, 'isSupportedNode').mockReturnValue(true);
+    vi.spyOn(capcoplugin, 'getStartPos').mockReturnValue({
       start: 1,
       startCoords: { left: 1, right: 2, top: 3, bottom: 4 },
       found: true,
@@ -824,9 +884,9 @@ describe('capco plugin', () => {
   it('should handle containsStart without startCoords', () => {
     const event = new MouseEvent('click');
     const capcoplugin = new CapcoPlugin();
-    jest.spyOn(capcoplugin, 'isInsideDesired').mockReturnValue(true);
-    jest.spyOn(capcoplugin, 'isSupportedNode').mockReturnValue(true);
-    jest.spyOn(capcoplugin, 'getStartPos').mockReturnValue({
+    vi.spyOn(capcoplugin, 'isInsideDesired').mockReturnValue(true);
+    vi.spyOn(capcoplugin, 'isSupportedNode').mockReturnValue(true);
+    vi.spyOn(capcoplugin, 'getStartPos').mockReturnValue({
       start: 1,
       startCoords: null,
       found: true,
@@ -842,9 +902,9 @@ describe('capco plugin', () => {
   it('should handle containsStart when found is false', () => {
     const event = new MouseEvent('click');
     const capcoplugin = new CapcoPlugin();
-    jest.spyOn(capcoplugin, 'isInsideDesired').mockReturnValue(true);
-    jest.spyOn(capcoplugin, 'isSupportedNode').mockReturnValue(true);
-    jest.spyOn(capcoplugin, 'getStartPos').mockReturnValue({
+    vi.spyOn(capcoplugin, 'isInsideDesired').mockReturnValue(true);
+    vi.spyOn(capcoplugin, 'isSupportedNode').mockReturnValue(true);
+    vi.spyOn(capcoplugin, 'getStartPos').mockReturnValue({
       start: 1,
       startCoords: null,
       found: false,
@@ -859,7 +919,7 @@ describe('capco plugin', () => {
 
   it('should handle getStartPos', () => {
     const capcoplugin = new CapcoPlugin();
-    const editor = createEditor(doc(p()), { plugins: [capcoplugin] });
+    const editor = createEditor(doc(p()), { plugins: [capcoplugin.pm] });
     const state: EditorState = EditorState.create({
       schema: schema,
       selection: editor.selection,
@@ -869,7 +929,7 @@ describe('capco plugin', () => {
     const dom = document.createElement('div');
 
     const view = new EditorView(dom, directeditorprops);
-    jest.spyOn(view, 'posAtCoords').mockReturnValue(null);
+    vi.spyOn(view, 'posAtCoords').mockReturnValue(null);
     expect(capcoplugin.getStartPos(0, 0, view)).toStrictEqual({
       found: false,
       resolvedPos: null,
@@ -931,11 +991,11 @@ describe('capco plugin', () => {
 
   it('should handle handle onenter', () => {
     const capcoplugin = new CapcoPlugin();
-    const editor = createEditor(doc(p()), { plugins: [capcoplugin] });
+    const editor = createEditor(doc(p()), { plugins: [capcoplugin.pm] });
     const state: EditorState = EditorState.create({
       schema: schema,
       selection: editor.selection,
-      plugins: [capcoplugin],
+      plugins: [capcoplugin.pm],
     });
 
     const directeditorprops = { state };
@@ -1154,7 +1214,7 @@ describe('capco plugin', () => {
     expect(
       capcoplugin.setCapcoContent(
         mockEditorState,
-        undefined as unknown as string,
+        undefined,
         capcomark,
         '',
         0
@@ -1267,7 +1327,7 @@ describe('capco plugin', () => {
     const capcoplugin = new CapcoPlugin();
     const capcomark = document.createElement('div');
     capcomark.textContent = '( "SCI" :"TBD")';
-    expect(capcoplugin.showHideCapco(mockEditorState, 'SCI')).toBe("none");
+    expect(capcoplugin.showHideCapco(mockEditorState, 'SCI')).toBe('none');
   });
 
   it('should handle getposition', () => {
@@ -1560,9 +1620,10 @@ describe('capco plugin', () => {
   });
 
   it('should handle setNodeMarkupEx and return tr.setMarkup', () => {
-    jest
-      .spyOn(capcoplugin, 'findNodeIndexPos')
-      .mockReturnValue({ index: 1, pos: 2 });
+    vi.spyOn(capcoplugin, 'findNodeIndexPos').mockReturnValue({
+      index: 1,
+      pos: 2,
+    });
     const docWithNodes = schema.nodeFromJSON({
       type: 'doc',
       content: [
@@ -1607,15 +1668,11 @@ describe('capco plugin', () => {
       'Confidential'
     );
     expect(capcoplugin.enhancedTableFigureCapco('S', true)).toBe('Secret');
-    expect(capcoplugin.enhancedTableFigureCapco('TS', true)).toBe(
-      'Top Secret'
-    );
+    expect(capcoplugin.enhancedTableFigureCapco('TS', true)).toBe('Top Secret');
     expect(capcoplugin.enhancedTableFigureCapco('CUI', true)).toBe(
       'Controlled Unclassified Information'
     );
-    expect(capcoplugin.enhancedTableFigureCapco('CUSTOM', true)).toBe(
-      'CUSTOM'
-    );
+    expect(capcoplugin.enhancedTableFigureCapco('CUSTOM', true)).toBe('CUSTOM');
   });
   it('should handle getCursorPosition', () => {
     expect(
@@ -1845,8 +1902,8 @@ describe('setCapcoContent color mapping branch', () => {
       },
     });
 
-    jest.spyOn(utils, 'getBlockControlCapco').mockReturnValue(1);
-    jest.spyOn(utils, 'getCapcoString').mockReturnValue('SECRET');
+    vi.spyOn(utils, 'getBlockControlCapco').mockReturnValue(1);
+    vi.spyOn(utils, 'getCapcoString').mockReturnValue('SECRET');
 
     const state = EditorState.create({
       doc: schema.nodeFromJSON({
@@ -1873,15 +1930,9 @@ describe('setCapcoContent color mapping branch', () => {
     const plugin = new CapcoPlugin();
     const capcoMark = document.createElement('span');
 
-    plugin.setCapcoContent(
-      state,
-      'SECRET',
-      capcoMark,
-      TABLE_FIGURE,
-      1
-    );
+    plugin.setCapcoContent(state, 'SECRET', capcoMark, TABLE_FIGURE, 1);
 
-    expect(capcoMark.style.color).toBe("");
+    expect(capcoMark.style.color).toBe('');
   });
 });
 
@@ -1891,14 +1942,14 @@ describe('getPosition', () => {
   beforeEach(() => {
     mockDom = document.createElement('div');
     if (!document.body) {
-      (document).body = document.createElement('body');
+      document.body = document.createElement('body');
     }
 
-    (window).innerWidth = 1024;
-    (window).innerHeight = 768;
+    window.innerWidth = 1024;
+    window.innerHeight = 768;
 
     // Mock bounding rect
-    jest.spyOn(mockDom, 'getBoundingClientRect').mockReturnValue({
+    vi.spyOn(mockDom, 'getBoundingClientRect').mockReturnValue({
       left: 100,
       top: 200,
       right: 0,
@@ -1907,7 +1958,7 @@ describe('getPosition', () => {
       height: 0,
       x: 100,
       y: 200,
-      toJSON: () => { },
+      toJSON: () => {},
     });
 
     Object.defineProperty(window, 'innerWidth', {
@@ -1941,10 +1992,9 @@ describe('getPosition', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
   it('should return pageX and pageY when available', () => {
-
     const event = {
       pageX: 100,
       pageY: 150,
@@ -2017,7 +2067,7 @@ describe('getPosition', () => {
 
     expect(result).toEqual({
       x: 1024 - 280, // 744
-      y: 768 - 180,  // 588
+      y: 768 - 180, // 588
     });
   });
   it('returns correct relative x and y position', () => {
@@ -2034,7 +2084,7 @@ describe('getPosition', () => {
       y: 260,
     });
   });
-}); 
+});
 describe('CapcoPlugin – branch-flipping coverage', () => {
   let plugin: CapcoPlugin;
   let schema: Schema;
@@ -2062,7 +2112,7 @@ describe('CapcoPlugin – branch-flipping coverage', () => {
           content: 'paragraph+',
           toDOM: () => [
             'div',
-            {'data-type': 'enhanced-table-figure-notes'},
+            { 'data-type': 'enhanced-table-figure-notes' },
             0,
           ],
         },
@@ -2101,14 +2151,14 @@ describe('CapcoPlugin – branch-flipping coverage', () => {
           content: [
             {
               type: 'paragraph',
-              content: [{type: 'text', text: 'x'}],
+              content: [{ type: 'text', text: 'x' }],
             },
           ],
         },
       ],
     });
 
-    const state = EditorState.create({doc, schema});
+    const state = EditorState.create({ doc, schema });
     expect(plugin.isNodeInsideTable(state, 2)).toBe(true);
   });
 

@@ -3,16 +3,15 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Node} from 'prosemirror-model';
-import {Transform} from 'prosemirror-transform';
-export const CITATION_NOTE = 'citationnote';
-export const MARK_UNDERLINE = 'underline';
-export const MARK_TEXT_HIGHLIGHT = 'mark-text-highlight';
-export const HASCITATION = 'hasCitation';
-export const MARKFROM = 'markFrom';
+export const CITATION_MARK = 'citation';
+export const CITATION_MARK_CLASS = 'citation-mark';
+export const CITATION_HOVER_CLASS = 'citation-hover';
+export const CITATION_NUMBERS_CLASS = 'molcit-citation-numbers';
+export const CITATION_NUMBER_CLASS = 'molcit-citation-number';
+export const CITATION_TOOLTIP_CLASS = 'molcit-citationnote-tooltip';
+export const CITATION_TOOLTIP_CONTENT_CLASS = 'molcit-citation-tooltip-content';
+export const CITATION_HOVER_META_KEY = 'citationHover';
 export const PARAGRAPH = 'paragraph';
-export const HEADING = 'heading';
-export const HIGHLIGHTDECO = 'citationHighLightDecoration';
 export enum MODE {
   new = 1,
   modify = 2,
@@ -29,18 +28,3 @@ export interface CapcoService<T extends Marking> {
 export type CitationRuntime<T extends Marking> = {
   capcoService: CapcoService<T>;
 };
-
-//to get the selected node
-export function getNode(
-  from: number,
-  to: number,
-  tr: Transform
-): Node | undefined {
-  let selectedNode: Node | undefined;
-  tr.doc.nodesBetween(from, to, (node, _startPos) => {
-    if (node.type.name === 'paragraph') {
-      selectedNode ??= node;
-    }
-  });
-  return selectedNode;
-}

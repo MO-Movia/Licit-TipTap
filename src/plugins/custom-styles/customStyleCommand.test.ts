@@ -3,96 +3,111 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-jest.mock('./customStyle', () => ({
-  getCustomStyleByName: jest.fn(),
-  getCustomStyleByLevel: jest.fn(),
-  isPreviousLevelExists: jest.fn(() => false),
-  saveStyle: jest.fn().mockResolvedValue([]),
-  getStylesAsync: jest.fn().mockResolvedValue([]),
-  addStyleToList: jest.fn((style: unknown) => [style]),
-  setStyles: jest.fn(),
-  invalidateStyleCache: jest.fn(),
-  registerStyleCacheInvalidator: jest.fn(() => jest.fn()),
-}));
+vi.mock('./customStyle', () =>
+  mockModule(() => ({
+    getCustomStyleByName: vi.fn(),
+    getCustomStyleByLevel: vi.fn(),
+    isPreviousLevelExists: vi.fn(() => false),
+    CUSTOMSTYLE_PLUGIN_KEY: { key: 'CustomstylePlugin' },
+    getCustomStylesFromState: vi.fn(() => []),
+    normalizeCustomStyles: vi.fn((styles: unknown) => styles),
+    addStyleToList: vi.fn((style: unknown) => [style]),
+    invalidateStyleCache: vi.fn(),
+    registerStyleCacheInvalidator: vi.fn(() => vi.fn()),
+  }))
+);
 
-jest.mock('./clearCustomStyleMarks', () => ({
-  removeTextAlignAndLineSpacing: jest.fn((tr: unknown) => tr),
-  clearCustomStyleAttribute: jest.fn(),
-}));
+vi.mock('./clearCustomStyleMarks', () =>
+  mockModule(() => ({
+    removeTextAlignAndLineSpacing: vi.fn((tr: unknown) => tr),
+    clearCustomStyleAttribute: vi.fn(),
+  }))
+);
 
-jest.mock('./ui/AlertInfo', () => ({
-  AlertInfo: function AlertInfo() {},
-}));
+const mockPromptAlert = vi.fn((_req?: unknown) =>
+  Promise.resolve(undefined)
+);
+const mockPromptStyleEditor = vi.fn((_req?: unknown) =>
+  Promise.resolve(undefined)
+);
+const mockPromptJsonEditor = vi.fn((_req?: unknown) =>
+  Promise.resolve(undefined)
+);
 
-jest.mock('./ui/CustomStyleEditor', () => ({
-  CustomStyleEditor: function CustomStyleEditor() {},
-}));
+vi.mock('../../licit/uiHost', () =>
+  mockModule(() => ({
+    getUiHost: () => ({
+      promptAlert: mockPromptAlert,
+      promptStyleEditor: mockPromptStyleEditor,
+      promptJsonEditor: mockPromptJsonEditor,
+    }),
+  }))
+);
 
-jest.mock('./ui/JSONEditor', () => ({
-  __esModule: true,
-  default: function JSONEditor() {},
-}));
-
-jest.mock('./ParagraphSpacingCommand', () => {
-  class ParagraphSpacingCommand {
-    executeCustom(_s: unknown, tr: unknown) {
-      return tr;
-    }
-    executeCustomStyleForTable(_s: unknown, tr: unknown) {
-      return tr;
-    }
-  }
-  return { ParagraphSpacingCommand };
-});
-
-jest.mock('../../commands', () => {
-  const makeCommand = () =>
-    class {
+vi.mock('./ParagraphSpacingCommand', () =>
+  mockModule(() => {
+    class ParagraphSpacingCommand {
       executeCustom(_s: unknown, tr: unknown) {
         return tr;
       }
       executeCustomStyleForTable(_s: unknown, tr: unknown) {
         return tr;
       }
-    };
+    }
+    return { ParagraphSpacingCommand };
+  })
+);
 
-  return {
-    atViewportCenter: 'mock-anchor',
-    createPopUp: jest.fn(() => ({ close: jest.fn() })),
-    MarkToggleCommand: makeCommand(),
-    TextColorCommand: makeCommand(),
-    TextHighlightCommand: makeCommand(),
-    FontTypeCommand: makeCommand(),
-    FontSizeCommand: makeCommand(),
-    TextLineSpacingCommand: makeCommand(),
-    TextAlignCommand: makeCommand(),
-    IndentCommand: makeCommand(),
-    getLineSpacingValue: jest.fn((value: unknown) => value),
-    isColumnCellSelected: jest.fn(() => false),
-    getSelectedCellPositions: jest.fn(() => []),
-    findParagraphsInNode: jest.fn((node, pos, cb) => {
-      if (node) cb(node, pos);
-    }),
-  };
-});
+vi.mock('../../commands', () =>
+  mockModule(() => {
+    const makeCommand = () =>
+      class {
+        executeCustom(_s: unknown, tr: unknown) {
+          return tr;
+        }
+        executeCustomStyleForTable(_s: unknown, tr: unknown) {
+          return tr;
+        }
+      };
+
+    return {
+      atViewportCenter: 'mock-anchor',
+      MarkToggleCommand: makeCommand(),
+      TextColorCommand: makeCommand(),
+      TextHighlightCommand: makeCommand(),
+      FontTypeCommand: makeCommand(),
+      FontSizeCommand: makeCommand(),
+      TextLineSpacingCommand: makeCommand(),
+      TextAlignCommand: makeCommand(),
+      IndentCommand: makeCommand(),
+      getLineSpacingValue: vi.fn((value: unknown) => value),
+      isColumnCellSelected: vi.fn(() => false),
+      getSelectedCellPositions: vi.fn(() => []),
+      findParagraphsInNode: vi.fn((node, pos, cb) => {
+        if (node) cb(node, pos);
+      }),
+    };
+  })
+);
 
 import {
   EditorState,
   TextSelection,
   Selection,
   type Transaction,
-} from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
+} from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
 import { schema } from 'prosemirror-schema-basic';
-import { doc, p } from 'jest-prosemirror';
+import { doc, p } from '../../test-utils/prosemirrorTestEnv';
 import * as customstyles from './customStyle';
 import * as csc from './CustomStyleCommand';
-import { getStyleLevel, getMarkByStyleName } from './CustomStyleCommand';
+import { getStyleLevel } from './CustomStyleCommand';
 import type { Style } from './StyleRuntime';
-import { Schema, type Node } from 'prosemirror-model';
-import type { EditorView } from 'prosemirror-view';
+import { Schema, type Node } from '@tiptap/pm/model';
+import type { EditorView } from '@tiptap/pm/view';
 
-const mockedCustomstyles = customstyles as jest.Mocked<typeof customstyles>;
+import type { Mocked } from 'vitest';
+const mockedCustomstyles = customstyles as Mocked<typeof customstyles>;
 
 // RESERVED_STYLE_NONE constant used by the source file
 const RESERVED_STYLE_NONE = 'None';
@@ -106,71 +121,85 @@ function makeState(): EditorState {
   });
 }
 
-const customMarkSchema = new Schema({
-  nodes: schema.spec.nodes,
-  marks: {
-    strong: {},
-    em: {},
-    'mark-text-color': {
-      attrs: { color: { default: null } },
+// Schema carrying the paragraph `reset` attr — the test helpers' doc()
+// builds an empty doc in this environment, so the reset-toggle tests build
+// a real document directly from this schema.
+const resetSchema = new Schema({
+  nodes: {
+    doc: { content: 'block+' },
+    paragraph: {
+      attrs: {
+        styleName: { default: null },
+        reset: { default: null },
+      },
+      content: 'text*',
+      group: 'block',
     },
-    'mark-font-size': {
-      attrs: { pt: { default: null } },
-    },
-    'mark-font-type': {
-      attrs: { name: { default: null } },
-    },
-    'mark-text-highlight': {
-      attrs: { highlightColor: { default: null } },
-    },
-    underline: {},
+    text: { inline: true },
   },
 });
 
+function makeResetState(paragraphAttrs: Record<string, unknown> = {}) {
+  const editorDoc = resetSchema.node('doc', null, [
+    resetSchema.node('paragraph', paragraphAttrs, [
+      resetSchema.text('Hello world'),
+    ]),
+  ]);
+  return EditorState.create({
+    doc: editorDoc,
+    schema: resetSchema,
+    selection: Selection.atStart(editorDoc),
+  });
+}
+
 describe('CustomStyleCommand', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    jest.restoreAllMocks();
+    vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
-  it('shows an alert popup when showAlert() is called', () => {
+  it('shows an alert prompt when showAlert() is called', () => {
     const command = new csc.CustomStyleCommand({ styleName: 'Test' }, 'Test');
-    expect(command._popUp).toBeNull();
-    command.showAlert();
-    expect(command._popUp).toBeDefined();
+    void command.showAlert();
+    expect(mockPromptAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Style Error!!!' })
+    );
   });
 
-  it('calls saveStyle when createNewStyle is invoked with valid style', () => {
+  it('updates plugin state when createNewStyle is invoked with valid style', () => {
     const command = new csc.CustomStyleCommand(
       { styleName: 'NewStyle' },
       'NewStyle'
     );
     const state = makeState();
-    const dispatch = jest.fn();
+    const dispatch = vi.fn();
     const style = {
       styleName: 'NewStyle',
       styles: { hasNumbering: false, styleLevel: 1 },
       editorView: {},
     };
 
-    mockedCustomstyles.saveStyle.mockResolvedValueOnce([]);
-    jest
-      .spyOn(TextSelection, 'create')
-      .mockReturnValue(TextSelection.atStart(state.doc) as TextSelection);
-    jest.spyOn(csc, 'applyStyle').mockReturnValue(state.tr);
+    vi.spyOn(TextSelection, 'create').mockReturnValue(
+      TextSelection.atStart(state.doc) as TextSelection
+    );
+    vi.spyOn(csc, 'applyStyle').mockReturnValue(state.tr);
 
     command.createNewStyle(style, state.tr, state, dispatch, state.doc);
 
-    expect(mockedCustomstyles.saveStyle).toHaveBeenCalledWith({
-      styleName: 'NewStyle',
-      styles: { hasNumbering: false, styleLevel: 1 },
-    });
+    expect(mockedCustomstyles.addStyleToList).toHaveBeenCalledWith(
+      {
+        styleName: 'NewStyle',
+        styles: { hasNumbering: false, styleLevel: 1 },
+      },
+      state
+    );
+    expect(dispatch).toHaveBeenCalled();
   });
 
   it('shows an alert when createNewStyle receives invalid numbering hierarchy', () => {
     mockedCustomstyles.isPreviousLevelExists.mockReturnValueOnce(false);
     const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
-    const showAlertSpy = jest.spyOn(command, 'showAlert');
+    const showAlertSpy = vi.spyOn(command, 'showAlert');
     const state = makeState();
 
     command.createNewStyle(
@@ -181,7 +210,7 @@ describe('CustomStyleCommand', () => {
       },
       state.tr,
       state,
-      jest.fn(),
+      vi.fn(),
       state.doc
     );
 
@@ -189,11 +218,11 @@ describe('CustomStyleCommand', () => {
   });
 
   it('retrieves custom styles and sets them', () => {
-    mockedCustomstyles.getStylesAsync.mockResolvedValueOnce([
+    mockedCustomstyles.getCustomStylesFromState.mockReturnValueOnce([
       { styleName: 'TestStyle', styles: {} },
     ]);
     const state = makeState();
-    const dispatch = jest.fn();
+    const dispatch = vi.fn();
     const view = { state, dispatch } as unknown as EditorView;
     const command = new csc.CustomStyleCommand(
       { styleName: 'TestStyle' },
@@ -202,266 +231,7 @@ describe('CustomStyleCommand', () => {
 
     command.getCustomStyles('TestStyle', view);
 
-    expect(mockedCustomstyles.getStylesAsync).toHaveBeenCalled();
-  });
-});
-
-describe('CustomStyleCommand helpers', () => {
-  it('compareAttributes returns true for a supported strong mark', () => {
-    const mark = {
-      type: { name: 'strong' },
-      attrs: { overridden: false },
-    };
-    expect(csc.compareAttributes(mark, { strong: true })).toBe(true);
-  });
-
-  it('compareAttributes returns false for unsupported mark names', () => {
-    const mark = {
-      type: { name: 'strike' },
-      attrs: { overridden: false },
-    };
-    expect(csc.compareAttributes(mark, {})).toBe(false);
-  });
-
-  it('compareAttributes returns false when mark is overridden', () => {
-    const mark = {
-      type: { name: 'strong' },
-      attrs: { overridden: true },
-    };
-    expect(csc.compareAttributes(mark, { strong: true })).toBe(false);
-  });
-
-  it('compareAttributes checks em mark attributes', () => {
-    const mark = { type: { name: 'em' }, attrs: { overridden: false } };
-    expect(csc.compareAttributes(mark, { em: true })).toBe(true);
-  });
-
-  it('compareAttributes checks text color mark attributes', () => {
-    const mark = {
-      type: { name: 'textColor' },
-      attrs: { color: '#FF0000', overridden: false },
-    };
-    expect(csc.compareAttributes(mark, { color: '#FF0000' })).toBe(false);
-  });
-
-  it('compareAttributes checks font size mark attributes', () => {
-    const mark = {
-      type: { name: 'fontSize' },
-      attrs: { pt: 12, overridden: false },
-    };
-    expect(csc.compareAttributes(mark, { fontSize: 12 })).toBe(false);
-  });
-
-  it('compareAttributes checks font type mark attributes', () => {
-    const mark = {
-      type: { name: 'fontType' },
-      attrs: { name: 'Arial', overridden: false },
-    };
-    expect(csc.compareAttributes(mark, { fontName: 'Arial' })).toBe(false);
-  });
-
-  it('compareAttributes returns false for strike, super, sub marks', () => {
-    const strikeReset = {
-      type: { name: 'strike' },
-      attrs: { overridden: false },
-    };
-    expect(csc.compareAttributes(strikeReset, {})).toBe(false);
-  });
-
-  it('compareAttributes checks highlight mark attributes', () => {
-    const mark = {
-      type: { name: 'textHighlight' },
-      attrs: { highlightColor: '#FFFF00', overridden: false },
-    };
-    expect(csc.compareAttributes(mark, { textHighlight: '#FFFF00' })).toBe(
-      false
-    );
-  });
-
-  it('compareAttributes checks underline mark attributes', () => {
-    const mark = {
-      type: { name: 'underline' },
-      attrs: { overridden: false },
-    };
-    expect(csc.compareAttributes(mark, { underline: true })).toBe(true);
-  });
-
-  it('compareAttributes covers matching custom mark names', () => {
-    expect(
-      csc.compareAttributes(
-        {
-          type: { name: 'mark-text-color' },
-          attrs: { color: '#123456', overridden: false },
-        },
-        { color: '#123456' }
-      )
-    ).toBe(true);
-    expect(
-      csc.compareAttributes(
-        {
-          type: { name: 'mark-font-size' },
-          attrs: { pt: 14, overridden: false },
-        },
-        { fontSize: 14 }
-      )
-    ).toBe(true);
-    expect(
-      csc.compareAttributes(
-        {
-          type: { name: 'mark-font-type' },
-          attrs: { name: 'Arial', overridden: false },
-        },
-        { fontName: 'Arial' }
-      )
-    ).toBe(true);
-    expect(
-      csc.compareAttributes(
-        {
-          type: { name: 'mark-text-highlight' },
-          attrs: { highlightColor: '#FFFF00', overridden: false },
-        },
-        { textHighlight: '#FFFF00' }
-      )
-    ).toBe(true);
-  });
-
-  it('compareAttributes covers mismatched custom mark attributes', () => {
-    expect(
-      csc.compareAttributes(
-        {
-          type: { name: 'mark-text-color' },
-          attrs: { color: '#000000', overridden: false },
-        },
-        { color: '#FFFFFF' }
-      )
-    ).toBe(false);
-    expect(
-      csc.compareAttributes(
-        {
-          type: { name: 'mark-font-size' },
-          attrs: { pt: 12, overridden: false },
-        },
-        { fontSize: 14 }
-      )
-    ).toBe(false);
-    expect(
-      csc.compareAttributes(
-        {
-          type: { name: 'mark-font-type' },
-          attrs: { name: 'Arial', overridden: false },
-        },
-        { fontName: 'Times' }
-      )
-    ).toBe(false);
-    expect(
-      csc.compareAttributes(
-        {
-          type: { name: 'mark-text-highlight' },
-          attrs: { highlightColor: '#FFFF00', overridden: false },
-        },
-        { textHighlight: '#00FFFF' }
-      )
-    ).toBe(false);
-  });
-
-  it('compareMarkWithStyle returns the same transaction and does not modify when style matches', () => {
-    const mark = { type: { name: 'em' }, attrs: { overridden: false } };
-    const tr = {} as Transform;
-    const result = csc.compareMarkWithStyle(mark, { em: true }, tr, 0, 0, {
-      modified: false,
-    });
-
-    expect(result).toBe(tr);
-    expect(mark.attrs.overridden).toBe(false);
-  });
-
-  it('compareMarkWithStyle returns unchanged transaction when style is null', () => {
-    const mark = { type: { name: 'em' }, attrs: { overridden: false } };
-    const tr = {} as Transform;
-    const result = csc.compareMarkWithStyle(mark, null, tr, 0, 0, {
-      modified: false,
-    });
-
-    expect(result).toBe(tr);
-  });
-
-  it('compareMarkWithStyle updates overridden flag when attributes differ', () => {
-    const mark = { type: { name: 'em' }, attrs: { overridden: false } };
-    const tr = { selection: { from: 0, to: 0 } } as unknown as Transform;
-    const retObj = { modified: false };
-    csc.compareMarkWithStyle(mark, { strong: true }, tr, 0, 0, retObj);
-
-    expect(retObj.modified).toBe(true);
-  });
-
-  it('getMarkByStyleName returns marks for known style properties', () => {
-    mockedCustomstyles.getCustomStyleByName.mockReturnValueOnce({
-      styles: { color: '#000', strong: true },
-    } as Style);
-
-    const marks = csc.getMarkByStyleName('TestStyle', schema);
-    expect(marks.length).toBeGreaterThan(0);
-  });
-
-  it('getMarkByStyleName returns empty array when style has no properties', () => {
-    mockedCustomstyles.getCustomStyleByName.mockReturnValueOnce({
-      styles: {},
-    } as Style);
-
-    const marks = csc.getMarkByStyleName('EmptyStyle', schema);
-    expect(marks.length).toBe(0);
-  });
-
-  it('getMarkByStyleName returns empty array when style is undefined', () => {
-    mockedCustomstyles.getCustomStyleByName.mockReturnValueOnce(undefined);
-
-    const marks = csc.getMarkByStyleName('UndefinedStyle', schema);
-    expect(marks.length).toBe(0);
-  });
-
-  it('getMarkByStyleName creates all supported custom marks', () => {
-    mockedCustomstyles.getCustomStyleByName.mockReturnValueOnce({
-      styleName: 'RichStyle',
-      styles: {
-        boldPartial: true,
-        color: '#123456',
-        em: true,
-        fontName: 'Arial',
-        fontSize: '14',
-        strong: true,
-        textHighlight: '#FFFF00',
-        underline: true,
-      },
-    });
-
-    const marks = csc.getMarkByStyleName('RichStyle', customMarkSchema);
-
-    expect(marks.map((mark) => mark.type.name)).toEqual(
-      expect.arrayContaining([
-        'strong',
-        'em',
-        'mark-text-color',
-        'mark-font-size',
-        'mark-font-type',
-        'mark-text-highlight',
-        'underline',
-      ])
-    );
-  });
-
-  it('getMarkByStyleName skips disabled boolean marks', () => {
-    mockedCustomstyles.getCustomStyleByName.mockReturnValueOnce({
-      styles: {
-        boldPartial: false,
-        em: false,
-        strong: false,
-        unknownProp: true,
-      },
-    } as unknown as Style);
-
-    const marks = csc.getMarkByStyleName('DisabledStyle', customMarkSchema);
-
-    expect(marks).toEqual([]);
+    expect(mockedCustomstyles.getCustomStylesFromState).toHaveBeenCalled();
   });
 });
 
@@ -469,10 +239,10 @@ describe('CustomStyleCommand - execute mode branches', () => {
   it('handles newstyle mode by opening edit window', () => {
     const command = new csc.CustomStyleCommand('newstyle', 'NewStyle');
     const state = makeState();
-    const view = { focus: jest.fn() } as unknown as EditorView;
-    jest.spyOn(command, 'editWindow');
+    const view = { focus: vi.fn() } as unknown as EditorView;
+    vi.spyOn(command, 'editWindow');
 
-    command.execute(state, jest.fn(), view);
+    command.execute(state, vi.fn(), view);
 
     expect(command.editWindow).toHaveBeenCalled();
   });
@@ -480,11 +250,11 @@ describe('CustomStyleCommand - execute mode branches', () => {
   it('handles editall mode without ctrl key', () => {
     const command = new csc.CustomStyleCommand('editall', 'EditAll');
     const state = makeState();
-    const view = { focus: jest.fn() } as unknown as EditorView;
+    const view = { focus: vi.fn() } as unknown as EditorView;
     const event = new MouseEvent('click');
-    jest.spyOn(command, 'editWindow');
+    vi.spyOn(command, 'editWindow');
 
-    command.execute(state, jest.fn(), view, event);
+    command.execute(state, vi.fn(), view, event);
 
     expect(command.editWindow).toHaveBeenCalled();
   });
@@ -492,8 +262,8 @@ describe('CustomStyleCommand - execute mode branches', () => {
   it('handles clearstyle mode', () => {
     const command = new csc.CustomStyleCommand('clearstyle', 'ClearStyle');
     const state = makeState();
-    const dispatch = jest.fn();
-    jest.spyOn(command, 'executeClearStyle');
+    const dispatch = vi.fn();
+    vi.spyOn(command, 'executeClearStyle');
 
     command.execute(state, dispatch);
 
@@ -502,18 +272,20 @@ describe('CustomStyleCommand - execute mode branches', () => {
 
   it('handles reset mode', () => {
     const command = new csc.CustomStyleCommand('reset', 'Reset');
-    const state = makeState();
-    jest.spyOn(command, 'resetNumber');
+    const state = makeResetState();
+    const resetNumber = vi
+      .spyOn(command, 'resetNumber')
+      .mockImplementation(() => undefined);
 
-    command.execute(state, jest.fn());
+    command.execute(state, vi.fn());
 
-    expect(command.resetNumber).toHaveBeenCalled();
+    expect(resetNumber).toHaveBeenCalled();
   });
 
   it('isStyleEnabled returns true for non-clearstyle menus', () => {
     const command = new csc.CustomStyleCommand({ styleName: 'Test' }, 'Test');
     const state = makeState();
-    jest.spyOn(command, 'isCustomStyleApplied').mockReturnValue('AppliedStyle');
+    vi.spyOn(command, 'isCustomStyleApplied').mockReturnValue('AppliedStyle');
 
     const result = command.isStyleEnabled(
       state,
@@ -527,9 +299,9 @@ describe('CustomStyleCommand - execute mode branches', () => {
   it('isStyleEnabled returns false for clearstyle with no applied style', () => {
     const command = new csc.CustomStyleCommand({ styleName: 'Test' }, 'Test');
     const state = makeState();
-    jest
-      .spyOn(command, 'isCustomStyleApplied')
-      .mockReturnValue('RESERVED_STYLE_NONE');
+    vi.spyOn(command, 'isCustomStyleApplied').mockReturnValue(
+      'RESERVED_STYLE_NONE'
+    );
 
     const result = command.isStyleEnabled(
       state,
@@ -543,7 +315,7 @@ describe('CustomStyleCommand - execute mode branches', () => {
   it('isStyleEnabled returns true for clearstyle with applied style', () => {
     const command = new csc.CustomStyleCommand({ styleName: 'Test' }, 'Test');
     const state = makeState();
-    jest.spyOn(command, 'isCustomStyleApplied').mockReturnValue('CustomStyle');
+    vi.spyOn(command, 'isCustomStyleApplied').mockReturnValue('CustomStyle');
 
     const result = command.isStyleEnabled(
       state,
@@ -560,428 +332,27 @@ describe('CustomStyleCommand - execute mode branches', () => {
 
     const result = command.isCustomStyleApplied(state);
 
-    expect(result).toBe('Normal');
+    expect(result).toBe('None');
   });
 });
 
-describe('CustomStyleCommand - basic instance methods', () => {
-  it('isActive always returns true', () => {
-    const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
-    expect(command.isActive()).toBe(true);
-  });
-
-  it('should handle getMarkByStyleName', () => {
-    jest.spyOn(customstyles, 'getCustomStyleByName').mockReturnValue({
-      styles: {
-        hasBullet: true,
-        bulletLevel: '25CF',
-        styleLevel: 1,
-        paragraphSpacingBefore: '10',
-        paragraphSpacingAfter: '10',
-        strong: true,
-        boldNumbering: true,
-        em: true,
-        color: 'blue',
-        fontSize: '10',
-        fontName: 'Tahoma',
-        indent: '10',
-        hasNumbering: true,
-        textHighlight: 'blue',
-        underline: true,
-      },
-    } as unknown as Style);
-    const mockSchema = new Schema({
-      nodes: {
-        doc: {
-          content: 'paragraph+',
-        },
-        paragraph: {
-          content: 'text*',
-          group: 'block',
-          parseDOM: [{ tag: 'p' }],
-          toDOM() {
-            return ['p', 0];
-          },
-        },
-        text: { inline: true },
-      },
-      // marks1: {
-      //     link: {
-      //         attrs: {
-      //             href: 'test_href'
-      //         }
-      //     }
-      // },
-      marks: {
-        link: {
-          attrs: {
-            test_href: {
-              default: 'test_href',
-            },
-          },
-        },
-        em: {
-          parseDOM: [
-            {
-              tag: 'i',
-            },
-            {
-              tag: 'em',
-            },
-            {
-              style: 'font-style=italic',
-            },
-          ],
-          toDOM() {
-            return ['em', 0];
-          },
-          attrs: {
-            overridden: {
-              default: false,
-            },
-          },
-        },
-        strong: {
-          parseDOM: [
-            {
-              tag: 'strong',
-            },
-            {
-              tag: 'b',
-            },
-            {
-              style: 'font-weight',
-            },
-          ],
-          toDOM() {
-            return ['strong', 0];
-          },
-          attrs: {
-            overridden: {
-              default: false,
-            },
-          },
-        },
-        underline: {
-          parseDOM: [
-            {
-              tag: 'u',
-            },
-            {
-              style: 'text-decoration-line',
-            },
-            {
-              style: 'text-decoration',
-            },
-          ],
-          toDOM() {
-            return ['u', 0];
-          },
-          attrs: {
-            overridden: {
-              default: false,
-            },
-          },
-        },
-        'mark-text-color': {
-          attrs: {
-            color: {
-              default: '',
-            },
-            overridden: {
-              default: false,
-            },
-          },
-          inline: true,
-          group: 'inline',
-          parseDOM: [
-            {
-              style: 'color',
-            },
-          ],
-          toDOM() {
-            return ['span', { color: '' }, 0];
-          },
-        },
-        'mark-text-highlight': {
-          attrs: {
-            highlightColor: {
-              default: '',
-            },
-            overridden: {
-              default: false,
-            },
-          },
-          inline: true,
-          group: 'inline',
-          parseDOM: [
-            {
-              tag: 'span[style*=background-color]',
-            },
-          ],
-          toDOM() {
-            return ['span', { highlightColor: '' }, 0];
-          },
-        },
-        'mark-font-size': {
-          attrs: {
-            pt: {
-              default: null,
-            },
-            overridden: {
-              default: false,
-            },
-          },
-          inline: true,
-          group: 'inline',
-          parseDOM: [
-            {
-              style: 'font-size',
-            },
-          ],
-          toDOM() {
-            return ['Test Mark'];
-          },
-        },
-        'mark-font-type': {
-          attrs: {
-            name: {
-              default: '',
-            },
-            overridden: {
-              default: false,
-            },
-          },
-          inline: true,
-          group: 'inline',
-          parseDOM: [
-            {
-              style: 'font-family',
-            },
-          ],
-          toDOM() {
-            return ['span', 0];
-          },
-        },
-      },
-    });
-    expect(getMarkByStyleName('test', mockSchema)).toBeDefined();
-  });
-  it('should handle getMarkByStyleName (case 2)', () => {
-    jest.spyOn(customstyles, 'getCustomStyleByName').mockReturnValue({
-      styles: {
-        hasBullet: true,
-        bulletLevel: '25CF',
-        styleLevel: 1,
-        paragraphSpacingBefore: '10',
-        paragraphSpacingAfter: '10',
-        strong: true,
-        boldNumbering: true,
-        em: true,
-        color: undefined,
-        fontSize: undefined,
-        fontName: undefined,
-        indent: '10',
-        hasNumbering: true,
-        textHighlight: undefined,
-        underline: true,
-      },
-    } as unknown as Style);
-    const mockSchema = new Schema({
-      nodes: {
-        doc: {
-          content: 'paragraph+',
-        },
-        paragraph: {
-          content: 'text*',
-          group: 'block',
-          parseDOM: [{ tag: 'p' }],
-          toDOM() {
-            return ['p', 0];
-          },
-        },
-        text: { inline: true },
-      },
-      // marks1: {
-      //     link: {
-      //         attrs: {
-      //             href: 'test_href'
-      //         }
-      //     }
-      // },
-      marks: {
-        link: {
-          attrs: {
-            test_href: {
-              default: 'test_href',
-            },
-          },
-        },
-        em: {
-          parseDOM: [
-            {
-              tag: 'i',
-            },
-            {
-              tag: 'em',
-            },
-            {
-              style: 'font-style=italic',
-            },
-          ],
-          toDOM() {
-            return ['em', 0];
-          },
-          attrs: {
-            overridden: {
-              default: false,
-            },
-          },
-        },
-        strong: {
-          parseDOM: [
-            {
-              tag: 'strong',
-            },
-            {
-              tag: 'b',
-            },
-            {
-              style: 'font-weight',
-            },
-          ],
-          toDOM() {
-            return ['strong', 0];
-          },
-          attrs: {
-            overridden: {
-              default: false,
-            },
-          },
-        },
-        underline: {
-          parseDOM: [
-            {
-              tag: 'u',
-            },
-            {
-              style: 'text-decoration-line',
-            },
-            {
-              style: 'text-decoration',
-            },
-          ],
-          toDOM() {
-            return ['u', 0];
-          },
-          attrs: {
-            overridden: {
-              default: false,
-            },
-          },
-        },
-        'mark-text-color': {
-          attrs: {
-            color: {
-              default: '',
-            },
-            overridden: {
-              default: false,
-            },
-          },
-          inline: true,
-          group: 'inline',
-          parseDOM: [
-            {
-              style: 'color',
-            },
-          ],
-          toDOM() {
-            return ['span', { color: '' }, 0];
-          },
-        },
-        'mark-text-highlight': {
-          attrs: {
-            highlightColor: {
-              default: '',
-            },
-            overridden: {
-              default: false,
-            },
-          },
-          inline: true,
-          group: 'inline',
-          parseDOM: [
-            {
-              tag: 'span[style*=background-color]',
-            },
-          ],
-          toDOM() {
-            return ['span', { highlightColor: '' }, 0];
-          },
-        },
-        'mark-font-size': {
-          attrs: {
-            pt: {
-              default: null,
-            },
-            overridden: {
-              default: false,
-            },
-          },
-          inline: true,
-          group: 'inline',
-          parseDOM: [
-            {
-              style: 'font-size',
-            },
-          ],
-          toDOM() {
-            return ['Test Mark'];
-          },
-        },
-        'mark-font-type': {
-          attrs: {
-            name: {
-              default: '',
-            },
-            overridden: {
-              default: false,
-            },
-          },
-          inline: true,
-          group: 'inline',
-          parseDOM: [
-            {
-              style: 'font-family',
-            },
-          ],
-          toDOM() {
-            return ['span', 0];
-          },
-        },
-      },
-    });
-    expect(getMarkByStyleName('test', mockSchema)).toBeDefined();
-  });
-});
 describe('getStyleLevel', () => {
   it('should handle getStyleLevel', () => {
-    expect(getStyleLevel('Normal')).toBe(1);
+    expect(getStyleLevel('None-@#$-1')).toBe(1);
   });
   it('should handle getStyleLevel when styleProp null', () => {
-    const spy = jest
+    const spy = vi
       .spyOn(customstyles, 'getCustomStyleByName')
       .mockReturnValue({} as unknown as Style);
-    expect(getStyleLevel('Normal-@#$-10')).toBe(10);
+    expect(getStyleLevel('None-@#$-10')).toBe(10);
     spy.mockReset();
   });
 
   it('should handle getStyleLevel when styleProp null (case 2)', () => {
-    const spy = jest
+    const spy = vi
       .spyOn(customstyles, 'getCustomStyleByName')
       .mockReturnValue({} as unknown as Style);
-    expect(csc.getStyleLevel('Normal-@#$-10Normal-@#$-11')).toBe(0);
+    expect(csc.getStyleLevel('None-@#$-10None-@#$-11')).toBe(0);
     spy.mockReset();
   });
 });
@@ -1119,7 +490,7 @@ describe('getStyleLevel branches', () => {
   });
 
   it('returns styleLevel when reserved none numbering is used', () => {
-    expect(csc.getStyleLevel('Normal-@#$-3')).toBe(3);
+    expect(csc.getStyleLevel('None-@#$-3')).toBe(3);
   });
 });
 
@@ -1135,8 +506,9 @@ describe('resetNodeAttrs', () => {
     const result = csc.resetNodeAttrs(attrs, customStyle);
     expect(result.indent).toBeNull();
     expect(result.lineSpacing).toBeNull();
-    expect(result.paddingBottom).toBeNull();
-    expect(result.paddingTop).toBeNull();
+    // `padding*` paragraph attrs were removed — unknown attrs pass through.
+    expect(result.paddingBottom).toBe(10);
+    expect(result.paddingTop).toBe(10);
     expect(result.styleName).toBe('NewStyle');
   });
 
@@ -1145,43 +517,6 @@ describe('resetNodeAttrs', () => {
     const result = csc.resetNodeAttrs(attrs, null);
     expect(result.styleName).toBe('');
     expect(result.indent).toBeNull();
-  });
-});
-
-describe('handleRemoveMarks', () => {
-  it('removes marks from the transform when not overridden', () => {
-    const removeMark = jest.fn().mockReturnThis();
-    const tr = { removeMark } as unknown as Transform;
-    const tasks = [
-      {
-        node: { nodeSize: 5 },
-        pos: 0,
-        mark: { type: 'em', attrs: {} },
-      },
-    ];
-    csc.handleRemoveMarks(tr, tasks);
-    expect(removeMark).toHaveBeenCalledTimes(1);
-  });
-
-  it('skips marks marked as overridden', () => {
-    const removeMark = jest.fn().mockReturnThis();
-    const tr = { removeMark } as unknown as Transform;
-    const tasks = [
-      {
-        node: { nodeSize: 5 },
-        pos: 0,
-        mark: { type: 'em', attrs: { overridden: true } },
-      },
-    ];
-    csc.handleRemoveMarks(tr, tasks);
-    expect(removeMark).not.toHaveBeenCalled();
-  });
-
-  it('does nothing for an empty tasks array', () => {
-    const removeMark = jest.fn().mockReturnThis();
-    const tr = { removeMark } as unknown as Transform;
-    csc.handleRemoveMarks(tr, []);
-    expect(removeMark).not.toHaveBeenCalled();
   });
 });
 
@@ -1203,18 +538,18 @@ describe('isStyleEnabled branches', () => {
   it('returns false when clearstyle and applied style equals RESERVED_STYLE_NONE', () => {
     const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
     const state = makeState();
-    jest
-      .spyOn(command, 'isCustomStyleApplied')
-      .mockReturnValue(RESERVED_STYLE_NONE);
+    vi.spyOn(command, 'isCustomStyleApplied').mockReturnValue(
+      RESERVED_STYLE_NONE
+    );
     expect(command.isStyleEnabled(state, {} as EditorView, 'clearstyle')).toBe(
-      true
+      false
     );
   });
 
   it('returns true for clearstyle with an applied custom style', () => {
     const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
     const state = makeState();
-    jest.spyOn(command, 'isCustomStyleApplied').mockReturnValue('CustomStyle');
+    vi.spyOn(command, 'isCustomStyleApplied').mockReturnValue('CustomStyle');
     expect(command.isStyleEnabled(state, {} as EditorView, 'clearstyle')).toBe(
       true
     );
@@ -1223,9 +558,9 @@ describe('isStyleEnabled branches', () => {
   it('returns true for non-clearstyle menu regardless of applied style', () => {
     const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
     const state = makeState();
-    jest
-      .spyOn(command, 'isCustomStyleApplied')
-      .mockReturnValue(RESERVED_STYLE_NONE);
+    vi.spyOn(command, 'isCustomStyleApplied').mockReturnValue(
+      RESERVED_STYLE_NONE
+    );
     expect(command.isStyleEnabled(state, {} as EditorView, 'somemenu')).toBe(
       true
     );
@@ -1233,81 +568,126 @@ describe('isStyleEnabled branches', () => {
 });
 
 describe('resetNumber', () => {
-  it('sets the reset attribute and dispatches', () => {
+  it('sets the reset attribute on the paragraph and dispatches', () => {
     const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
-    const state = makeState();
-    const dispatch = jest.fn();
-    const newattrs: Record<string, string> = { styleName: 'X' };
+    const state = makeResetState({ styleName: 'X' });
+    const dispatch = vi.fn();
+    const newattrs: Record<string, unknown> = { ...state.doc.nodeAt(0).attrs };
     command.resetNumber(state, dispatch, 0, newattrs);
-    expect(newattrs.reset).toBe('true');
+    expect(newattrs.reset).toBe(true);
     expect(dispatch).toHaveBeenCalled();
+    expect(dispatch.mock.calls[0][0].doc.nodeAt(0).attrs.reset).toBe(true);
+  });
+
+  it('clears the reset attribute when it is already set (toggle off)', () => {
+    const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
+    const state = makeResetState({ styleName: 'X', reset: true });
+    const dispatch = vi.fn();
+    const newattrs: Record<string, unknown> = { ...state.doc.nodeAt(0).attrs };
+    command.resetNumber(state, dispatch, 0, newattrs);
+    expect(newattrs.reset).toBeNull();
+    expect(dispatch).toHaveBeenCalled();
+    expect(dispatch.mock.calls[0][0].doc.nodeAt(0).attrs.reset).toBeNull();
+  });
+
+  it('treats a serialized "true" reset value as set (toggle off)', () => {
+    const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
+    const state = makeResetState();
+    const newattrs: Record<string, unknown> = {
+      styleName: 'X',
+      reset: 'true',
+    };
+    command.resetNumber(state, vi.fn(), 0, newattrs);
+    expect(newattrs.reset).toBeNull();
+  });
+
+  it('toggles reset back on after it was cleared', () => {
+    const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
+    const state = makeResetState();
+    const newattrs: Record<string, unknown> = {
+      styleName: 'X',
+      reset: null,
+    };
+    command.resetNumber(state, vi.fn(), 0, newattrs);
+    expect(newattrs.reset).toBe(true);
   });
 
   it('skips dispatch when no dispatch fn is supplied', () => {
     const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
-    const state = makeState();
-    const newattrs: Record<string, string> = { styleName: 'X' };
+    const state = makeResetState();
+    const newattrs: Record<string, unknown> = { ...state.doc.nodeAt(0).attrs };
     expect(() =>
       command.resetNumber(state, undefined, 0, newattrs)
     ).not.toThrow();
-    expect(newattrs.reset).toBe('true');
+    expect(newattrs.reset).toBe(true);
   });
 
   it('handles missing newattrs without throwing', () => {
     const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
-    const state = makeState();
-    const dispatch = jest.fn();
+    const state = makeResetState();
+    const dispatch = vi.fn();
     expect(() => command.resetNumber(state, dispatch, 0)).not.toThrow();
   });
 });
 
 describe('execute - reset mode and editall with ctrl key', () => {
-  it('execute returns false in reset mode', () => {
+  it('execute returns false in reset mode and toggles the paragraph reset attr', () => {
     const command = new csc.CustomStyleCommand('reset', 'Reset');
-    const state = makeState();
-    const result = command.execute(state, jest.fn());
+    const state = makeResetState();
+    const dispatch = vi.fn();
+    const result = command.execute(state, dispatch);
     expect(result).toBe(false);
+    expect(dispatch.mock.calls[0][0].doc.nodeAt(0).attrs.reset).toBe(true);
+  });
+
+  it('execute clears the reset attr when the paragraph already has it', () => {
+    const command = new csc.CustomStyleCommand('reset', 'Reset');
+    const state = makeResetState({ reset: true });
+    const dispatch = vi.fn();
+    const result = command.execute(state, dispatch);
+    expect(result).toBe(false);
+    expect(dispatch.mock.calls[0][0].doc.nodeAt(0).attrs.reset).toBeNull();
   });
 
   it('editall with ctrl key opens the JSON editor', () => {
     const command = new csc.CustomStyleCommand('editall', 'EditAll');
     const state = makeState();
-    const view = { focus: jest.fn() } as unknown as EditorView;
+    const view = { focus: vi.fn() } as unknown as EditorView;
     const event = { ctrlKey: true } as unknown as MouseEvent;
-    const jsonEditorSpy = jest.spyOn(command, 'jsonEditor');
-    command.execute(state, jest.fn(), view, event);
+    const jsonEditorSpy = vi.spyOn(command, 'jsonEditor');
+    command.execute(state, vi.fn(), view, event);
     expect(jsonEditorSpy).toHaveBeenCalled();
   });
 });
 
 describe('jsonEditor and editWindow', () => {
-  it('jsonEditor opens a popup', () => {
+  it('jsonEditor opens the host JSON editor prompt', async () => {
     const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
-    const view = { focus: jest.fn() } as unknown as EditorView;
-    expect(command._popUp).toBeNull();
-    command.jsonEditor(view);
-    expect(command._popUp).toBeDefined();
+    const view = { focus: vi.fn() } as unknown as EditorView;
+    await command.jsonEditor(view);
+    expect(mockPromptJsonEditor).toHaveBeenCalled();
   });
 
-  it('editWindow opens the custom style editor popup', () => {
+  it('editWindow opens the host style editor prompt', async () => {
     const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
     const state = makeState();
     const view = {
-      focus: jest.fn(),
-      dispatch: jest.fn(),
+      focus: vi.fn(),
+      dispatch: vi.fn(),
     } as unknown as EditorView;
-    expect(command._popUp).toBeNull();
-    command.editWindow(state, view, 0);
-    expect(command._popUp).toBeDefined();
+    await command.editWindow(state, view, 0);
+    expect(mockPromptStyleEditor).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 'create', editorView: view })
+    );
   });
 });
 
 describe('getCustomStyles', () => {
   it('does not dispatch when no style name is provided', async () => {
-    mockedCustomstyles.getStylesAsync.mockResolvedValueOnce([
+    mockedCustomstyles.getCustomStylesFromState.mockReturnValueOnce([
       { styleName: 'A', styles: {} },
     ]);
-    const dispatch = jest.fn();
+    const dispatch = vi.fn();
     const view = { state: makeState(), dispatch } as unknown as EditorView;
     const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
     command.getCustomStyles('', view);
@@ -1316,10 +696,10 @@ describe('getCustomStyles', () => {
   });
 
   it('does not dispatch when matching style is not in the result', async () => {
-    mockedCustomstyles.getStylesAsync.mockResolvedValueOnce([
+    mockedCustomstyles.getCustomStylesFromState.mockReturnValueOnce([
       { styleName: 'Other', styles: {} },
     ]);
-    const dispatch = jest.fn();
+    const dispatch = vi.fn();
     const view = { state: makeState(), dispatch } as unknown as EditorView;
     const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
     command.getCustomStyles('NotFound', view);
@@ -1329,22 +709,18 @@ describe('getCustomStyles', () => {
 });
 
 describe('createNewStyle - non-array result branch', () => {
-  it('calls addStyleToList when saveStyle returns a single object', async () => {
+  it('adds a newly created style to plugin state', async () => {
     const command = new csc.CustomStyleCommand(
       { styleName: 'NewStyle' },
       'NewStyle'
     );
     const state = makeState();
-    const dispatch = jest.fn();
+    const dispatch = vi.fn();
     const style = {
       styleName: 'NewStyle',
       styles: { hasNumbering: false, styleLevel: 0 },
       editorView: {},
     };
-
-    mockedCustomstyles.saveStyle.mockResolvedValueOnce({
-      styleName: 'NewStyle',
-    });
 
     command.createNewStyle(style, state.tr, state, dispatch, state.doc);
     await new Promise((r) => setTimeout(r, 0));
@@ -1354,9 +730,9 @@ describe('createNewStyle - non-array result branch', () => {
 
   it('does not dispatch when style has invalid hierarchy', () => {
     const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
-    const showAlertSpy = jest.spyOn(command, 'showAlert');
+    const showAlertSpy = vi.spyOn(command, 'showAlert');
     const state = makeState();
-    const dispatch = jest.fn();
+    const dispatch = vi.fn();
     mockedCustomstyles.isPreviousLevelExists.mockReturnValueOnce(false);
 
     command.createNewStyle(
@@ -1373,107 +749,6 @@ describe('createNewStyle - non-array result branch', () => {
 
     expect(showAlertSpy).toHaveBeenCalled();
     expect(dispatch).not.toHaveBeenCalled();
-  });
-});
-
-describe('removeAllMarksExceptLink', () => {
-  it('returns the transform when the doc has no marks', () => {
-    const state = makeState();
-    const tr = state.tr;
-    const result = csc.removeAllMarksExceptLink(0, state.doc.content.size, tr);
-    expect(result).toBe(tr);
-  });
-
-  it('handles undefined transform safely', () => {
-    expect(() => csc.removeAllMarksExceptLink(0, 10, undefined)).not.toThrow();
-  });
-
-  it('removes only eligible marks from document nodes', () => {
-    const removeMark = jest.fn().mockReturnThis();
-    const strongMark = { attrs: {}, type: { name: 'strong' } };
-    const linkMark = { attrs: {}, type: { name: 'link' } };
-    const overrideMark = { attrs: {}, type: { name: 'override' } };
-    const spacerMark = { attrs: {}, type: { name: 'spacer' } };
-    const tr = {
-      doc: {
-        nodesBetween: (_from: number, _to: number, cb) => {
-          cb({ marks: undefined, nodeSize: 1 }, 0);
-          cb(
-            {
-              marks: [strongMark, linkMark, overrideMark, spacerMark],
-              nodeSize: 4,
-            },
-            1
-          );
-        },
-      },
-      removeMark,
-    } as unknown as Transform;
-
-    csc.removeAllMarksExceptLink(0, 5, tr);
-
-    expect(removeMark).toHaveBeenCalledTimes(1);
-    expect(removeMark).toHaveBeenCalledWith(0, 5, strongMark.type);
-  });
-});
-
-describe('removeAllMarksExceptLinkForTableColumnCell', () => {
-  it('returns the transform when the node is null', () => {
-    const state = makeState();
-    const tr = state.tr;
-    const result = csc.removeAllMarksExceptLinkForTableColumnCell(0, null, tr);
-    expect(result).toBe(tr);
-  });
-
-  it('returns the transform when node is not a paragraph', () => {
-    const state = makeState();
-    const tr = state.tr;
-    const fakeNode = {
-      type: { name: 'heading' },
-      childCount: 0,
-    } as unknown as Node;
-    const result = csc.removeAllMarksExceptLinkForTableColumnCell(
-      0,
-      fakeNode,
-      tr
-    );
-    expect(result).toBe(tr);
-  });
-
-  it('returns the transform for a paragraph with no marked children', () => {
-    const state = makeState();
-    const node = state.doc.firstChild;
-    const tr = state.tr;
-    const result = csc.removeAllMarksExceptLinkForTableColumnCell(0, node, tr);
-    expect(result).toBeDefined();
-  });
-
-  it('removes eligible child text marks from paragraph cells', () => {
-    const removeMark = jest.fn().mockReturnThis();
-    const strongMark = { attrs: {}, type: { name: 'strong' } };
-    const linkMark = { attrs: {}, type: { name: 'link' } };
-    const overriddenMark = {
-      attrs: { overridden: true },
-      type: { name: 'em' },
-    };
-    const child = {
-      isText: true,
-      marks: [strongMark, linkMark, overriddenMark],
-      nodeSize: 3,
-    };
-    const node = {
-      child: jest.fn(() => child),
-      childCount: 1,
-      nodeSize: 5,
-      type: { name: 'paragraph' },
-      forEach: (cb: (c: unknown) => void) => cb(child),
-    } as unknown as Node;
-    const tr = { removeMark } as unknown as Transform;
-
-    csc.removeAllMarksExceptLinkForTableColumnCell(4, node, tr);
-
-    expect(removeMark).toHaveBeenCalledTimes(1);
-    expect(removeMark).toHaveBeenCalledWith(5, 8, strongMark.type);
   });
 });
 
@@ -1575,14 +850,10 @@ describe('isLevelUpdated', () => {
       styles: { styleLevel: 2 },
     } as Style);
 
-    const result = csc.isLevelUpdated(
-      makeAppliedStyleState(),
-      'AppliedStyle',
-      {
-        styleName: 'AppliedStyle',
-        styles: { hasNumbering: true, styleLevel: 2 },
-      }
-    );
+    const result = csc.isLevelUpdated(makeAppliedStyleState(), 'AppliedStyle', {
+      styleName: 'AppliedStyle',
+      styles: { hasNumbering: true, styleLevel: 2 },
+    });
 
     expect(result).toBe(false);
   });
@@ -1592,14 +863,10 @@ describe('isLevelUpdated', () => {
       styles: { styleLevel: 2 },
     } as Style);
 
-    const result = csc.isLevelUpdated(
-      makeAppliedStyleState(),
-      'AppliedStyle',
-      {
-        styleName: 'AppliedStyle',
-        styles: { hasNumbering: false, styleLevel: 2 },
-      }
-    );
+    const result = csc.isLevelUpdated(makeAppliedStyleState(), 'AppliedStyle', {
+      styleName: 'AppliedStyle',
+      styles: { hasNumbering: false, styleLevel: 2 },
+    });
 
     expect(result).toBe(true);
   });
@@ -1609,14 +876,10 @@ describe('isLevelUpdated', () => {
       styles: { styleLevel: 2 },
     } as Style);
 
-    const result = csc.isLevelUpdated(
-      makeAppliedStyleState(),
-      'AppliedStyle',
-      {
-        styleName: 'AppliedStyle',
-        styles: { hasNumbering: true },
-      }
-    );
+    const result = csc.isLevelUpdated(makeAppliedStyleState(), 'AppliedStyle', {
+      styleName: 'AppliedStyle',
+      styles: { hasNumbering: true },
+    });
 
     expect(result).toBe(true);
   });
@@ -1626,74 +889,11 @@ describe('isLevelUpdated', () => {
       styles: { styleLevel: 2 },
     } as Style);
 
-    const result = csc.isLevelUpdated(
-      makeAppliedStyleState(),
-      'AppliedStyle',
-      {
-        styleName: 'AppliedStyle',
-      }
-    );
+    const result = csc.isLevelUpdated(makeAppliedStyleState(), 'AppliedStyle', {
+      styleName: 'AppliedStyle',
+    });
 
     expect(result).toBe(true);
-  });
-});
-
-describe('applyLineStyle', () => {
-  it('returns the same transform when the node has no content', () => {
-    const state = makeState();
-    const tr = state.tr;
-    const node = {
-      content: { size: 0 },
-      attrs: { styleName: 'X' },
-    } as unknown as Node;
-    expect(csc.applyLineStyle(state, tr, node, 0)).toBe(tr);
-  });
-
-  it('returns the same transform when node has no styleName', () => {
-    const state = makeState();
-    const tr = state.tr;
-    const node = {
-      content: { size: 10 },
-      attrs: {},
-    } as unknown as Node;
-    expect(csc.applyLineStyle(state, tr, node, 0)).toBe(tr);
-  });
-
-  it('returns the same transform when style has no boldPartial', () => {
-    mockedCustomstyles.getCustomStyleByName.mockReturnValueOnce({
-      styles: { boldPartial: false },
-    } as Style);
-    const state = makeState();
-    const tr = state.tr;
-    const node = {
-      content: { size: 10 },
-      attrs: { styleName: 'X' },
-    } as unknown as Node;
-    expect(csc.applyLineStyle(state, tr, node, 0)).toBe(tr);
-  });
-
-  it('applies bold partial styling when the current node has a custom style', () => {
-    mockedCustomstyles.getCustomStyleByName.mockReturnValueOnce({
-      styles: { boldPartial: true, boldSentence: false },
-    } as Style);
-    const editorDoc = schema.node('doc', null, [
-      schema.node('paragraph', { styleName: 'X' }, schema.text('Hello world')),
-    ]);
-    const state = EditorState.create({
-      doc: editorDoc,
-      schema,
-      selection: Selection.atStart(editorDoc),
-    });
-    const tr = state.tr;
-    const node = state.doc.firstChild;
-    expect(csc.applyLineStyle(state, tr, node, 1)).toBeDefined();
-  });
-
-  it('iterates the document when node is null', () => {
-    const state = makeState();
-    const tr = state.tr;
-    const result = csc.applyLineStyle(state, tr, null, 0);
-    expect(result).toBeDefined();
   });
 });
 
@@ -1788,7 +988,7 @@ describe('manageElementsAfterSelection', () => {
       styles: { styleLevel: 1 },
     } as Style);
     const state = makeState();
-    const setNodeMarkup = jest.fn().mockReturnThis();
+    const setNodeMarkup = vi.fn().mockReturnThis();
     const tr = { ...state.tr, setNodeMarkup } as unknown as Transform;
     const firstNode = {
       attrs: { styleName: 'Level1' },
@@ -1906,23 +1106,11 @@ describe('clearCustomStyles', () => {
   });
 });
 
-describe('removeMarks', () => {
-  it('removes the mark and clears the style attribute', () => {
-    const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
-    const removeMark = jest.fn().mockReturnThis();
-    const tr = { removeMark } as unknown as Transform;
-    const node = makeState().doc.firstChild;
-    const mark = { type: { name: 'em' } };
-    command.removeMarks(mark, tr, node, 0, 5);
-    expect(removeMark).toHaveBeenCalledWith(0, 5, mark.type);
-  });
-});
-
 describe('executeClearStyle - dispatch behavior', () => {
   it('does not dispatch when the transform has no changes', () => {
     const command = new csc.CustomStyleCommand({ styleName: 'X' }, 'X');
     const state = makeState();
-    const dispatch = jest.fn();
+    const dispatch = vi.fn();
     const node = state.doc.firstChild;
 
     const result = command.executeClearStyle(
@@ -1953,24 +1141,6 @@ describe('executeClearStyle - dispatch behavior', () => {
         state.selection
       )
     ).not.toThrow();
-  });
-});
-
-describe('compareAttributes - additional cases', () => {
-  it('returns false when underline style is undefined and mark is underline', () => {
-    const mark = {
-      type: { name: 'underline' },
-      attrs: { overridden: false },
-    };
-    expect(csc.compareAttributes(mark, {})).toBe(false);
-  });
-
-  it('returns false for default unknown mark type', () => {
-    const mark = {
-      type: { name: 'unknownMark' },
-      attrs: { overridden: false },
-    };
-    expect(csc.compareAttributes(mark, { strong: true })).toBe(false);
   });
 });
 
@@ -2015,8 +1185,8 @@ describe('applyStyleForTableColumnCell', () => {
 
   it('uses overridden node attrs for align, spacing, and indent commands', () => {
     const state = makeState();
-    const setNodeMarkup = jest.fn().mockReturnThis();
-    const setSelection = jest.fn().mockReturnThis();
+    const setNodeMarkup = vi.fn().mockReturnThis();
+    const setSelection = vi.fn().mockReturnThis();
     const tr = {
       doc: state.doc,
       setNodeMarkup,
@@ -2025,15 +1195,14 @@ describe('applyStyleForTableColumnCell', () => {
     const node = {
       attrs: {
         id: null,
-        overriddenAlign: true,
-        overriddenAlignValue: 'right',
-        overriddenIndent: true,
-        overriddenIndentValue: 6,
-        overriddenLineSpacing: true,
-        overriddenLineSpacingValue: '200%',
+        align: 'right',
+        indent: 6,
+        lineSpacing: '200%',
       },
       childCount: 0,
-      forEach: (_cb: (c: unknown) => void) => { /* no children */ },
+      forEach: (_cb: (c: unknown) => void) => {
+        /* no children */
+      },
       nodeSize: 2,
       type: { name: 'paragraph' },
     } as unknown as Node;
@@ -2046,17 +1215,11 @@ describe('applyStyleForTableColumnCell', () => {
       },
     } as unknown as Style;
 
-    csc.applyStyleForTableColumnCell(
-      styleProp,
-      'OverrideStyle',
-      state,
-      tr,
-      {
-        node,
-        opt: 1,
-        startPos: 1,
-      }
-    );
+    csc.applyStyleForTableColumnCell(styleProp, 'OverrideStyle', state, tr, {
+      node,
+      opt: 1,
+      startPos: 1,
+    });
 
     expect(setNodeMarkup).toHaveBeenCalledWith(
       1,
@@ -2069,10 +1232,10 @@ describe('applyStyleForTableColumnCell', () => {
     );
   });
 
-  it('uses style attrs for paragraph spacing and level-based indent commands', () => {
+  it('clears paragraph spacing and level-based indent attrs so the style renders them', () => {
     const state = makeState();
-    const setNodeMarkup = jest.fn().mockReturnThis();
-    const setSelection = jest.fn().mockReturnThis();
+    const setNodeMarkup = vi.fn().mockReturnThis();
+    const setSelection = vi.fn().mockReturnThis();
     const tr = {
       doc: state.doc,
       setNodeMarkup,
@@ -2081,7 +1244,9 @@ describe('applyStyleForTableColumnCell', () => {
     const node = {
       attrs: { id: 'node-id' },
       childCount: 0,
-      forEach: (_cb: (c: unknown) => void) => { /* no children */ },
+      forEach: (_cb: (c: unknown) => void) => {
+        /* no children */
+      },
       nodeSize: 2,
       type: { name: 'paragraph' },
     } as unknown as Node;
@@ -2096,25 +1261,20 @@ describe('applyStyleForTableColumnCell', () => {
       },
     } as unknown as Style;
 
-    csc.applyStyleForTableColumnCell(
-      styleProp,
-      'LevelStyle',
-      state,
-      tr,
-      {
-        node,
-        opt: 1,
-        startPos: 1,
-      }
-    );
+    csc.applyStyleForTableColumnCell(styleProp, 'LevelStyle', state, tr, {
+      node,
+      opt: 1,
+      startPos: 1,
+    });
 
     expect(setNodeMarkup).toHaveBeenCalledWith(
       1,
       undefined,
       expect.objectContaining({
-        indent: 3,
-        paragraphSpacingAfter: 12,
-        paragraphSpacingBefore: 8,
+        indent: null,
+        paragraphSpacingAfter: null,
+        paragraphSpacingBefore: null,
+        styleName: 'LevelStyle',
       })
     );
   });
@@ -2196,32 +1356,6 @@ describe('applyStyleToEachNode', () => {
       'X',
       [0]
     );
-    expect(result).toBeDefined();
-  });
-});
-
-describe('addMarksToLine', () => {
-  it('returns the transform unchanged when node has no text content', () => {
-    const state = makeState();
-    const tr = state.tr;
-    const node = { descendants: () => undefined } as unknown as Node;
-    const result = csc.addMarksToLine(tr, state, node, 0, false);
-    expect(result).toBe(tr);
-  });
-
-  it('handles boldSentence true on plain text', () => {
-    const state = makeState();
-    const tr = state.tr;
-    const node = state.doc.firstChild;
-    const result = csc.addMarksToLine(tr, state, node, 0, true);
-    expect(result).toBeDefined();
-  });
-
-  it('handles boldSentence false on plain text', () => {
-    const state = makeState();
-    const tr = state.tr;
-    const node = state.doc.firstChild;
-    const result = csc.addMarksToLine(tr, state, node, 0, false);
     expect(result).toBeDefined();
   });
 });

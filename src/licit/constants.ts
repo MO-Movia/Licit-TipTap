@@ -3,12 +3,13 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorView } from 'prosemirror-view';
+import { EditorView } from '@tiptap/pm/view';
+import type { EditorRuntime } from './types';
 export type EditorViewEx = EditorView & {
   readOnly?: boolean;
   disabled?: boolean;
-  runtime?;
   placeholder?;
+  runtime?: EditorRuntime;
 };
 
 export const LAYOUT = {
@@ -26,6 +27,5 @@ export const ATTRIBUTE_LIST_STYLE_TYPE = 'data-list-style-type';
 
 export type EditorFocused = EditorView & {
   focused: boolean;
-  runtime?;
   readOnly?;
 };

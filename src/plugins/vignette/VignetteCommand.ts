@@ -3,13 +3,13 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Fragment, Schema} from 'prosemirror-model';
-import {EditorState, Transaction, TextSelection} from 'prosemirror-state';
-import {EditorView} from 'prosemirror-view';
+import {Fragment, Schema} from '@tiptap/pm/model';
+import {EditorState, Transaction, TextSelection} from '@tiptap/pm/state';
+import {EditorView} from '@tiptap/pm/view';
 import { UICommand } from '../../core';
 import {DEF_BORDER_COLOR, PARAGRAPH, TABLE, TABLE_CELL} from './Constants';
-import * as React from 'react';
-import {Transform} from 'prosemirror-transform';
+import {canNodeTypeReplaceBlockAt} from '../../utils/utils/canNodeTypeReplaceBlock';
+import {Transform} from '@tiptap/pm/transform';
 
 export class VignetteCommand extends UICommand {
   executeCustomStyleForTable(
@@ -30,6 +30,10 @@ export class VignetteCommand extends UICommand {
     dispatch?: (tr: Transaction) => void,
     view?: EditorView
   ): boolean => {
+    if (!this.__isEnabled(state, view)) {
+      return false;
+    }
+
     if (dispatch) {
       const {schema} = state;
       let {tr} = state;
@@ -46,7 +50,7 @@ export class VignetteCommand extends UICommand {
     _state: EditorState,
     _dispatch: (tr: Transform) => void,
     _view: EditorView,
-    _event: React.SyntheticEvent<Element, Event>
+    _event: Event
   ): Promise<undefined> => {
     return Promise.resolve(undefined);
   };
@@ -64,8 +68,20 @@ export class VignetteCommand extends UICommand {
     return null;
   }
 
-  __isEnabled = (_state: EditorState, _view?: EditorView): boolean => {
-    return true;
+  __isEnabled = (state: EditorState, _view?: EditorView): boolean => {
+    // The vignette is a table block; refuse when the block containing the
+    // selection lives in a parent that cannot hold it (e.g.
+    // enhanced_table_figure_notes), so insertion cannot escape that
+    // boundary via replacement fitting.
+    const table = state.schema.nodes[TABLE];
+    if (!table) {
+      return false;
+    }
+    return canNodeTypeReplaceBlockAt(
+      state.doc,
+      state.selection.from,
+      table
+    );
   };
 
   insertTable(
@@ -88,6 +104,10 @@ export class VignetteCommand extends UICommand {
     const row = nodes['tableRow'];
     const table = nodes[TABLE];
     if (!(cell && paragraph && row && table)) {
+      return tr;
+    }
+
+    if (!canNodeTypeReplaceBlockAt(tr.doc, from, table)) {
       return tr;
     }
 

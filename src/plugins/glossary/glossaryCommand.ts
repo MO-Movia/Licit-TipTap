@@ -4,10 +4,10 @@
  */
 
 import { UICommand } from '../../core';
-import type {EditorState, Transaction} from 'prosemirror-state';
-import {TextSelection} from 'prosemirror-state';
-import type {Transform} from 'prosemirror-transform';
-import type {EditorView} from 'prosemirror-view';
+import type {EditorState, Transaction} from '@tiptap/pm/state';
+import {TextSelection} from '@tiptap/pm/state';
+import type {Transform} from '@tiptap/pm/transform';
+import type {EditorView} from '@tiptap/pm/view';
 import type {
   AcronymItem,
   GlossaryItem,

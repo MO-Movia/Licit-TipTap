@@ -9,11 +9,11 @@ declare let global;
 
 describe('req function', () => {
   const mockXHR = {
-    open: jest.fn(),
-    setRequestHeader: jest.fn(),
-    send: jest.fn(),
-    abort: jest.fn(),
-    addEventListener: jest.fn((event, callback) => {
+    open: vi.fn(),
+    setRequestHeader: vi.fn(),
+    send: vi.fn(),
+    abort: vi.fn(),
+    addEventListener: vi.fn((event, callback) => {
       if (event === 'load') {
         callback();
       }
@@ -21,7 +21,7 @@ describe('req function', () => {
     status: 200,
     statusText: 'OK',
     responseText: 'Mock response',
-    getResponseHeader: jest.fn(() => 'text/html'),
+    getResponseHeader: vi.fn(() => 'text/html'),
     UNSENT: 0,
     OPENED: 1,
     HEADERS_RECEIVED: 2,
@@ -30,7 +30,9 @@ describe('req function', () => {
   };
 
   beforeAll(() => {
-    global.XMLHttpRequest = jest.fn(() => mockXHR);
+    global.XMLHttpRequest = vi.fn(function (this: object) {
+      Object.assign(this, mockXHR);
+    });
   });
 
   afterAll(() => {
@@ -134,17 +136,19 @@ describe('req function', () => {
     const method = 'GET';
 
     const mockXHR = {
-      open: jest.fn(),
-      send: jest.fn(),
-      addEventListener: jest.fn((event, callback) => {
+      open: vi.fn(),
+      send: vi.fn(),
+      addEventListener: vi.fn((event, callback) => {
         if (event === 'error') {
           callback();
         }
       }),
-      abort: jest.fn(),
+      abort: vi.fn(),
     };
 
-    global.XMLHttpRequest = jest.fn(() => mockXHR);
+    global.XMLHttpRequest = vi.fn(function (this: object) {
+      Object.assign(this, mockXHR);
+    });
 
     try {
       await expect(req({ url, method })).rejects.toThrow('Network error');

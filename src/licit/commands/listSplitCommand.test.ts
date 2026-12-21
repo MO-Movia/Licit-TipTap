@@ -3,12 +3,13 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState, Transaction } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
+import { EditorState, Transaction } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
 import ListSplitCommand from './listSplitCommand';
 import splitListItem from '../splitListItem';
 
-jest.mock('../splitListItem', () => jest.fn());
+import type { Mock } from 'vitest';
+vi.mock('../splitListItem', () => mockModule(() => vi.fn()));
 
 describe('ListSplitCommand', () => {
   let command: ListSplitCommand;
@@ -24,7 +25,9 @@ describe('ListSplitCommand', () => {
   describe('isEnabled', () => {
     it('should return true if the selection is inside a list item', () => {
       const mockState = {
-        selection: { $from: { node: jest.fn(() => ({ type: { name: 'list_item' } })) } },
+        selection: {
+          $from: { node: vi.fn(() => ({ type: { name: 'list_item' } })) },
+        },
       } as unknown as EditorState;
 
       expect(command.isEnabled(mockState)).toBe(true);
@@ -32,7 +35,9 @@ describe('ListSplitCommand', () => {
 
     it('should return false if the selection is not inside a list item', () => {
       const mockState = {
-        selection: { $from: { node: jest.fn(() => ({ type: { name: 'paragraph' } })) } },
+        selection: {
+          $from: { node: vi.fn(() => ({ type: { name: 'paragraph' } })) },
+        },
       } as unknown as EditorState;
 
       expect(command.isEnabled(mockState)).toBe(true);
@@ -41,41 +46,45 @@ describe('ListSplitCommand', () => {
 
   describe('execute', () => {
     let mockState: EditorState;
-    let mockDispatch: jest.Mock;
+    let mockDispatch: Mock;
 
     beforeEach(() => {
       mockState = {
-        tr: { setSelection: jest.fn(() => ({ tr: {} })) },
+        tr: { setSelection: vi.fn(() => ({ tr: {} })) },
         selection: {},
         schema: {},
       } as unknown as EditorState;
 
-      mockDispatch = jest.fn();
+      mockDispatch = vi.fn();
     });
 
     it('should call dispatch with a valid transaction if splitListItem changes the document', () => {
       const mockTransaction = { docChanged: true } as unknown as Transaction;
-      (splitListItem as jest.Mock).mockReturnValue(mockTransaction);
+      (splitListItem as Mock).mockReturnValue(mockTransaction);
 
       const result = command.execute(mockState, mockDispatch);
 
-      expect(splitListItem).toHaveBeenCalledWith(expect.any(Object), mockState.schema);
+      expect(splitListItem).toHaveBeenCalledWith(
+        expect.any(Object),
+        mockState.schema
+      );
       expect(mockDispatch).toHaveBeenCalledWith(mockTransaction);
       expect(result).toBe(true);
     });
 
     it('should not call dispatch if splitListItem does not change the document', () => {
       const mockTransaction = { docChanged: false } as unknown as Transaction;
-      (splitListItem as jest.Mock).mockReturnValue(mockTransaction);
+      (splitListItem as Mock).mockReturnValue(mockTransaction);
 
       const result = command.execute(mockState, mockDispatch);
 
-      expect(splitListItem).toHaveBeenCalledWith(expect.any(Object), mockState.schema);
+      expect(splitListItem).toHaveBeenCalledWith(
+        expect.any(Object),
+        mockState.schema
+      );
       expect(mockDispatch).not.toHaveBeenCalled();
       expect(result).toBe(false);
     });
-
-
   });
 
   describe('waitForUserInput', () => {
@@ -102,7 +111,12 @@ describe('ListSplitCommand', () => {
   describe('executeCustom', () => {
     it('should return the passed Transform object', () => {
       const mockTransform = {} as Transform;
-      const result = command.executeCustom({} as EditorState, mockTransform, 1, 2);
+      const result = command.executeCustom(
+        {} as EditorState,
+        mockTransform,
+        1,
+        2
+      );
       expect(result).toBe(mockTransform);
     });
   });

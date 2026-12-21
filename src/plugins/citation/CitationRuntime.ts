@@ -100,7 +100,9 @@ export class CitationRuntime {
   }
 
   isArrEmpty() {
-    return !this.citations;
+    // `citations` initializes to `[]` which is truthy — `!this.citations`
+    // was never true, so getCitationsAsync never fetched. Check length.
+    return !this.citations || this.citations.length === 0;
   }
 
   /**

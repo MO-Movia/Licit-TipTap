@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {SelectionObserver} from './SelectionObserver';
+import { SelectionObserver } from './SelectionObserver';
 
 describe('selection observer', () => {
   let selectionobserver = new SelectionObserver(() => undefined);
@@ -19,7 +19,7 @@ describe('selection observer', () => {
     selectionobserver._callback = () => undefined;
     const elem = document.createElement('div');
     selectionobserver._observables = [
-      {target: elem, selection: 1} as unknown as never,
+      { target: elem, selection: 1 } as unknown as never,
     ];
     expect(selectionobserver.observe(elem)).toBeUndefined();
   });
@@ -27,18 +27,18 @@ describe('selection observer', () => {
     selectionobserver._callback = () => undefined;
     const elem = document.createElement('div');
     selectionobserver._observables = [
-      {target: elem, selection: 1} as unknown as never,
+      { target: elem, selection: 1 } as unknown as never,
     ];
-    const spy = jest.spyOn(globalThis, 'getSelection').mockReturnValue(null);
+    const spy = vi.spyOn(globalThis, 'getSelection').mockReturnValue(null);
     expect(selectionobserver.observe(elem)).toBeUndefined();
     spy.mockReset();
   });
   it('should handle observe (case 3)', () => {
     selectionobserver._callback = () => undefined;
     const elem = document.createElement('div');
-    const spy = jest.spyOn(globalThis, 'getSelection').mockReturnValue({
+    const spy = vi.spyOn(globalThis, 'getSelection').mockReturnValue({
       rangeCount: 1,
-      getRangeAt: () => ({startContainer: elem}),
+      getRangeAt: () => ({ startContainer: elem }),
     } as unknown as Selection);
     expect(selectionobserver.observe(elem)).toBeUndefined();
     spy.mockReset();
@@ -47,7 +47,7 @@ describe('selection observer', () => {
     selectionobserver._callback = () => undefined;
     const elem = document.createElement('div');
     selectionobserver._observables = [
-      {target: elem, selection: 1} as unknown as never,
+      { target: elem, selection: 1 } as unknown as never,
     ];
 
     expect(selectionobserver._onClick()).toBeUndefined();
@@ -56,7 +56,7 @@ describe('selection observer', () => {
     selectionobserver._callback = () => undefined;
     const elem = document.createElement('div');
     selectionobserver._observables = [
-      {target: elem, selection: 1} as unknown as never,
+      { target: elem, selection: 1 } as unknown as never,
     ];
 
     expect(selectionobserver._check()).toBeUndefined();
@@ -65,7 +65,7 @@ describe('selection observer', () => {
     selectionobserver._callback = () => undefined;
     const elem = document.createElement('div');
     selectionobserver._observables = [
-      {target: elem, selection: {from: 0, to: 0}},
+      { target: elem, selection: { from: 0, to: 0 } },
     ];
 
     expect(selectionobserver._check()).toBeUndefined();
@@ -75,7 +75,7 @@ describe('selection observer', () => {
     const elem = document.createElement('div');
     //elem.addEventListener()
     selectionobserver._observables = [
-      {target: elem, selection: {from: 0, to: 0}},
+      { target: elem, selection: { from: 0, to: 0 } },
     ];
 
     expect(selectionobserver.disconnect()).toBeUndefined();

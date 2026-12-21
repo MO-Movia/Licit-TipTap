@@ -3,8 +3,8 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Transform} from 'prosemirror-transform';
-import {ImageUploadCommand} from './ImageUploadCommand';
+import { Transform } from '@tiptap/pm/transform';
+import { ImageUploadCommand } from './ImageUploadCommand';
 
 describe('ImageUploadCommand', () => {
   it('should noop executeCustom', () => {
@@ -25,8 +25,8 @@ describe('ImageUploadCommand', () => {
     const command = new ImageUploadCommand();
     expect(command.renderLabel()).toBeNull();
   });
-  it('should return ImageUploadEditor for getEditor', () => {
+  it('should resolve undefined when no host UI is registered', async () => {
     const command = new ImageUploadCommand();
-    expect(command.getEditor()).toBeDefined();
+    await expect(command.promptUserInput()).resolves.toBeUndefined();
   });
 });

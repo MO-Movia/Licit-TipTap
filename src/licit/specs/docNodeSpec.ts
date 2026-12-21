@@ -3,7 +3,9 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
+import { Node } from '@tiptap/core';
 import convertToCSSPTValue from '../convertToCSSPTValue';
+import { DOC } from '../../commands/NodeNames';
 
 export const LAYOUT = {
   US_LETTER_LANDSCAPE: 'us_letter_landscape',
@@ -14,6 +16,20 @@ export const LAYOUT = {
 
 export const ATTRIBUTE_LAYOUT = 'data-layout';
 
+/**
+ * Attribute definitions for the `doc` node. `licit.tsx` merges these onto
+ * the StarterKit `doc` node (`updateNodeAttrs`) rather than registering a
+ * second `doc` extension, so they are exported separately.
+ */
+export const DOC_NODE_ATTRIBUTES = {
+  layout: { default: null },
+  padding: { default: null },
+  width: { default: null },
+  // Ids of deleted tracked objects; maintained by the ObjectId plugin and
+  // must round-trip through document JSON.
+  deletedObjectIds: { default: [] },
+};
+
 export function getAttrs(el: HTMLElement): object {
   const attrs = {
     layout: null,
@@ -21,7 +37,7 @@ export function getAttrs(el: HTMLElement): object {
     padding: null,
   };
 
-  const {width, maxWidth, padding} = el.style || {};
+  const { width, maxWidth, padding } = el.style || {};
   const ww = convertToCSSPTValue(width) || convertToCSSPTValue(maxWidth);
   const pp = convertToCSSPTValue(padding);
   if (ww) {
@@ -51,15 +67,17 @@ export function getAttrs(el: HTMLElement): object {
   return attrs;
 }
 
-const DocNodeSpec = {
-  attrs: {
-    layout: {default: null},
-    padding: {default: null},
-    width: {default: null},
-    // Counter flags for Numbering
-    counterFlags: {default: null},
-    capcoMode: {default: null},
-  },
+// TipTap Node Definition
+const DocNode = Node.create({
+  name: DOC,
+
+  topNode: true,
+
   content: 'block+',
-};
-export default DocNodeSpec;
+
+  addAttributes() {
+    return DOC_NODE_ATTRIBUTES;
+  },
+});
+
+export default DocNode;

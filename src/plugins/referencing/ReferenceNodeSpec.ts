@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { NodeSpec } from 'prosemirror-model';
+import { NodeSpec } from '@tiptap/pm/model';
 export const REFERENCE = 'reference';
 
 export const ReferenceNodeSpec: NodeSpec = {

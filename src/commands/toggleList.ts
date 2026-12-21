@@ -5,13 +5,14 @@
 
 import {consolidateListNodes} from './consolidateListNodes';
 import {compareNumber} from './compareNumber';
-import {Fragment, Node, NodeType, Schema} from 'prosemirror-model';
-import {TextSelection, Transaction} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
+import {Fragment, Node, NodeType, Schema} from '@tiptap/pm/model';
+import {TextSelection, Transaction} from '@tiptap/pm/state';
+import {Transform} from '@tiptap/pm/transform';
 import {findParentNodeOfType} from 'prosemirror-utils';
 
 import {HEADING, LIST_ITEM, PARAGRAPH} from './NodeNames';
 import {isListNode} from './isListNode';
+import {canNodeTypeReplaceBlockAt} from '../utils/utils/canNodeTypeReplaceBlock';
 import {transformAndPreserveTextSelection} from './transformAndPreserveTextSelection';
 
 import type {SelectionMemo} from './transformAndPreserveTextSelection';
@@ -212,6 +213,19 @@ export function wrapItemsWithListInternal(
 
   if (!paragraph || !listItem) {
     return tr;
+  }
+
+  // A list may only replace blocks whose parent accepts list content.
+  // Inside a restrictive parent (e.g. enhanced_table_figure_notes),
+  // replacement fitting would move the new list outside the parent and
+  // split the surrounding structure.
+  const itemsAllowed =
+    typeof tr.doc?.resolve !== 'function' ||
+    items.every((item) =>
+      canNodeTypeReplaceBlockAt(tr.doc, item.pos, listNodeType)
+    );
+  if (!itemsAllowed) {
+    return initialTr;
   }
 
   const paragraphNodes = [];

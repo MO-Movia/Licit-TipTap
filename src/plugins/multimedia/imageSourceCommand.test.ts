@@ -3,54 +3,50 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-jest.mock('./ui/Icon', () => ({
-  __esModule: true,
-  Icon: {
-    get: jest.fn(() => null),
-  },
-}));
+vi.mock('./ui/Icon', () =>
+  mockModule(() => ({
+    __esModule: true,
+    Icon: {
+      get: vi.fn(() => null),
+    },
+  }))
+);
 
 import {
   ImageSourceCommand,
   insertImage,
   getImageSize,
 } from './ImageSourceCommand';
-import {Transform} from 'prosemirror-transform';
-import {Schema} from 'prosemirror-model';
-import {ImageLike, MultimediaPlugin} from './index';
-import {createEditor, doc, p} from 'jest-prosemirror';
-import {EditorView} from 'prosemirror-view';
-import {
-  TextSelection,
-  EditorState,
-  Transaction,
-} from 'prosemirror-state';
+import { Transform } from '@tiptap/pm/transform';
+import { Schema } from '@tiptap/pm/model';
+import { ImageLike, createMultimediaPMPlugin } from './index';
+import { createEditor, doc, p } from '../../test-utils/prosemirrorTestEnv';
+import { EditorView } from '@tiptap/pm/view';
+import { TextSelection, EditorState, Transaction } from '@tiptap/pm/state';
 import * as CursorPlaceholderPlugin from './CursorPlaceholderPlugin';
 
+import type { Mock } from 'vitest';
 // Mock the CursorPlaceholderPlugin
-jest.mock('./CursorPlaceholderPlugin', () => ({
-  showCursorPlaceholder: jest.fn((state: { tr: unknown }) => state.tr),
-  hideCursorPlaceholder: jest.fn((state: { tr: unknown }) => state.tr),
-}));
-
-// Mock createPopUp
-jest.mock('../../commands', () => ({
-  createPopUp: jest.fn(),
-}));
+vi.mock('./CursorPlaceholderPlugin', () =>
+  mockModule(() => ({
+    showCursorPlaceholder: vi.fn((state: { tr: unknown }) => state.tr),
+    hideCursorPlaceholder: vi.fn((state: { tr: unknown }) => state.tr),
+  }))
+);
 
 const mockSchema = new Schema({
   nodes: {
-    doc: {content: 'block+'},
-    paragraph: {content: 'inline*', group: 'block'},
-    text: {group: 'inline'},
+    doc: { content: 'block+' },
+    paragraph: { content: 'inline*', group: 'block' },
+    text: { group: 'inline' },
     image: {
       inline: true,
       attrs: {
-        src: {default: ''},
-        alt: {default: ''},
-        title: {default: ''},
-        width: {default: null},
-        height: {default: null},
+        src: { default: '' },
+        alt: { default: '' },
+        title: { default: '' },
+        width: { default: null },
+        height: { default: null },
       },
       group: 'inline',
       draggable: true,
@@ -80,11 +76,11 @@ const mockSchema = new Schema({
 
 describe('insertImage', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('should insert image with src only', () => {
-    const state = EditorState.create({schema: mockSchema});
+    const state = EditorState.create({ schema: mockSchema });
     const tr = state.tr as Transform;
 
     const result = insertImage(tr, mockSchema, 'test.jpg');
@@ -93,24 +89,24 @@ describe('insertImage', () => {
     expect((result as Transaction).doc.toString()).toContain('image');
   });
 
-it('should insert image with width and height', () => {
-  const state = EditorState.create({schema: mockSchema});
-  const tr = state.tr as Transform;
+  it('should insert image with width and height', () => {
+    const state = EditorState.create({ schema: mockSchema });
+    const tr = state.tr as Transform;
 
-  const result = insertImage(tr, mockSchema, 'test.jpg', 640, 480);
+    const result = insertImage(tr, mockSchema, 'test.jpg', 640, 480);
 
-  expect(result).toBeDefined();
-  const doc = (result as Transaction).doc;
-  // Image is at position 1 inside the paragraph
-  const imageNode = doc.nodeAt(1);
-  expect(imageNode).toBeDefined();
-  expect(imageNode?.type.name).toBe('image');
-  expect(imageNode?.attrs.width).toBe(640);
-  expect(imageNode?.attrs.height).toBe(480);
-});
+    expect(result).toBeDefined();
+    const doc = (result as Transaction).doc;
+    // Image is at position 1 inside the paragraph
+    const imageNode = doc.nodeAt(1);
+    expect(imageNode).toBeDefined();
+    expect(imageNode?.type.name).toBe('image');
+    expect(imageNode?.attrs.width).toBe(640);
+    expect(imageNode?.attrs.height).toBe(480);
+  });
 
   it('should not insert image when width provided without height', () => {
-    const state = EditorState.create({schema: mockSchema});
+    const state = EditorState.create({ schema: mockSchema });
     const tr = state.tr as Transform;
 
     const result = insertImage(tr, mockSchema, 'test.jpg', 640);
@@ -130,7 +126,7 @@ it('should insert image with width and height', () => {
   });
 
   it('should return transform unchanged when from !== to', () => {
-    const state = EditorState.create({schema: mockSchema});
+    const state = EditorState.create({ schema: mockSchema });
     const tr = state.tr.setSelection(
       TextSelection.create(state.doc, 0, 1)
     ) as Transform;
@@ -143,12 +139,12 @@ it('should insert image with width and height', () => {
   it('should return transform unchanged when image node not in schema', () => {
     const basicSchema = new Schema({
       nodes: {
-        doc: {content: 'paragraph+'},
-        paragraph: {content: 'text*'},
+        doc: { content: 'paragraph+' },
+        paragraph: { content: 'text*' },
         text: {},
       },
     });
-    const state = EditorState.create({schema: basicSchema});
+    const state = EditorState.create({ schema: basicSchema });
     const tr = state.tr as Transform;
 
     const result = insertImage(tr, basicSchema, 'test.jpg');
@@ -156,35 +152,35 @@ it('should insert image with width and height', () => {
     expect(result).toBe(tr);
   });
 
-it('should handle empty src', () => {
-  const state = EditorState.create({schema: mockSchema});
-  const tr = state.tr as Transform;
+  it('should handle empty src', () => {
+    const state = EditorState.create({ schema: mockSchema });
+    const tr = state.tr as Transform;
 
-  const result = insertImage(tr, mockSchema, '');
+    const result = insertImage(tr, mockSchema, '');
 
-  expect(result).toBeDefined();
-  // Image should be at position 1 (inside the paragraph)
-  const imageNode = (result as Transaction).doc.nodeAt(1);
-  expect(imageNode).toBeDefined();
-  expect(imageNode?.type.name).toBe('image');
-  expect(imageNode?.attrs.src).toBe('');
-});
-it('should set default alt and title when not provided', () => {
-  const state = EditorState.create({schema: mockSchema});
-  const tr = state.tr as Transform;
+    expect(result).toBeDefined();
+    // Image should be at position 1 (inside the paragraph)
+    const imageNode = (result as Transaction).doc.nodeAt(1);
+    expect(imageNode).toBeDefined();
+    expect(imageNode?.type.name).toBe('image');
+    expect(imageNode?.attrs.src).toBe('');
+  });
+  it('should set default alt and title when not provided', () => {
+    const state = EditorState.create({ schema: mockSchema });
+    const tr = state.tr as Transform;
 
-  const result = insertImage(tr, mockSchema, 'test.jpg');
+    const result = insertImage(tr, mockSchema, 'test.jpg');
 
-  // The image is inserted at position 0, but we need to check inside the paragraph
-  const doc = (result as Transaction).doc;
-  expect(doc.childCount).toBeGreaterThan(0);
+    // The image is inserted at position 0, but we need to check inside the paragraph
+    const doc = (result as Transaction).doc;
+    expect(doc.childCount).toBeGreaterThan(0);
 
-  // Image should be in the first paragraph at position 1
-  const imageNode = doc.nodeAt(1);
-  expect(imageNode).toBeDefined();
-  expect(imageNode?.type.name).toBe('image');
-  expect(imageNode?.attrs.src).toBe('test.jpg');
-});
+    // Image should be in the first paragraph at position 1
+    const imageNode = doc.nodeAt(1);
+    expect(imageNode).toBeDefined();
+    expect(imageNode?.type.name).toBe('image');
+    expect(imageNode?.attrs.src).toBe('test.jpg');
+  });
 });
 
 describe('getImageSize', () => {
@@ -223,7 +219,7 @@ describe('getImageSize', () => {
 
     const size = await getImageSize('https://example.com/image.jpg');
 
-    expect(size).toEqual({width: mockWidth, height: mockHeight});
+    expect(size).toEqual({ width: mockWidth, height: mockHeight });
   });
 
   it('should reject on image load error', async () => {
@@ -238,7 +234,10 @@ describe('getImageSize', () => {
       }
       set src(value: string) {
         this._src = value;
-        setTimeout(() => this.onerror && this.onerror(new Event('Failed to load')), 0);
+        setTimeout(
+          () => this.onerror && this.onerror(new Event('Failed to load')),
+          0
+        );
       }
     } as unknown as typeof Image;
 
@@ -274,10 +273,10 @@ describe('ImageSourceCommand', () => {
   let mockState: EditorState;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     command = new ImageSourceCommand();
 
-    const plugin = new MultimediaPlugin();
+    const plugin = createMultimediaPMPlugin();
     const editor = createEditor(doc(p('<cursor>')), {
       plugins: [plugin],
     });
@@ -313,8 +312,8 @@ describe('ImageSourceCommand', () => {
       expect(command.cancel()).toBeNull();
     });
 
-    it('should throw error from getEditor', () => {
-      expect(() => command.getEditor()).toThrow('Not implemented');
+    it('should throw error from promptUserInput', () => {
+      expect(() => command.promptUserInput()).toThrow('Not implemented');
     });
   });
 
@@ -322,7 +321,10 @@ describe('ImageSourceCommand', () => {
     it('should return true when selection is a cursor (from === to)', () => {
       const state = EditorState.create({
         schema: mockSchema,
-        selection: TextSelection.create(mockSchema.node('doc', null, [mockSchema.node('paragraph')]), 0),
+        selection: TextSelection.create(
+          mockSchema.node('doc', null, [mockSchema.node('paragraph')]),
+          0
+        ),
       });
 
       expect(command.isEnabled(state)).toBe(true);
@@ -332,7 +334,9 @@ describe('ImageSourceCommand', () => {
       const state = EditorState.create({
         schema: mockSchema,
         selection: TextSelection.create(
-          mockSchema.node('doc', null, [mockSchema.node('paragraph', null, [mockSchema.text('hello')])]),
+          mockSchema.node('doc', null, [
+            mockSchema.node('paragraph', null, [mockSchema.text('hello')]),
+          ]),
           0,
           2
         ),
@@ -354,7 +358,6 @@ describe('ImageSourceCommand', () => {
     });
   });
 
-
   describe('executeWithUserInput', () => {
     beforeEach(() => {
       global.Image = class {
@@ -374,8 +377,13 @@ describe('ImageSourceCommand', () => {
     });
 
     it('should insert image when valid inputs provided', async () => {
-      const dispatch = jest.fn();
-      const mockInputs:ImageLike = {src: 'https://example.com/image.jpg',height: 400, width: 300, id: '1'};
+      const dispatch = vi.fn();
+      const mockInputs: ImageLike = {
+        src: 'https://example.com/image.jpg',
+        height: 400,
+        width: 300,
+        id: '1',
+      };
 
       command.executeWithUserInput(mockState, dispatch, mockView, mockInputs);
 
@@ -385,16 +393,21 @@ describe('ImageSourceCommand', () => {
     });
 
     it('should return false immediately', () => {
-      const dispatch = jest.fn();
-      const mockInputs = {src: 'test.jpg',height: 400, width: 300, id: '1'};
+      const dispatch = vi.fn();
+      const mockInputs = { src: 'test.jpg', height: 400, width: 300, id: '1' };
 
-      const result = command.executeWithUserInput(mockState, dispatch, mockView, mockInputs);
+      const result = command.executeWithUserInput(
+        mockState,
+        dispatch,
+        mockView,
+        mockInputs
+      );
 
       expect(result).toBe(false);
     });
 
     it('should not dispatch when inputs.src is missing', () => {
-      const dispatch = jest.fn();
+      const dispatch = vi.fn();
       const mockInputs = {} as ImageLike;
 
       command.executeWithUserInput(mockState, dispatch, mockView, mockInputs);
@@ -403,7 +416,12 @@ describe('ImageSourceCommand', () => {
     });
 
     it('should not dispatch when dispatch is null', () => {
-      const mockInputs:ImageLike = {src: 'test.jpg',height: 400, width: 300, id: '1'};
+      const mockInputs: ImageLike = {
+        src: 'test.jpg',
+        height: 400,
+        width: 300,
+        id: '1',
+      };
 
       const result = command.executeWithUserInput(
         mockState,
@@ -417,9 +435,15 @@ describe('ImageSourceCommand', () => {
     });
 
     it('should call hideCursorPlaceholder when view exists', async () => {
-      const dispatch = jest.fn();
-      const mockInputs:ImageLike = {src: 'test.jpg',height: 400, width: 300, id: '1'};
-      const mockHideCursor = CursorPlaceholderPlugin.hideCursorPlaceholder as jest.Mock;
+      const dispatch = vi.fn();
+      const mockInputs: ImageLike = {
+        src: 'test.jpg',
+        height: 400,
+        width: 300,
+        id: '1',
+      };
+      const mockHideCursor =
+        CursorPlaceholderPlugin.hideCursorPlaceholder as Mock;
 
       command.executeWithUserInput(mockState, dispatch, mockView, mockInputs);
 
@@ -428,8 +452,13 @@ describe('ImageSourceCommand', () => {
     });
 
     it('should handle missing view gracefully', async () => {
-      const dispatch = jest.fn();
-      const mockInputs:ImageLike = {src: 'test.jpg',height: 400, width: 300, id: '1'};
+      const dispatch = vi.fn();
+      const mockInputs: ImageLike = {
+        src: 'test.jpg',
+        height: 400,
+        width: 300,
+        id: '1',
+      };
 
       command.executeWithUserInput(mockState, dispatch, null, mockInputs);
 
@@ -438,12 +467,25 @@ describe('ImageSourceCommand', () => {
     });
 
     it('should call view.focus after insertion', async () => {
-      const dispatch = jest.fn();
-      const mockFocus = jest.fn();
-      const viewWithFocus = {...mockView, focus: mockFocus} as unknown as EditorView;
-      const mockInputs:ImageLike = {src: 'test.jpg',height: 400, width: 300, id: '1'};
+      const dispatch = vi.fn();
+      const mockFocus = vi.fn();
+      const viewWithFocus = {
+        ...mockView,
+        focus: mockFocus,
+      } as unknown as EditorView;
+      const mockInputs: ImageLike = {
+        src: 'test.jpg',
+        height: 400,
+        width: 300,
+        id: '1',
+      };
 
-      command.executeWithUserInput(mockState, dispatch, viewWithFocus, mockInputs);
+      command.executeWithUserInput(
+        mockState,
+        dispatch,
+        viewWithFocus,
+        mockInputs
+      );
 
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(mockFocus).toHaveBeenCalled();
@@ -468,8 +510,13 @@ describe('ImageSourceCommand', () => {
         }
       } as unknown as typeof Image;
 
-      const dispatch = jest.fn();
-      const mockInputs:ImageLike = {src: 'sized-image.jpg',height: 400, width: 300, id: '1'};
+      const dispatch = vi.fn();
+      const mockInputs: ImageLike = {
+        src: 'sized-image.jpg',
+        height: 400,
+        width: 300,
+        id: '1',
+      };
 
       command.executeWithUserInput(mockState, dispatch, mockView, mockInputs);
 
@@ -480,5 +527,4 @@ describe('ImageSourceCommand', () => {
       expect(dispatchedTr).toBeDefined();
     });
   });
-
 });

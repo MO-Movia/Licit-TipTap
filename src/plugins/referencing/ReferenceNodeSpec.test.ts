@@ -3,7 +3,7 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { p } from 'jest-prosemirror';
+import { p } from '../../test-utils/prosemirrorTestEnv';
 import { ReferenceNodeSpec, REFERENCE } from './ReferenceNodeSpec';
 describe('ReferenceNodeSpec', () => {
   it('toDOM should return the correct DOM representation', () => {

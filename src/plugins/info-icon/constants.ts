@@ -3,8 +3,8 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Node } from 'prosemirror-model';
-import { Transform } from 'prosemirror-transform';
+import { Node } from '@tiptap/pm/model';
+import { Transform } from '@tiptap/pm/transform';
 export const INFO_ICON = 'infoicon';
 export const MARKFROM = 'markFrom';
 export const PARAGRAPH = 'paragraph';

@@ -3,19 +3,19 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Schema} from 'prosemirror-model';
-import {schema} from 'prosemirror-test-builder';
-import {TableCellNodeSpec} from './TableCellNodeSpec';
+import { Schema } from '@tiptap/pm/model';
+import { schema } from 'prosemirror-test-builder';
+import { TableCellNodeSpec } from './TableCellNodeSpec';
 
 describe('TableCellNodeSpec', () => {
   const extendedSchema = new Schema({
     nodes: schema.spec.nodes.addToEnd('table_cell', {
       attrs: {
-        colspan: {default: 1},
-        rowspan: {default: 1},
-        style: {default: ''},
-        vAlign: {default: 'top'},
-        fullSize: {default: 0},
+        colspan: { default: 1 },
+        rowspan: { default: 1 },
+        style: { default: '' },
+        vAlign: { default: 'top' },
+        fullSize: { default: 0 },
       },
       content: 'inline*',
       tableRole: 'cell',
@@ -52,8 +52,8 @@ describe('TableCellNodeSpec', () => {
   };
 
   it('adds fullSize and vAlign attributes to table cells', () => {
-    expect(tableCellNodeSpec.attrs.fullSize).toEqual({default: 0});
-    expect(tableCellNodeSpec.attrs.vAlign).toEqual({default: 'top'});
+    expect(tableCellNodeSpec.attrs.fullSize).toEqual({ default: 0 });
+    expect(tableCellNodeSpec.attrs.vAlign).toEqual({ default: 'top' });
   });
 
   it('parses fullSize and vAlign attributes from DOM', () => {
@@ -83,7 +83,7 @@ describe('TableCellNodeSpec', () => {
     'border-top-color: #ff0000',
     'border-bottom-color: #ff0000',
   ])('separates vertical-align from an unterminated %s style', (style) => {
-    const dom = serializeCell({style, vAlign: 'top'});
+    const dom = serializeCell({ style, vAlign: 'top' });
 
     expect(dom[1].style).toBe(`${style};vertical-align: top;`);
   });
@@ -135,7 +135,7 @@ describe('TableCellNodeSpec', () => {
   it.each(['top', 'middle', 'bottom'])(
     'preserves %s vertical alignment for full-size cells',
     (vAlign) => {
-      const dom = serializeCell({fullSize: 1, style: '', vAlign});
+      const dom = serializeCell({ fullSize: 1, style: '', vAlign });
 
       expect(dom[1]).toMatchObject({
         fullSize: 1,
@@ -147,7 +147,7 @@ describe('TableCellNodeSpec', () => {
   );
 
   it('falls back to top for an unsupported vertical alignment', () => {
-    const dom = serializeCell({vAlign: 'any'});
+    const dom = serializeCell({ vAlign: 'any' });
 
     expect(dom[1]).toMatchObject({
       style: 'vertical-align: top;',

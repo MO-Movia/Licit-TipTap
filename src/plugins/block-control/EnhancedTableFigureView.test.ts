@@ -4,33 +4,45 @@
  */
 
 import { EnhancedTableFigureView } from './EnhancedTableFigureView';
-import { Node as ProseMirrorNode } from 'prosemirror-model';
-import { TextSelection } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
+import { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { TextSelection } from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
 import * as EnhancedTableCommands from './EnhancedTableCommands';
-import * as commandHelpers from '../../commands';
 
+import type { Mock } from 'vitest';
 // Mock dependencies
-jest.mock('prosemirror-model');
-jest.mock('prosemirror-view');
-jest.mock('prosemirror-state');
-jest.mock('./EnhancedTableCommands');
-jest.mock('../../commands');
-jest.mock('./ui/Icon', () => ({
-  __esModule: true,
-  Icon: {
-    get: jest.fn(() => null),
-  },
-}));
-jest.mock('./ui/ImageInlineEditor', () => ({
-  __esModule: true,
-  ImageInlineEditor: jest.fn(() => null),
-}));
+vi.mock('@tiptap/pm/model');
+vi.mock('@tiptap/pm/view');
+vi.mock('@tiptap/pm/state');
+vi.mock('./EnhancedTableCommands');
+vi.mock('../../commands');
+
+const mockOpenMenu = vi.fn((_req?: unknown) => ({ close: vi.fn() }));
+const mockPromptImageCrop = vi.fn((_req?: unknown) =>
+  Promise.resolve(undefined)
+);
+const mockPromptImageSizeFit = vi.fn((_req?: unknown) =>
+  Promise.resolve(undefined)
+);
+const mockAttachNodeHandle = vi.fn((_req?: unknown) => ({ close: vi.fn() }));
+const mockAttachResizeBox = vi.fn((_req?: unknown) => ({ close: vi.fn() }));
+
+vi.mock('../../licit/uiHost', () =>
+  mockModule(() => ({
+    getUiHost: () => ({
+      openMenu: mockOpenMenu,
+      promptImageCrop: mockPromptImageCrop,
+      promptImageSizeFit: mockPromptImageSizeFit,
+      attachNodeHandle: mockAttachNodeHandle,
+      attachResizeBox: mockAttachResizeBox,
+    }),
+  }))
+);
 
 describe('EnhancedTableFigureView', () => {
   let mockNode: ProseMirrorNode;
   let mockView: EditorView;
-  let mockGetPos: jest.Mock;
+  let mockGetPos: Mock;
   let view: EnhancedTableFigureView;
 
   const createNode = (
@@ -68,7 +80,9 @@ describe('EnhancedTableFigureView', () => {
 
   beforeEach(() => {
     // Reset all mocks
-    jest.clearAllMocks();
+    vi.clearAllMocks();
+    mockPromptImageCrop.mockResolvedValue(undefined);
+    mockPromptImageSizeFit.mockResolvedValue(undefined);
 
     // Setup mock node
     mockNode = {
@@ -80,28 +94,28 @@ describe('EnhancedTableFigureView', () => {
       type: {
         name: 'enhanced_table_figure',
       },
-      forEach: jest.fn(),
+      forEach: vi.fn(),
     } as unknown as ProseMirrorNode;
 
     // Setup mock view
     mockView = {
       state: {
         tr: {},
-        schema: {nodes: {landscape_section: {}}},
+        schema: { nodes: { landscape_section: {} } },
         selection: {},
         doc: {},
       },
-      dispatch: jest.fn(),
+      dispatch: vi.fn(),
     } as unknown as EditorView;
 
-    mockGetPos = jest.fn().mockReturnValue(10);
+    mockGetPos = vi.fn().mockReturnValue(10);
 
     // Create instance
     view = new EnhancedTableFigureView(mockNode, mockView, mockGetPos);
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   describe('constructor', () => {
@@ -119,8 +133,11 @@ describe('EnhancedTableFigureView', () => {
       expect(view.contentDOM.className).toBe('enhanced-table-figure-content');
 
       expect(view.selectHandle).toBeDefined();
-      expect(view.selectHandle.getAttribute('aria-label')).toBe(
-        'Enhanced content options'
+      expect(mockAttachNodeHandle).toHaveBeenCalledWith(
+        expect.objectContaining({
+          container: view.selectHandle,
+          label: 'Enhanced content options',
+        })
       );
     });
 
@@ -210,14 +227,16 @@ describe('EnhancedTableFigureView', () => {
 
       expect(view.dom.classList.contains('landscape')).toBe(true);
       expect(view.dom.classList.contains('maximized')).toBe(true);
-      expect(view.dom.classList.contains('ProseMirror-selectednode')).toBe(true);
+      expect(view.dom.classList.contains('ProseMirror-selectednode')).toBe(
+        true
+      );
       expect(view.dom.dataset.maximized).toBe('true');
     });
   });
 
   describe('node actions', () => {
     it('should dispatch resize attrs on resize end', () => {
-      const setNodeMarkup = jest.fn().mockReturnValue('resize-tr');
+      const setNodeMarkup = vi.fn().mockReturnValue('resize-tr');
       mockView.state = {
         ...mockView.state,
         tr: { setNodeMarkup },
@@ -237,8 +256,8 @@ describe('EnhancedTableFigureView', () => {
       const paragraph = { type: 'paragraph' };
       const tr = {
         doc: {},
-        insert: jest.fn().mockReturnThis(),
-        setSelection: jest.fn().mockReturnThis(),
+        insert: vi.fn().mockReturnThis(),
+        setSelection: vi.fn().mockReturnThis(),
       };
       mockNode = {
         ...mockNode,
@@ -251,15 +270,15 @@ describe('EnhancedTableFigureView', () => {
         schema: {
           nodes: {
             paragraph: {
-              create: jest.fn().mockReturnValue(paragraph),
+              create: vi.fn().mockReturnValue(paragraph),
             },
           },
         },
       } as unknown as EditorView['state'];
-      (TextSelection.create as jest.Mock).mockReturnValue('text-selection');
+      (TextSelection.create as Mock).mockReturnValue('text-selection');
 
-      getMenuItem('insert-above')?.action();
-      getMenuItem('insert-below')?.action();
+      getMenuItem('insert-above')?.onClick?.();
+      getMenuItem('insert-below')?.onClick?.();
 
       expect(tr.insert).toHaveBeenNthCalledWith(1, 10, paragraph);
       expect(tr.insert).toHaveBeenNthCalledWith(2, 18, paragraph);
@@ -269,7 +288,7 @@ describe('EnhancedTableFigureView', () => {
 
     it('should dispatch add notes and delete actions', () => {
       const tr = {
-        delete: jest.fn().mockReturnValue('delete-tr'),
+        delete: vi.fn().mockReturnValue('delete-tr'),
       };
       mockNode = {
         ...mockNode,
@@ -281,12 +300,12 @@ describe('EnhancedTableFigureView', () => {
         tr,
         schema: { nodes: {} },
       } as unknown as EditorView['state'];
-      jest
-        .spyOn(EnhancedTableCommands, 'addNotesCommand')
-        .mockReturnValue('notes-tr' as never);
+      vi.spyOn(EnhancedTableCommands, 'addNotesCommand').mockReturnValue(
+        'notes-tr' as never
+      );
 
-      getMenuItem('add-notes')?.action();
-      getMenuItem('delete')?.action();
+      getMenuItem('add-notes')?.onClick?.();
+      getMenuItem('delete')?.onClick?.();
 
       expect(EnhancedTableCommands.addNotesCommand).toHaveBeenCalledWith(
         tr,
@@ -303,7 +322,7 @@ describe('EnhancedTableFigureView', () => {
       const notes = createNode('enhanced_table_figure_notes');
       const capco = createNode('enhanced_table_figure_capco');
       const tr = {
-        delete: jest.fn().mockReturnValue('delete-notes-tr'),
+        delete: vi.fn().mockReturnValue('delete-notes-tr'),
       };
       view.node = createFigureNode({ figureType: 'figure' }, [
         body,
@@ -315,7 +334,7 @@ describe('EnhancedTableFigureView', () => {
         tr,
       } as unknown as EditorView['state'];
 
-      getMenuItem('delete-notes')?.action();
+      getMenuItem('delete-notes')?.onClick?.();
 
       expect(tr.delete).toHaveBeenCalledWith(13, 15);
       expect(mockView.dispatch).toHaveBeenCalledWith('delete-notes-tr');
@@ -323,7 +342,7 @@ describe('EnhancedTableFigureView', () => {
 
     it('should skip deleting notes when no notes child exists', () => {
       const tr = {
-        delete: jest.fn().mockReturnValue('delete-notes-tr'),
+        delete: vi.fn().mockReturnValue('delete-notes-tr'),
       };
       view.node = createFigureNode({ figureType: 'figure' }, [
         createNode('enhanced_table_figure_body'),
@@ -333,7 +352,7 @@ describe('EnhancedTableFigureView', () => {
         tr,
       } as unknown as EditorView['state'];
 
-      getMenuItem('delete-notes')?.action();
+      getMenuItem('delete-notes')?.onClick?.();
 
       expect(tr.delete).not.toHaveBeenCalled();
       expect(mockView.dispatch).not.toHaveBeenCalled();
@@ -342,7 +361,7 @@ describe('EnhancedTableFigureView', () => {
 
   describe('updateNotesTrigger', () => {
     it('should remain a no-op compatibility shim', () => {
-      (mockNode.forEach as jest.Mock).mockImplementation(() => undefined); // Simulate no notes
+      (mockNode.forEach as Mock).mockImplementation(() => undefined); // Simulate no notes
       expect(view.updateNotesTrigger()).toBeUndefined();
     });
   });
@@ -367,29 +386,32 @@ describe('EnhancedTableFigureView', () => {
   describe('selection handling', () => {
     it('should add selected class on selectNode', () => {
       view.selectNode();
-      expect(view.dom.classList.contains('ProseMirror-selectednode')).toBe(true);
+      expect(view.dom.classList.contains('ProseMirror-selectednode')).toBe(
+        true
+      );
       expect(view.dom.getAttribute('data-active')).toBe('true');
     });
 
     it('should remove selected class on deselectNode', () => {
       view.selectNode();
       view.deselectNode();
-      expect(view.dom.classList.contains('ProseMirror-selectednode')).toBe(false);
+      expect(view.dom.classList.contains('ProseMirror-selectednode')).toBe(
+        false
+      );
       expect(view.dom.getAttribute('data-active')).toBeDefined();
     });
   });
 
   describe('destroy', () => {
-    it('should close open menu and crop editor on destroy', () => {
-      const menu = { close: jest.fn() };
-      const cropEditor = { close: jest.fn() };
-      view._menu = menu as unknown as EnhancedTableFigureView['_menu'];
-      view._cropEditor =
-        cropEditor as unknown as EnhancedTableFigureView['_cropEditor'];
+    it('should close open menu and handle on destroy', () => {
+      const menu = { close: vi.fn() };
+      view._menu = menu;
 
       view.destroy();
       expect(menu.close).toHaveBeenCalled();
-      expect(cropEditor.close).toHaveBeenCalled();
+      expect(view._cropEditorOpen).toBe(false);
+      expect(view._sizeEditorOpen).toBe(false);
+      expect(view._handleUi).toBeNull();
     });
   });
 
@@ -423,41 +445,29 @@ describe('EnhancedTableFigureView', () => {
   });
 
   describe('menu handling', () => {
-    it('should open the block menu and clear it on popup close', () => {
-      const close = jest.fn();
-      const createPopUp = jest
-        .spyOn(commandHelpers, 'createPopUp')
-        .mockReturnValue({ close } as never);
-      const frameBody = document.createElement('div');
-      frameBody.className = 'czi-editor-frame-body';
-      frameBody.appendChild(view.dom);
-      document.body.appendChild(frameBody);
+    it('should open the block menu and clear it on close', () => {
+      const anchor = document.createElement('span');
+      view['handleMenuClick'](anchor);
 
-      view.selectHandle.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-
-      expect(createPopUp).toHaveBeenCalledWith(
-        expect.any(Function),
+      expect(mockOpenMenu).toHaveBeenCalledWith(
         expect.objectContaining({
+          anchor,
           items: expect.any(Array),
-        }),
-        expect.objectContaining({
-          anchor: view.selectHandle,
-          autoDismiss: true,
-          container: frameBody,
         })
       );
 
-      const options = createPopUp.mock.calls[0][2] as { onClose: () => void };
-      options.onClose();
+      const request = mockOpenMenu.mock.calls[0][0] as {
+        onClose: () => void;
+      };
+      request.onClose();
       expect(view._menu).toBeUndefined();
-      frameBody.remove();
     });
 
-    it('should close an already open menu when handle is clicked again', () => {
-      const close = jest.fn();
-      view._menu = { close } as unknown as EnhancedTableFigureView['_menu'];
+    it('should close an already open menu when handle is triggered again', () => {
+      const close = vi.fn();
+      view._menu = { close };
 
-      view.selectHandle.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      view['handleMenuClick'](document.createElement('span'));
 
       expect(close).toHaveBeenCalledWith(undefined);
       expect(view._menu).toBeUndefined();
@@ -466,7 +476,7 @@ describe('EnhancedTableFigureView', () => {
 
   describe('menu items', () => {
     it('should expose table actions without image-only actions for table figures', () => {
-      const items = view['getMenuItems']().filter((item) => !item.hidden);
+      const items = view['getMenuItems']();
       const ids = items.map((item) => item.id);
 
       expect(ids).toEqual([
@@ -484,20 +494,20 @@ describe('EnhancedTableFigureView', () => {
       const wrapper = createNode('enhanced_table_figure_image', {}, [image]);
       view.node = createFigureNode({ figureType: 'figure' }, [wrapper]);
       mockView.state.doc = {
-        nodeAt: jest.fn().mockReturnValue(image),
+        nodeAt: vi.fn().mockReturnValue(image),
       } as unknown as EditorView['state']['doc'];
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
-        value: { read: jest.fn() },
+        value: { read: vi.fn() },
       });
 
       const items = view['getMenuItems']();
 
-      expect(items.find((item) => item.id === 'crop')?.hidden).toBe(false);
+      expect(items.find((item) => item.id === 'crop')).toBeDefined();
       expect(items.find((item) => item.id === 'crop')?.disabled).toBe(false);
-      expect(items.find((item) => item.id === 'paste-clipboard')?.disabled).toBe(
-        false
-      );
+      expect(
+        items.find((item) => item.id === 'paste-clipboard')?.disabled
+      ).toBe(false);
     });
 
     it('should hide add notes when notes already exist', () => {
@@ -505,7 +515,7 @@ describe('EnhancedTableFigureView', () => {
         createNode('enhanced_table_figure_notes'),
       ]);
 
-      expect(getMenuItem('add-notes')?.hidden).toBe(true);
+      expect(getMenuItem('add-notes')).toBeUndefined();
     });
 
     it('should show delete notes only when notes exist', () => {
@@ -513,27 +523,29 @@ describe('EnhancedTableFigureView', () => {
         createNode('paragraph'),
       ]);
 
-      expect(getMenuItem('delete-notes')?.hidden).toBe(true);
+      expect(getMenuItem('delete-notes')).toBeUndefined();
 
       view.node = createFigureNode({ figureType: 'figure' }, [
         createNode('enhanced_table_figure_notes'),
       ]);
 
-      expect(getMenuItem('delete-notes')?.hidden).toBe(false);
+      expect(getMenuItem('delete-notes')).toBeDefined();
     });
 
     it('shows one conversion action based on landscape ancestry', () => {
-      jest
-        .spyOn(EnhancedTableCommands, 'isEnhancedTableFigureInLandscape')
-        .mockReturnValue(false);
+      vi.spyOn(
+        EnhancedTableCommands,
+        'isEnhancedTableFigureInLandscape'
+      ).mockReturnValue(false);
       expect(getMenuItem('convert-to-landscape')?.label).toBe(
         'Convert To Landscape'
       );
       expect(getMenuItem('convert-to-portrait')).toBeUndefined();
 
-      jest
-        .spyOn(EnhancedTableCommands, 'isEnhancedTableFigureInLandscape')
-        .mockReturnValue(true);
+      vi.spyOn(
+        EnhancedTableCommands,
+        'isEnhancedTableFigureInLandscape'
+      ).mockReturnValue(true);
       expect(getMenuItem('convert-to-landscape')).toBeUndefined();
       expect(getMenuItem('convert-to-portrait')?.label).toBe(
         'Convert To Portrait'
@@ -541,26 +553,28 @@ describe('EnhancedTableFigureView', () => {
     });
 
     it('dispatches landscape and portrait conversion transactions', () => {
-      const landscapeTr = {steps: [{}]};
-      const portraitTr = {steps: [{}]};
-      const ancestry = jest
+      const landscapeTr = { steps: [{}] };
+      const portraitTr = { steps: [{}] };
+      const ancestry = vi
         .spyOn(EnhancedTableCommands, 'isEnhancedTableFigureInLandscape')
         .mockReturnValue(false);
-      jest
-        .spyOn(EnhancedTableCommands, 'convertEnhancedTableFigureToLandscape')
-        .mockReturnValue(landscapeTr as never);
-      jest
-        .spyOn(EnhancedTableCommands, 'convertEnhancedTableFigureToPortrait')
-        .mockReturnValue(portraitTr as never);
+      vi.spyOn(
+        EnhancedTableCommands,
+        'convertEnhancedTableFigureToLandscape'
+      ).mockReturnValue(landscapeTr as never);
+      vi.spyOn(
+        EnhancedTableCommands,
+        'convertEnhancedTableFigureToPortrait'
+      ).mockReturnValue(portraitTr as never);
 
-      getMenuItem('convert-to-landscape')?.action();
+      getMenuItem('convert-to-landscape')?.onClick?.();
       expect(
         EnhancedTableCommands.convertEnhancedTableFigureToLandscape
       ).toHaveBeenCalledWith(mockView.state.tr, mockView.state.schema, 10);
       expect(mockView.dispatch).toHaveBeenCalledWith(landscapeTr);
 
       ancestry.mockReturnValue(true);
-      getMenuItem('convert-to-portrait')?.action();
+      getMenuItem('convert-to-portrait')?.onClick?.();
       expect(
         EnhancedTableCommands.convertEnhancedTableFigureToPortrait
       ).toHaveBeenCalledWith(mockView.state.tr, 10);
@@ -592,7 +606,7 @@ describe('EnhancedTableFigureView', () => {
       const wrapper = createNode('enhanced_table_figure_image', {}, [image]);
       view.node = createFigureNode({ figureType: 'figure' }, [wrapper]);
       mockView.state.doc = {
-        nodeAt: jest.fn().mockReturnValue(image),
+        nodeAt: vi.fn().mockReturnValue(image),
       } as unknown as EditorView['state']['doc'];
       return { image };
     };
@@ -601,35 +615,28 @@ describe('EnhancedTableFigureView', () => {
       mockView.state = {
         ...mockView.state,
         tr: {
-          setNodeMarkup: jest.fn().mockReturnValue('image-tr'),
+          setNodeMarkup: vi.fn().mockReturnValue('image-tr'),
         },
       } as unknown as EditorView['state'];
     });
 
-    it('should open crop popup and handle confirm, cancel, and close callbacks', () => {
+    it('should prompt for crop and apply confirmed crop data', async () => {
       setupImageFigure({ src: 'data:image/png;base64,a', crop: 'old' });
-      const cropEditor = { close: jest.fn() };
-      const createPopUp = jest
-        .spyOn(commandHelpers, 'createPopUp')
-        .mockReturnValue(cropEditor as never);
+      mockPromptImageCrop.mockResolvedValue({ left: 1 });
       mockView.state.doc = {
-        nodeAt: jest.fn().mockReturnValue({
+        nodeAt: vi.fn().mockReturnValue({
           attrs: { src: 'data:image/png;base64,a', crop: 'old' },
           type: { name: 'image' },
         }),
       } as unknown as EditorView['state']['doc'];
 
-      getMenuItem('crop')?.action();
+      getMenuItem('crop')?.onClick?.();
+      await Promise.resolve();
+      await Promise.resolve();
 
-      const props = createPopUp.mock.calls[0][1] as {
-        onConfirm: (cropData: unknown) => void;
-        onCancel: () => void;
-      };
-      const options = createPopUp.mock.calls[0][2] as { onClose: () => void };
-      props.onConfirm({ left: 1 });
-      props.onCancel();
-      options.onClose();
-
+      expect(mockPromptImageCrop).toHaveBeenCalledWith(
+        expect.objectContaining({ src: 'data:image/png;base64,a' })
+      );
       expect(mockView.state.tr.setNodeMarkup).toHaveBeenCalledWith(
         12,
         undefined,
@@ -639,45 +646,44 @@ describe('EnhancedTableFigureView', () => {
           cropData: { left: 1 },
         }
       );
-      expect(cropEditor.close).toHaveBeenCalledWith({ left: 1 });
-      expect(cropEditor.close).toHaveBeenCalledWith(null);
-      expect(view._cropEditor).toBeUndefined();
+      expect(view._cropEditorOpen).toBe(false);
       expect(mockView.dispatch).toHaveBeenCalledWith('image-tr');
     });
 
-    it('should skip crop popup when image has no src', () => {
+    it('should skip crop prompt when image has no src', () => {
       setupImageFigure({});
-      const createPopUp = jest.spyOn(commandHelpers, 'createPopUp');
       mockView.state.doc = {
-        nodeAt: jest.fn().mockReturnValue({ attrs: {}, type: { name: 'image' } }),
+        nodeAt: vi.fn().mockReturnValue({ attrs: {}, type: { name: 'image' } }),
       } as unknown as EditorView['state']['doc'];
 
-      getMenuItem('crop')?.action();
+      getMenuItem('crop')?.onClick?.();
 
-      expect(createPopUp).not.toHaveBeenCalled();
+      expect(mockPromptImageCrop).not.toHaveBeenCalled();
     });
 
-    it('should skip crop popup when no image path exists', () => {
+    it('should skip crop prompt when no image path exists', () => {
       view.node = createFigureNode({ figureType: 'figure' }, [
         createNode('paragraph'),
       ]);
-      const createPopUp = jest.spyOn(commandHelpers, 'createPopUp');
 
-      getMenuItem('crop')?.action();
+      getMenuItem('crop')?.onClick?.();
 
-      expect(createPopUp).not.toHaveBeenCalled();
+      expect(mockPromptImageCrop).not.toHaveBeenCalled();
     });
 
     it('should reset crop data when an image exists', () => {
-      setupImageFigure({ src: 'data:image/png;base64,a', cropData: { left: 1 } });
+      setupImageFigure({
+        src: 'data:image/png;base64,a',
+        cropData: { left: 1 },
+      });
       mockView.state.doc = {
-        nodeAt: jest.fn().mockReturnValue({
+        nodeAt: vi.fn().mockReturnValue({
           attrs: { src: 'data:image/png;base64,a', cropData: { left: 1 } },
           type: { name: 'image' },
         }),
       } as unknown as EditorView['state']['doc'];
 
-      getMenuItem('reset-crop')?.action();
+      getMenuItem('reset-crop')?.onClick?.();
 
       expect(mockView.state.tr.setNodeMarkup).toHaveBeenCalledWith(
         12,
@@ -696,14 +702,14 @@ describe('EnhancedTableFigureView', () => {
         createNode('paragraph'),
       ]);
 
-      getMenuItem('reset-crop')?.action();
+      getMenuItem('reset-crop')?.onClick?.();
 
       expect(mockView.state.tr.setNodeMarkup).not.toHaveBeenCalled();
     });
 
     it('should skip updating image attrs when the image node is missing', () => {
       mockView.state.doc = {
-        nodeAt: jest.fn().mockReturnValue(null),
+        nodeAt: vi.fn().mockReturnValue(null),
       } as unknown as EditorView['state']['doc'];
 
       view['updateImageAttrs'](99, { src: 'missing' });
@@ -720,35 +726,37 @@ describe('EnhancedTableFigureView', () => {
         configurable: true,
         value: [file],
       });
-      jest.spyOn(input, 'click').mockImplementation(() => undefined);
+      vi.spyOn(input, 'click').mockImplementation(() => undefined);
       const createElement: typeof document.createElement =
         document.createElement.bind(document);
-      jest
-        .spyOn(document, 'createElement')
-        .mockImplementation((tagName: string): HTMLElement => {
-        if (tagName === 'input') {
-          return input;
+      vi.spyOn(document, 'createElement').mockImplementation(
+        (tagName: string): HTMLElement => {
+          if (tagName === 'input') {
+            return input;
+          }
+          return createElement(tagName);
         }
-        return createElement(tagName);
-      });
+      );
       mockView.state.doc = {
-        nodeAt: jest.fn().mockReturnValue({
+        nodeAt: vi.fn().mockReturnValue({
           attrs: { src: 'old-src' },
           type: { name: 'image' },
         }),
       } as unknown as EditorView['state']['doc'];
-      const readAsDataURL = jest.fn(function (this: FileReader) {
+      const readAsDataURL = vi.fn(function (this: FileReader) {
         Object.defineProperty(this, 'result', {
           configurable: true,
           value: 'data:image/png;base64,new',
         });
         this.onload?.({} as ProgressEvent<FileReader>);
       });
-      jest
-        .spyOn(globalThis, 'FileReader')
-        .mockImplementation(() => ({ readAsDataURL } as unknown as FileReader));
+      vi.spyOn(globalThis, 'FileReader').mockImplementation(function (
+        this: FileReader
+      ) {
+        this.readAsDataURL = readAsDataURL;
+      });
 
-      getMenuItem('choose-file')?.action();
+      getMenuItem('choose-file')?.onClick?.();
       input.onchange?.({} as Event);
 
       expect(input.click).toHaveBeenCalled();
@@ -770,19 +778,19 @@ describe('EnhancedTableFigureView', () => {
         configurable: true,
         value: [],
       });
-      jest.spyOn(input, 'click').mockImplementation(() => undefined);
+      vi.spyOn(input, 'click').mockImplementation(() => undefined);
       const createElement: typeof document.createElement =
         document.createElement.bind(document);
-      jest
-        .spyOn(document, 'createElement')
-        .mockImplementation((tagName: string): HTMLElement => {
-        if (tagName === 'input') {
-          return input;
+      vi.spyOn(document, 'createElement').mockImplementation(
+        (tagName: string): HTMLElement => {
+          if (tagName === 'input') {
+            return input;
+          }
+          return createElement(tagName);
         }
-        return createElement(tagName);
-      });
+      );
 
-      getMenuItem('choose-file')?.action();
+      getMenuItem('choose-file')?.onClick?.();
       input.onchange?.({} as Event);
 
       expect(mockView.state.tr.setNodeMarkup).not.toHaveBeenCalled();
@@ -796,29 +804,31 @@ describe('EnhancedTableFigureView', () => {
         configurable: true,
         value: [file],
       });
-      jest.spyOn(input, 'click').mockImplementation(() => undefined);
+      vi.spyOn(input, 'click').mockImplementation(() => undefined);
       const createElement: typeof document.createElement =
         document.createElement.bind(document);
-      jest
-        .spyOn(document, 'createElement')
-        .mockImplementation((tagName: string): HTMLElement => {
-        if (tagName === 'input') {
-          return input;
+      vi.spyOn(document, 'createElement').mockImplementation(
+        (tagName: string): HTMLElement => {
+          if (tagName === 'input') {
+            return input;
+          }
+          return createElement(tagName);
         }
-        return createElement(tagName);
-      });
-      const readAsDataURL = jest.fn(function (this: FileReader) {
+      );
+      const readAsDataURL = vi.fn(function (this: FileReader) {
         Object.defineProperty(this, 'result', {
           configurable: true,
           value: null,
         });
         this.onload?.({} as ProgressEvent<FileReader>);
       });
-      jest
-        .spyOn(globalThis, 'FileReader')
-        .mockImplementation(() => ({ readAsDataURL } as unknown as FileReader));
+      vi.spyOn(globalThis, 'FileReader').mockImplementation(function (
+        this: FileReader
+      ) {
+        this.readAsDataURL = readAsDataURL;
+      });
 
-      getMenuItem('choose-file')?.action();
+      getMenuItem('choose-file')?.onClick?.();
       input.onchange?.({} as Event);
 
       expect(mockView.state.tr.setNodeMarkup).not.toHaveBeenCalled();
@@ -827,7 +837,7 @@ describe('EnhancedTableFigureView', () => {
     it('should paste the first image item from the clipboard', async () => {
       setupImageFigure({ src: 'old-src' });
       mockView.state.doc = {
-        nodeAt: jest.fn().mockReturnValue({
+        nodeAt: vi.fn().mockReturnValue({
           attrs: { src: 'old-src' },
           type: { name: 'image' },
         }),
@@ -836,24 +846,26 @@ describe('EnhancedTableFigureView', () => {
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
         value: {
-          read: jest.fn().mockResolvedValue([
-            { types: ['text/plain'], getType: jest.fn() },
-            { types: ['image/png'], getType: jest.fn().mockResolvedValue(blob) },
+          read: vi.fn().mockResolvedValue([
+            { types: ['text/plain'], getType: vi.fn() },
+            { types: ['image/png'], getType: vi.fn().mockResolvedValue(blob) },
           ]),
         },
       });
-      const readAsDataURL = jest.fn(function (this: FileReader) {
+      const readAsDataURL = vi.fn(function (this: FileReader) {
         Object.defineProperty(this, 'result', {
           configurable: true,
           value: 'data:image/png;base64,pasted',
         });
         this.onload?.({} as ProgressEvent<FileReader>);
       });
-      jest
-        .spyOn(globalThis, 'FileReader')
-        .mockImplementation(() => ({ readAsDataURL } as unknown as FileReader));
+      vi.spyOn(globalThis, 'FileReader').mockImplementation(function (
+        this: FileReader
+      ) {
+        this.readAsDataURL = readAsDataURL;
+      });
 
-      getMenuItem('paste-clipboard')?.action();
+      getMenuItem('paste-clipboard')?.onClick?.();
       await Promise.resolve();
       await Promise.resolve();
 
@@ -873,13 +885,13 @@ describe('EnhancedTableFigureView', () => {
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
         value: {
-          read: jest.fn().mockResolvedValue([
-            { types: ['text/plain'], getType: jest.fn() },
-          ]),
+          read: vi
+            .fn()
+            .mockResolvedValue([{ types: ['text/plain'], getType: vi.fn() }]),
         },
       });
 
-      getMenuItem('paste-clipboard')?.action();
+      getMenuItem('paste-clipboard')?.onClick?.();
       await Promise.resolve();
 
       expect(mockView.state.tr.setNodeMarkup).not.toHaveBeenCalled();
@@ -891,23 +903,30 @@ describe('EnhancedTableFigureView', () => {
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
         value: {
-          read: jest.fn().mockResolvedValue([
-            { types: ['image/png'], getType: jest.fn().mockResolvedValue(blob) },
-          ]),
+          read: vi
+            .fn()
+            .mockResolvedValue([
+              {
+                types: ['image/png'],
+                getType: vi.fn().mockResolvedValue(blob),
+              },
+            ]),
         },
       });
-      const readAsDataURL = jest.fn(function (this: FileReader) {
+      const readAsDataURL = vi.fn(function (this: FileReader) {
         Object.defineProperty(this, 'result', {
           configurable: true,
           value: null,
         });
         this.onload?.({} as ProgressEvent<FileReader>);
       });
-      jest
-        .spyOn(globalThis, 'FileReader')
-        .mockImplementation(() => ({ readAsDataURL } as unknown as FileReader));
+      vi.spyOn(globalThis, 'FileReader').mockImplementation(function (
+        this: FileReader
+      ) {
+        this.readAsDataURL = readAsDataURL;
+      });
 
-      getMenuItem('paste-clipboard')?.action();
+      getMenuItem('paste-clipboard')?.onClick?.();
       await Promise.resolve();
       await Promise.resolve();
 
@@ -921,7 +940,7 @@ describe('EnhancedTableFigureView', () => {
         value: {},
       });
 
-      getMenuItem('paste-clipboard')?.action();
+      getMenuItem('paste-clipboard')?.onClick?.();
 
       expect(mockView.state.tr.setNodeMarkup).not.toHaveBeenCalled();
     });
@@ -936,7 +955,7 @@ describe('EnhancedTableFigureView', () => {
       const wrapper = createNode('enhanced_table_figure_image', {}, [image]);
       view.node = createFigureNode({ figureType: 'figure' }, [wrapper]);
       mockView.state.doc = {
-        nodeAt: jest.fn().mockReturnValue(image),
+        nodeAt: vi.fn().mockReturnValue(image),
       } as unknown as EditorView['state']['doc'];
       return image;
     };
@@ -952,9 +971,9 @@ describe('EnhancedTableFigureView', () => {
     ) => {
       const body = document.createElement('span');
       const image = document.createElement('img');
-      body.className = 'molm-czi-image-view-body';
+      body.className = 'molm-ltt-image-view-body';
       body.dataset.originalSrc = src;
-      image.className = 'molm-czi-image-view-body-img';
+      image.className = 'molm-ltt-image-view-body-img';
       Object.entries(dimensions).forEach(([key, value]) => {
         Object.defineProperty(image, key, {
           configurable: true,
@@ -970,10 +989,10 @@ describe('EnhancedTableFigureView', () => {
       mockView.state = {
         ...mockView.state,
         tr: {
-          setNodeMarkup: jest.fn().mockReturnValue('size-tr'),
+          setNodeMarkup: vi.fn().mockReturnValue('size-tr'),
         },
       } as unknown as EditorView['state'];
-      (mockView as unknown as { focus: jest.Mock }).focus = jest.fn();
+      (mockView as unknown as { focus: Mock }).focus = vi.fn();
       Object.defineProperty(view.contentDOM, 'clientWidth', {
         configurable: true,
         value: 404,
@@ -1045,7 +1064,10 @@ describe('EnhancedTableFigureView', () => {
     });
 
     it('should fall back and clamp fit width', () => {
-      const image = setupSizingImage({ fitToParent: false, src: 'missing-src' });
+      const image = setupSizingImage({
+        fitToParent: false,
+        src: 'missing-src',
+      });
 
       expect(view['getFitWidth'](image)).toBe(400);
 
@@ -1075,7 +1097,7 @@ describe('EnhancedTableFigureView', () => {
       );
       expect(mockView.dispatch).toHaveBeenCalledWith('size-tr');
 
-      (mockView.state.tr.setNodeMarkup as jest.Mock).mockClear();
+      (mockView.state.tr.setNodeMarkup as Mock).mockClear();
       Object.defineProperty(image, 'attrs', {
         configurable: true,
         value: { cropData: { left: 1 }, src: 'sizing-src' },
@@ -1084,19 +1106,31 @@ describe('EnhancedTableFigureView', () => {
       expect(mockView.state.tr.setNodeMarkup).not.toHaveBeenCalled();
     });
 
-    it('should close or skip an existing size editor', () => {
-      const close = jest.fn();
-      view._sizeEditor = {
-        close,
-      } as unknown as EnhancedTableFigureView['_sizeEditor'];
+    it('should skip size prompt while one is already open', async () => {
+      setupSizingImage({ src: 'sizing-src' });
+      mockView.state.doc = {
+        nodeAt: vi.fn().mockReturnValue({
+          attrs: { src: 'sizing-src', width: 200, height: 100 },
+          type: { name: 'image' },
+        }),
+      } as unknown as EditorView['state']['doc'];
+      view._sizeEditorOpen = true;
 
       view['handleSizeFit']();
-      expect(close).not.toHaveBeenCalled();
+      expect(mockPromptImageSizeFit).not.toHaveBeenCalled();
 
-      view['closeSizeEditor']();
-      expect(close).toHaveBeenCalledWith(undefined);
+      view._sizeEditorOpen = false;
+      mockPromptImageSizeFit.mockResolvedValue({ width: 300, height: 150 });
+      view['handleSizeFit']();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(mockPromptImageSizeFit).toHaveBeenCalledWith(
+        expect.objectContaining({ width: 200, height: 100 })
+      );
+      expect(view._sizeEditorOpen).toBe(false);
       expect(mockView.focus).toHaveBeenCalled();
-      expect(view._sizeEditor).toBeUndefined();
+      expect(mockView.dispatch).toHaveBeenCalledWith('size-tr');
     });
   });
 });

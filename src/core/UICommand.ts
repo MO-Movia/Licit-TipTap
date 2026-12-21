@@ -4,9 +4,9 @@
  */
 
 import {Editor} from '@tiptap/core';
-import {EditorState, Selection, Transaction} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
-import {EditorView} from 'prosemirror-view';
+import {EditorState, Selection, Transaction} from '@tiptap/pm/state';
+import {Transform} from '@tiptap/pm/transform';
+import {EditorView} from '@tiptap/pm/view';
 
 export type IsActiveCall = (state: EditorState) => boolean;
 
@@ -35,8 +35,12 @@ export abstract class UICommand {
     this._editor = editor;
   }
 
-  shouldRespondToUIEvent = (e: React.SyntheticEvent | MouseEvent): boolean => {
-    return e.type === UICommand.EventType.CLICK;
+  shouldRespondToUIEvent = (e: Event | MouseEvent): boolean => {
+    // 'mouseup' is the legacy React button trigger; 'click' is what the
+    // Angular toolbar emits.
+    return (
+      e.type === UICommand.EventType.CLICK || e.type === 'click'
+    );
   };
 
   renderLabel(_state?: EditorState) {
@@ -144,4 +148,26 @@ export abstract class UICommand {
     from: number,
     to: number
   ): Transform;
+}
+
+/**
+ * Resolve the DOM element a prompt or menu should anchor to from the loose
+ * `event` argument a {@link UICommand.execute} receives. The Angular toolbar
+ * and context menus pass the anchor `HTMLElement` itself, while event-driven
+ * callers pass a DOM `Event` whose `currentTarget` is the anchor.
+ *
+ * @param event - The raw `event` argument handed to the command.
+ * @returns The anchor element, or `null` when none can be resolved.
+ */
+export function resolvePromptAnchor(event: unknown): HTMLElement | null {
+  if (event instanceof HTMLElement) {
+    return event;
+  }
+  const currentTarget = (
+    event as { currentTarget?: unknown } | null | undefined
+  )?.currentTarget;
+  if (currentTarget instanceof HTMLElement) {
+    return currentTarget;
+  }
+  return null;
 }

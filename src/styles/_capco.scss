@@ -1,0 +1,29 @@
+@use 'config' as cfg;
+
+@include cfg.scoped {
+  & .ProseMirror.ltt-prosemirror-editor[contenteditable="true"] .capco.ProseMirror-widget:hover {
+    cursor: pointer;
+  }
+
+  & .ProseMirror.ltt-prosemirror-editor[contenteditable="false"] .capco.ProseMirror-widget:hover {
+    cursor: text;
+  }
+
+  & .capco.ProseMirror-widget {
+    font-weight: initial;
+      font-style: initial;
+      text-decoration: initial;
+      background-color: initial;
+      font-size: initial;
+      font-family: initial;
+  }
+
+  & .ProseMirror
+    p[hangingindent='true']:has(span[prefix='0'])
+    capco-mark.ProseMirror-widget {
+    position: absolute;
+      flex-shrink: 0;
+      white-space: nowrap;
+      overflow: visible;
+  }
+}

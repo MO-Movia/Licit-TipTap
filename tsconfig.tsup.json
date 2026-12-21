@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.prod.json",
+  "compilerOptions": {
+    // esbuild.config.cjs builds with `jsx: 'automatic'` — keep tsup
+    // consistent so bundles emit react/jsx-runtime helpers instead of
+    // dangling React.createElement references in sources that do not
+    // `import React`.
+    "jsx": "react-jsx"
+  }
+}

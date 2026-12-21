@@ -1,6 +1,6 @@
 /**
  * @license MIT
- * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
+ * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
 import {
@@ -9,8 +9,6 @@ import {
   MAX_INDENT_LEVEL,
   ATTRIBUTE_INDENT,
   ATTRIBUTE_STYLE_LEVEL,
-  RESERVED_STYLE_NONE,
-  RESERVED_STYLE_NONE_NUMBERING,
   EMPTY_CSS_VALUE,
   toParagraphDOM,
   getParagraphNodeAttrs,
@@ -19,38 +17,40 @@ import {
 } from './paragraphNodeSpec';
 
 // Mock dependencies
-jest.mock('@tiptap/core', () => ({
-  Node: {
-    create: jest.fn((config: Record<string, unknown>) => ({
-      ...config,
-      config,
-    })),
-  },
-  mergeAttributes: jest.fn(
-    (...args: Array<Record<string, unknown>>): Record<string, unknown> =>
-      args.reduce<Record<string, unknown>>(
-        (acc, obj) => ({ ...acc, ...obj }),
-        {}
-      )
-  ),
-}));
+vi.mock('@tiptap/core', () =>
+  mockModule(() => ({
+    Node: {
+      create: vi.fn((config: Record<string, unknown>) => ({
+        ...config,
+        config,
+      })),
+    },
+    mergeAttributes: vi.fn(
+      (...args: Array<Record<string, unknown>>): Record<string, unknown> =>
+        args.reduce<Record<string, unknown>>(
+          (acc, obj) => ({ ...acc, ...obj }),
+          {}
+        )
+    ),
+  }))
+);
 
+vi.mock('../toCSSLineSpacing', () =>
+  mockModule(() => ({
+    __esModule: true,
+    default: vi.fn((value: unknown): unknown => value),
+  }))
+);
 
-
-jest.mock('../toCSSLineSpacing', () => ({
-  __esModule: true,
-  default: jest.fn(
-    (value: unknown): unknown => value
-  ),
-}));
-
-jest.mock('../convertToCSSPTValue', () => ({
-  __esModule: true,
-  default: jest.fn((value) => {
-    const match = value.match(/(\d+\.?\d*)/);
-    return match ? parseFloat(match[0]) : 0;
-  }),
-}));
+vi.mock('../convertToCSSPTValue', () =>
+  mockModule(() => ({
+    __esModule: true,
+    default: vi.fn((value) => {
+      const match = value.match(/(\d+\.?\d*)/);
+      return match ? parseFloat(match[0]) : 0;
+    }),
+  }))
+);
 
 describe('ParagraphNode Constants', () => {
   test('should have correct constant values', () => {
@@ -59,8 +59,6 @@ describe('ParagraphNode Constants', () => {
     expect(MAX_INDENT_LEVEL).toBe(7);
     expect(ATTRIBUTE_INDENT).toBe('data-indent');
     expect(ATTRIBUTE_STYLE_LEVEL).toBe('data-style-level');
-    expect(RESERVED_STYLE_NONE).toBe('None');
-    expect(RESERVED_STYLE_NONE_NUMBERING).toBe('None-@#$-');
   });
 
   test('EMPTY_CSS_VALUE should contain expected values', () => {
@@ -128,9 +126,12 @@ describe('getParagraphNodeAttrs', () => {
   });
 
   test('should accept valid align values', () => {
+    // Attrs are memoized per element (parse path never mutates a DOM node),
+    // so each variant needs a fresh element.
     ['left', 'right', 'center', 'justify'].forEach((align) => {
-      mockElement.setAttribute('align', align);
-      const attrs = getParagraphNodeAttrs(mockElement);
+      const element = document.createElement('p');
+      element.setAttribute('align', align);
+      const attrs = getParagraphNodeAttrs(element);
       expect(attrs.align).toBe(align);
     });
   });
@@ -170,65 +171,73 @@ describe('getParagraphNodeAttrs', () => {
     expect(attrs.lineSpacing).toBeNull();
   });
 
-  test('should parse paddingTop and paddingBottom', () => {
+  test('should parse paragraph spacing from margins', () => {
     mockElement.style.marginTop = '0pt';
     mockElement.style.marginBottom = '3pt';
     mockElement.style.marginLeft = '1pt';
     mockElement.style.marginRight = '2pt';
-    mockElement.style.paddingTop = '10px';
-    mockElement.style.paddingBottom = '20px';
     const attrs = getParagraphNodeAttrs(mockElement);
-    expect(attrs.marginTop).toBe('0pt');
-    expect(attrs.marginBottom).toBe('3pt');
-    expect(attrs.marginLeft).toBe('1pt');
-    expect(attrs.marginRight).toBe('2pt');
-    expect(attrs.paddingTop).toBe('10px');
-    expect(attrs.paddingBottom).toBe('20px');
+    expect(attrs.paragraphSpacingBefore).toBe('0');
+    expect(attrs.paragraphSpacingAfter).toBe('3');
   });
 
-  test('should parse margin values from inline style text with varied casing/spacing', () => {
-    mockElement.setAttribute(
-      'style',
-      'MARGIN-TOP : 0.00pt ; margin-bottom : 0.00pt ; margin-left: 1.00pt; MARGIN-RIGHT : 2.00pt;'
-    );
+  test('should parse paragraph spacing from data attributes', () => {
+    mockElement.setAttribute('data-paragraph-spacing-before', '6');
+    mockElement.setAttribute('data-paragraph-spacing-after', '12');
     const attrs = getParagraphNodeAttrs(mockElement);
-    expect(attrs.marginTop).toBe('0pt');
-    expect(attrs.marginBottom).toBe('0pt');
-    expect(attrs.marginLeft).toBe('1pt');
-    expect(attrs.marginRight).toBe('2pt');
+    expect(attrs.paragraphSpacingBefore).toBe('6');
+    expect(attrs.paragraphSpacingAfter).toBe('12');
   });
 
   test('should parse all custom attributes', () => {
     mockElement.setAttribute('id', 'test-id');
-    mockElement.setAttribute('reset', 'true');
-    mockElement.setAttribute('overriddenAlign', 'yes');
-    mockElement.setAttribute('overriddenAlignValue', 'center');
-    mockElement.setAttribute('overriddenLineSpacing', 'yes');
-    mockElement.setAttribute('overriddenLineSpacingValue', '2');
-    mockElement.setAttribute('overriddenIndent', 'yes');
-    mockElement.setAttribute('overriddenIndentValue', '3');
     mockElement.setAttribute('selectionId', 'sel-123');
     mockElement.setAttribute('objectId', 'obj-456');
 
     const attrs = getParagraphNodeAttrs(mockElement);
 
     expect(attrs.id).toBe('test-id');
-    expect(attrs.reset).toBe('true');
-    expect(attrs.overriddenAlign).toBe('yes');
-    expect(attrs.overriddenAlignValue).toBe('center');
-    expect(attrs.overriddenLineSpacing).toBe('yes');
-    expect(attrs.overriddenLineSpacingValue).toBe('2');
-    expect(attrs.overriddenIndent).toBe('yes');
-    expect(attrs.overriddenIndentValue).toBe('3');
     expect(attrs.selectionId).toBe('sel-123');
     expect(attrs.objectId).toBe('obj-456');
   });
 
-  test('should return empty strings for missing custom attributes', () => {
+  test('should return empty values for missing custom attributes', () => {
     const attrs = getParagraphNodeAttrs(mockElement);
     expect(attrs.id).toBe('');
-    expect(attrs.reset).toBe('');
-    expect(attrs.overriddenAlign).toBe('');
+    expect(attrs.paragraphSpacingBefore).toBeNull();
+    expect(attrs.paragraphSpacingAfter).toBeNull();
+  });
+
+  test('should parse missing ids as null, not empty strings', () => {
+    const attrs = getParagraphNodeAttrs(mockElement);
+    expect(attrs.selectionId).toBeNull();
+    expect(attrs.objectId).toBeNull();
+    expect(attrs.dirty).toBeNull();
+  });
+
+  test('should parse dirty flag when present', () => {
+    mockElement.setAttribute('dirty', 'true');
+    const attrs = getParagraphNodeAttrs(mockElement);
+    expect(attrs.dirty).toBe(true);
+  });
+
+  test('should parse isDeco flags from isTag/isComment/isSlice attrs', () => {
+    const attrs = getParagraphNodeAttrs(mockElement);
+    expect(attrs.isDeco).toEqual({
+      isTag: false,
+      isComment: false,
+      isSlice: false,
+    });
+
+    const decoratedElement = document.createElement('p');
+    decoratedElement.setAttribute('isTag', 'true');
+    decoratedElement.setAttribute('isSlice', 'true');
+    const decorated = getParagraphNodeAttrs(decoratedElement);
+    expect(decorated.isDeco).toEqual({
+      isTag: true,
+      isComment: false,
+      isSlice: true,
+    });
   });
 });
 
@@ -239,68 +248,44 @@ describe('getParagraphStyle', () => {
   });
 
   test('should not include left align in style', () => {
-    const style = getParagraphStyle({align: 'left'});
+    const style = getParagraphStyle({ align: 'left' });
     expect(style).toBe('');
   });
 
   test('should include non-left align in style', () => {
-    expect(getParagraphStyle({align: 'center'})).toContain(
+    expect(getParagraphStyle({ align: 'center' })).toContain(
       'text-align: center;'
     );
-    expect(getParagraphStyle({align: 'right'})).toContain('text-align: right;');
-    expect(getParagraphStyle({align: 'justify'})).toContain(
+    expect(getParagraphStyle({ align: 'right' })).toContain(
+      'text-align: right;'
+    );
+    expect(getParagraphStyle({ align: 'justify' })).toContain(
       'text-align: justify;'
     );
   });
 
   test('should include lineSpacing in style', () => {
-    const style = getParagraphStyle({lineSpacing: '1.5'});
+    const style = getParagraphStyle({ lineSpacing: '1.5' });
     expect(style).toContain('line-height: 1.5;');
-    expect(style).toContain('--czi-content-line-height: 1.5;');
+    expect(style).toContain('--ltt-content-line-height: 1.5;');
   });
 
-  test('should include paddingTop when not empty', () => {
-    const style = getParagraphStyle({paddingTop: '10px'});
-    expect(style).toContain('padding-top: 10px;');
+  test('should include paragraphSpacingBefore when set', () => {
+    const style = getParagraphStyle({ paragraphSpacingBefore: '10' });
+    expect(style).toContain('margin-top: 10pt;');
   });
 
-  test('should include explicit margin values', () => {
-    const style = getParagraphStyle({
-      marginTop: '0pt',
-      marginBottom: '2pt',
-      marginLeft: '1pt',
-      marginRight: '3pt',
-    });
-    expect(style).toContain('margin-top: 0pt;');
-    expect(style).toContain('margin-bottom: 2pt;');
-    expect(style).toContain('margin-left: 1pt;');
-    expect(style).toContain('margin-right: 3pt;');
+  test('should include paragraphSpacingAfter when set', () => {
+    const style = getParagraphStyle({ paragraphSpacingAfter: '20' });
+    expect(style).toContain('margin-bottom: 20pt;');
   });
 
-  test('should not include paddingTop when empty', () => {
-    expect(getParagraphStyle({paddingTop: ''})).not.toContain('padding-top');
-    expect(getParagraphStyle({paddingTop: '0%'})).not.toContain('padding-top');
-    expect(getParagraphStyle({paddingTop: '0pt'})).not.toContain('padding-top');
-    expect(getParagraphStyle({paddingTop: '0px'})).not.toContain('padding-top');
-  });
-
-  test('should include paddingBottom when not empty', () => {
-    const style = getParagraphStyle({paddingBottom: '20px'});
-    expect(style).toContain('padding-bottom: 20px;');
-  });
-
-  test('should not include paddingBottom when empty', () => {
-    expect(getParagraphStyle({paddingBottom: ''})).not.toContain(
-      'padding-bottom'
+  test('should not include spacing when empty', () => {
+    expect(getParagraphStyle({ paragraphSpacingBefore: '' })).not.toContain(
+      'margin-top'
     );
-    expect(getParagraphStyle({paddingBottom: '0%'})).not.toContain(
-      'padding-bottom'
-    );
-    expect(getParagraphStyle({paddingBottom: '0pt'})).not.toContain(
-      'padding-bottom'
-    );
-    expect(getParagraphStyle({paddingBottom: '0px'})).not.toContain(
-      'padding-bottom'
+    expect(getParagraphStyle({ paragraphSpacingAfter: '' })).not.toContain(
+      'margin-bottom'
     );
   });
 
@@ -308,73 +293,63 @@ describe('getParagraphStyle', () => {
     const style = getParagraphStyle({
       align: 'center',
       lineSpacing: '2',
-      paddingTop: '5px',
-      paddingBottom: '10px',
+      paragraphSpacingBefore: '5',
+      paragraphSpacingAfter: '10',
     });
     expect(style).toContain('text-align: center;');
     expect(style).toContain('line-height: 2;');
-    expect(style).toContain('--czi-content-line-height: 2;');
-    expect(style).toContain('padding-top: 5px;');
-    expect(style).toContain('padding-bottom: 10px;');
+    expect(style).toContain('--ltt-content-line-height: 2;');
+    expect(style).toContain('margin-top: 5pt;');
+    expect(style).toContain('margin-bottom: 10pt;');
   });
 });
 
 describe('toParagraphDOM', () => {
   test('should create basic paragraph DOM structure', () => {
-    const node = {attrs: {}};
+    const node = { attrs: {} };
     const dom = toParagraphDOM(node);
     expect(dom).toEqual(['p', {}, 0]);
   });
 
   test('should include style when present', () => {
-    const node = {attrs: {align: 'center'}};
+    const node = { attrs: { align: 'center' } };
     const dom = toParagraphDOM(node);
     expect(dom[1]).toHaveProperty('style');
     expect(dom[1].style).toContain('text-align: center;');
   });
 
   test('should include indent attribute', () => {
-    const node = {attrs: {indent: 3}};
+    const node = { attrs: { indent: 3 } };
     const dom = toParagraphDOM(node);
     expect(dom[1][ATTRIBUTE_INDENT]).toBe('3');
   });
 
   test('should include id attribute', () => {
-    const node = {attrs: {id: 'test-123'}};
+    const node = { attrs: { id: 'test-123' } };
     const dom = toParagraphDOM(node);
     expect(dom[1].id).toBe('test-123');
   });
 
-  test('should include all override attributes', () => {
+  test('should include spacing style when paragraph spacing attrs set', () => {
     const node = {
       attrs: {
-        reset: 'true',
-        overriddenAlign: 'yes',
-        overriddenAlignValue: 'center',
-        overriddenLineSpacing: 'yes',
-        overriddenLineSpacingValue: '2',
-        overriddenIndent: 'yes',
-        overriddenIndentValue: '3',
+        paragraphSpacingBefore: '6',
+        paragraphSpacingAfter: '12',
       },
     };
     const dom = toParagraphDOM(node);
-    expect(dom[1].reset).toBe('true');
-    expect(dom[1].overriddenAlign).toBe('yes');
-    expect(dom[1].overriddenAlignValue).toBe('center');
-    expect(dom[1].overriddenLineSpacing).toBe('yes');
-    expect(dom[1].overriddenLineSpacingValue).toBe('2');
-    expect(dom[1].overriddenIndent).toBe('yes');
-    expect(dom[1].overriddenIndentValue).toBe('3');
+    expect(dom[1].style).toContain('margin-top: 6pt;');
+    expect(dom[1].style).toContain('margin-bottom: 12pt;');
   });
 
   test('should include selectionId when present', () => {
-    const node = {attrs: {selectionId: 'sel-456'}};
+    const node = { attrs: { selectionId: 'sel-456' } };
     const dom = toParagraphDOM(node);
     expect(dom[1].selectionId).toBe('sel-456');
   });
 
   test('should not include selectionId when not present', () => {
-    const node = {attrs: {}};
+    const node = { attrs: {} };
     const dom = toParagraphDOM(node);
     expect(dom[1]).not.toHaveProperty('selectionId');
   });
@@ -394,5 +369,22 @@ describe('toParagraphDOM', () => {
     expect(dom[1].id).toBe('para-1');
     expect(dom[1].style).toContain('text-align: right;');
     expect(dom[1].selectionId).toBe('sel-789');
+  });
+
+  test('should decompose isDeco into isTag/isComment/isSlice attrs', () => {
+    const node = {
+      attrs: { isDeco: { isTag: true, isComment: false, isSlice: true } },
+    };
+    const dom = toParagraphDOM(node);
+    expect(dom[1]).not.toHaveProperty('isDeco');
+    expect(dom[1].isTag).toBe('true');
+    expect(dom[1].isComment).toBe('false');
+    expect(dom[1].isSlice).toBe('true');
+  });
+
+  test('should emit dirty attribute when set', () => {
+    const node = { attrs: { dirty: true } };
+    const dom = toParagraphDOM(node);
+    expect(dom[1].dirty).toBe(true);
   });
 });

@@ -3,20 +3,18 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { UICommand } from '../core';
+import { resolvePromptAnchor, UICommand } from '../core';
 import { applyMark, updateMarksAttrs } from './applyMark';
-import { createPopUp } from './ui/createPopUp';
 import { findNodesWithSameMark } from './findNodesWithSameMark';
 import { isTextStyleMarkCommandEnabled } from './isTextStyleMarkCommandEnabled';
-import { EditorState, TextSelection, Transaction } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
+import { EditorState, TextSelection, Transaction } from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
 import { MARK_TEXT_HIGHLIGHT } from './MarkNames';
-import { Transform } from 'prosemirror-transform';
-import { RuntimeService } from './runtime.service';
-import { ColorEditor } from '@modusoperandi/color-picker';
+import { Transform } from '@tiptap/pm/transform';
+import { getUiHost } from '../licit/uiHost';
 
 export class TextHighlightCommand extends UICommand {
-  _popUp: unknown = null;
+  _pending = false;
   _color = '';
 
   constructor(color?: string) {
@@ -30,14 +28,14 @@ export class TextHighlightCommand extends UICommand {
   waitForUserInput = (
     state: EditorState,
     _dispatch?: (tr: Transform) => void,
-    _view?: EditorView,
+    view?: EditorView,
     event?: Event
-  ): Promise<undefined> => {
-    if (this._popUp) {
+  ): Promise<unknown> => {
+    if (this._pending) {
       return Promise.resolve(undefined);
     }
-    const target = event?.currentTarget;
-    if (!(target instanceof HTMLElement)) {
+    const anchor = resolvePromptAnchor(event);
+    if (!anchor) {
       return Promise.resolve(undefined);
     }
 
@@ -46,28 +44,24 @@ export class TextHighlightCommand extends UICommand {
     const { from, to } = selection;
     const result = findNodesWithSameMark(doc, from, to, markType);
     const hex = result ? result.mark.attrs.highlightColor : null;
-    const anchor = event?.currentTarget;
     const node = state.tr.doc.nodeAt(from);
     const Textmark = node?.marks.find(mark => mark?.attrs?.highlightColor);
-    const Textcolor = Textmark?.attrs?.highlightColor;
 
-    return new Promise((resolve) => {
-      this._popUp = createPopUp(
-        ColorEditor,
-        { hex, runtime: RuntimeService.Runtime, Textcolor },
-        {
-          anchor,
-          popUpId: 'mo-menuList-child',
-          autoDismiss: true,
-          onClose: (val) => {
-            if (this._popUp) {
-              this._popUp = null;
-              resolve(val);
-            }
-          },
-        }
-      );
-    });
+    const ui = getUiHost(view?.state ?? state);
+    if (!ui?.promptColor) {
+      return Promise.resolve(undefined);
+    }
+    this._pending = true;
+    return ui
+      .promptColor({
+        anchor,
+        hex,
+        textColor: Textmark?.attrs?.highlightColor,
+        variant: 'highlight',
+      })
+      .finally(() => {
+        this._pending = false;
+      });
   };
 
   executeWithUserInput = (
@@ -80,8 +74,8 @@ export class TextHighlightCommand extends UICommand {
       const { schema } = state;
       let { tr } = state;
       const markType = schema.marks?.[MARK_TEXT_HIGHLIGHT];
-      const attrs = { highlightColor: color.color, overridden: true };
-      (tr as Transform) = applyMark(tr, schema, markType, attrs);
+      const attrs = { highlightColor: color.color };
+      tr = applyMark(tr, schema, markType, attrs) as Transaction;
       updateMarksAttrs(markType, tr, state, color.color);
       if (tr.docChanged || tr.storedMarksSet) {
         // If selection is empty, the color is added to `storedMarks`, which

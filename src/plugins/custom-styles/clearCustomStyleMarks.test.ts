@@ -3,11 +3,9 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Schema, Node } from 'prosemirror-model';
-import { removeTextAlignAndLineSpacing, clearCustomStyleAttribute } from './clearCustomStyleMarks';
-import { Transform } from 'prosemirror-transform';
-
-
+import { Schema } from '@tiptap/pm/model';
+import { removeTextAlignAndLineSpacing } from './clearCustomStyleMarks';
+import { Transform } from '@tiptap/pm/transform';
 
 describe('removeTextAlignAndLineSpacing', () => {
   const transaction = {
@@ -99,33 +97,12 @@ describe('removeTextAlignAndLineSpacing', () => {
     },
   });
 
-  const removetextalignandlinespacing = removeTextAlignAndLineSpacing(transaction as unknown as Transform, mySchema);
+  const removetextalignandlinespacing = removeTextAlignAndLineSpacing(
+    transaction as unknown as Transform,
+    mySchema
+  );
 
   it('should return tr', () => {
     expect(removetextalignandlinespacing).toBeDefined();
-  });
-
-  it('should handle clearCustomStyleAttribute', () => {
-    const myNode = {
-      attrs: {
-        styleName: 'Normal',
-        indent: true,
-      },
-    };
-    clearCustomStyleAttribute(myNode as unknown as Node);
-    expect(myNode.attrs.styleName).toBe('Normal');
-    expect(myNode.attrs.indent).toBeTruthy();
-  });
-
-  it('should handle clearCustomStyleAttribute (case 2)', () => {
-    const myNode = {
-      attrs: {},
-    };
-    expect(clearCustomStyleAttribute(myNode as unknown as Node)).toBeUndefined();
-  });
-
-  it('should handle clearCustomStyleAttribute (case 3)', () => {
-    const myNode = {};
-    expect(clearCustomStyleAttribute(myNode as Node)).toBeUndefined();
   });
 });

@@ -1,49 +1,57 @@
 /**
  * @license MIT
- * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
+ * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Mark, ParseRule} from 'prosemirror-model';
-import FontSizeMarkSpec from './fontSizeMarkSpec';
+import type { Mark, ParseRule, DOMOutputSpec } from '@tiptap/pm/model';
+import type { Attributes } from '@tiptap/core';
+import FontSizeMark, { FontSizeMarkSpec } from './fontSizeMarkSpec';
+import { MARK_FONT_SIZE } from '../../commands/MarkNames';
 import convertToCSSPTValue from '../convertToCSSPTValue';
 
-jest.mock('../convertToCSSPTValue', () => ({
-  __esModule: true,
-  default: jest.fn(),
-}));
+import type { Mock } from 'vitest';
+vi.mock('../convertToCSSPTValue', () =>
+  mockModule(() => ({
+    __esModule: true,
+    default: vi.fn(),
+  }))
+);
 
-describe('FontSizeMarkSpec', () => {
-  describe('parseDOM', () => {
+const parseRules =
+  FontSizeMark.config.parseHTML?.call(FontSizeMark.config) ?? [];
+const renderHTML = (mark: Mark): DOMOutputSpec =>
+  FontSizeMark.config.renderHTML?.call(FontSizeMark.config, {
+    mark,
+    HTMLAttributes: {},
+  }) as DOMOutputSpec;
+
+describe('FontSizeMark', () => {
+  describe('parseHTML', () => {
     const getRule = (): ParseRule => {
-      const rule = FontSizeMarkSpec.parseDOM?.find(
-        (r) => r.tag === 'span[style*=font-size]'
-      );
-      if (!rule) throw new Error('parseDOM rule not found');
-      return rule;
+      const rule = parseRules.find((r) => r.tag === 'span[style*=font-size]');
+      if (!rule) throw new Error('parseHTML rule not found');
+      return rule as ParseRule;
     };
 
     beforeEach(() => {
-      jest.clearAllMocks();
+      vi.clearAllMocks();
     });
 
     it('should return pt value from element font-size', () => {
       const rule = getRule();
       const spanEl = document.createElement('span');
       spanEl.style.fontSize = '14pt';
-      spanEl.setAttribute('overridden', 'true');
 
-      (convertToCSSPTValue as jest.Mock).mockReturnValue(14);
+      (convertToCSSPTValue as Mock).mockReturnValue(14);
 
       const getAttrs = rule.getAttrs as (domNode: HTMLElement) => {
         pt: number;
-        overridden: boolean;
       };
       const result = getAttrs(spanEl);
 
       expect(convertToCSSPTValue).toHaveBeenCalledWith('14pt');
       expect(result).toEqual({
         pt: 14,
-        overridden: true,
       });
     });
 
@@ -51,22 +59,19 @@ describe('FontSizeMarkSpec', () => {
       const rule = getRule();
       const parentEl = document.createElement('span');
       parentEl.style.fontSize = '12pt';
-      parentEl.setAttribute('overridden', 'true');
       const childEl = document.createElement('span');
       parentEl.appendChild(childEl);
 
-      (convertToCSSPTValue as jest.Mock).mockReturnValueOnce(12);
+      (convertToCSSPTValue as Mock).mockReturnValueOnce(12);
 
       const getAttrs = rule.getAttrs as (domNode: HTMLElement) => {
         pt: number;
-        overridden: boolean;
       };
       const result = getAttrs(childEl);
 
       expect(convertToCSSPTValue).toHaveBeenCalledWith('12pt');
       expect(result).toEqual({
         pt: 12,
-        overridden: true,
       });
     });
 
@@ -74,43 +79,38 @@ describe('FontSizeMarkSpec', () => {
       const rule = getRule();
       const spanEl = document.createElement('span');
 
-      (convertToCSSPTValue as jest.Mock).mockReturnValue(0);
+      (convertToCSSPTValue as Mock).mockReturnValue(0);
 
       const getAttrs = rule.getAttrs as (domNode: HTMLElement) => {
         pt: number;
-        overridden: boolean;
       };
       const result = getAttrs(spanEl);
 
       expect(result).toEqual({
         pt: 0,
-        overridden: false,
       });
     });
 
-    it('should detect overridden correctly when parent is overridden and child has font-size', () => {
+    it('should prefer the element font-size when both parent and child have one', () => {
       const rule = getRule();
       const parentEl = document.createElement('span');
       parentEl.style.fontSize = '16pt';
-      parentEl.setAttribute('overridden', 'true');
 
       const childEl = document.createElement('span');
       childEl.style.fontSize = '10pt';
       parentEl.appendChild(childEl);
 
-      (convertToCSSPTValue as jest.Mock).mockImplementation((size) =>
+      (convertToCSSPTValue as Mock).mockImplementation((size) =>
         parseInt(size, 10)
       );
 
       const getAttrs = rule.getAttrs as (domNode: HTMLElement) => {
         pt: number;
-        overridden: boolean;
       };
       const result = getAttrs(childEl);
 
       expect(result).toEqual({
         pt: 10,
-        overridden: true,
       });
     });
 
@@ -118,34 +118,29 @@ describe('FontSizeMarkSpec', () => {
       const rule = getRule();
       const spanEl = document.createElement('span');
       spanEl.style.fontSize = '10.7pt';
-      spanEl.setAttribute('overridden', 'true');
-      (convertToCSSPTValue as jest.Mock).mockReturnValue(10.7);
+      (convertToCSSPTValue as Mock).mockReturnValue(10.7);
 
       const getAttrs = rule.getAttrs as (domNode: HTMLElement) => {
         pt: number;
-        overridden: boolean;
       };
 
-      expect(getAttrs(spanEl)).toEqual({pt: 10.7, overridden: true});
+      expect(getAttrs(spanEl)).toEqual({ pt: 10.7 });
     });
   });
 
-  describe('toDOM', () => {
-    const toDOM = FontSizeMarkSpec.toDOM;
-
+  describe('renderHTML', () => {
     it('should return correct DOM structure when pt is provided', () => {
       const mockMark = {
-        attrs: {pt: 14, overridden: true},
+        attrs: { pt: 14 },
       } as unknown as Mark;
 
-      const result = toDOM(mockMark, false);
+      const result = renderHTML(mockMark);
 
       expect(result).toEqual([
         'span',
         {
-          overridden: true,
           style: 'font-size: 14pt;',
-          class: 'czi-font-size-mark',
+          class: 'ltt-font-size-mark',
         },
         0,
       ]);
@@ -153,16 +148,44 @@ describe('FontSizeMarkSpec', () => {
 
     it('should return correct DOM structure when pt is not provided', () => {
       const mockMark = {
-        attrs: {pt: '', overridden: false},
+        attrs: { pt: '' },
       } as unknown as Mark;
 
-      const result = toDOM(mockMark, false);
+      const result = renderHTML(mockMark);
 
       expect(result).toEqual([
         'span',
-        {overridden: false, style: '', class: ''},
+        { style: '', class: '' },
         0,
       ]);
+    });
+  });
+
+  describe('extension config', () => {
+    it('is registered under the mark-font-size mark name', () => {
+      expect(FontSizeMark.name).toBe(MARK_FONT_SIZE);
+      expect(FontSizeMark.config.group).toBe('inline');
+    });
+
+    it('declares the pt attribute default', () => {
+      const attrs = FontSizeMark.config.addAttributes?.call(
+        FontSizeMark.config
+      ) as Attributes;
+      expect(attrs?.pt?.default).toBeNull();
+    });
+  });
+
+  describe('FontSizeMarkSpec (raw ProseMirror spec)', () => {
+    it('exposes the same parse rule and serializer for OrderedMap consumers', () => {
+      expect(FontSizeMarkSpec.parseDOM?.[0]?.tag).toBe(
+        'span[style*=font-size]'
+      );
+      const mockMark = {
+        attrs: { pt: 14 },
+      } as unknown as Mark;
+      expect(FontSizeMarkSpec.toDOM?.(mockMark, false)).toEqual(
+        renderHTML(mockMark)
+      );
     });
   });
 });

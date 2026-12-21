@@ -3,9 +3,9 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Transaction} from 'prosemirror-state';
-import {Schema} from 'prosemirror-model';
-import {Transform} from 'prosemirror-transform';
+import {Transaction} from '@tiptap/pm/state';
+import {Schema} from '@tiptap/pm/model';
+import {Transform} from '@tiptap/pm/transform';
 
 import {BLOCKQUOTE, HEADING, LIST_ITEM, PARAGRAPH} from './NodeNames';
 import {compareNumber} from './compareNumber';

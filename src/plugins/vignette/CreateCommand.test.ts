@@ -4,9 +4,9 @@
  */
 
 import { UICommand } from '../../core';
-import {createCommand} from './CreateCommand';
-import {EditorState} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
+import { createCommand } from './CreateCommand';
+import { EditorState } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
 
 describe('create command', () => {
   let command: UICommand;
@@ -23,10 +23,10 @@ describe('create command', () => {
 
   it('should execute', () => {
     const mockState = {
-        tr: {
-          docChanged: false
-        }
-    } as unknown as EditorState;
+      tr: {
+        docChanged: false,
+      },
+    } as EditorState;
     expect(command.execute(mockState)).toBeFalsy();
   });
 
@@ -35,28 +35,28 @@ describe('create command', () => {
   });
 
   it('should render label', () => {
-    const mockState = null as unknown as EditorState;
+    const mockState = null as EditorState;
     expect(command.renderLabel(mockState)).toBeNull();
   });
 
   it('should be active', () => {
-    const mockState = null as unknown as EditorState;
+    const mockState = null as EditorState;
     expect(command.isActive(mockState)).toBeTruthy();
   });
 
   it('should execute Custom', () => {
-    const mockState = null as unknown as EditorState;
-    const mockTr = {} as unknown as Transform;
+    const mockState = null as EditorState;
+    const mockTr = {} as Transform;
     expect(command.executeCustom(mockState, mockTr, 0, 0)).toBe(mockTr);
   });
 
   it('should execute with user input', () => {
-    const mockState = null as unknown as EditorState;
+    const mockState = null as EditorState;
     expect(command.executeWithUserInput(mockState)).toBeFalsy();
   });
 
   it('should wait', async () => {
-    const mockState = null as unknown as EditorState;
+    const mockState = null as EditorState;
     expect(await command.waitForUserInput(mockState)).toBeFalsy();
   });
 });

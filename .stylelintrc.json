@@ -1,10 +1,22 @@
 {
-  "extends": "stylelint-config-standard",
+  "extends": [
+    "stylelint-config-standard-scss"
+  ],
   "rules": {
-    "selector-type-no-unknown": [true, {
-      "ignoreTypes": ["nobr"]
-    }],
-    "no-descending-specificity":null,
-    "selector-class-pattern": null
+    "selector-type-no-unknown": [
+      true,
+      {
+        "ignoreTypes": [
+          "nobr",
+          "capco-mark"
+        ]
+      }
+    ],
+    "no-descending-specificity": null,
+    "selector-class-pattern": null,
+    "nesting-selector-no-missing-scoping-root": null,
+    "scss/at-mixin-pattern": null,
+    "scss/dollar-variable-pattern": null,
+    "scss/operator-no-unspaced": null
   }
 }

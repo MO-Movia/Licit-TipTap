@@ -6,7 +6,11 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import toCSSLineSpacing from '../toCSSLineSpacing';
 import convertToCSSPTValue from '../convertToCSSPTValue';
-import { DOMOutputSpec } from 'prosemirror-model';
+import { DOMOutputSpec } from '@tiptap/pm/model';
+import {
+  toCustomStyleDOM,
+  ATTRIBUTE_STYLE_NAME,
+} from '../../plugins/custom-styles/CustomStyleNodeSpec';
 
 // This assumes that every 36pt maps to one indent level.
 export const INDENT_MARGIN_PT_SIZE = 36;
@@ -14,8 +18,10 @@ export const MIN_INDENT_LEVEL = 0;
 export const MAX_INDENT_LEVEL = 7;
 export const ATTRIBUTE_INDENT = 'data-indent';
 export const ATTRIBUTE_STYLE_LEVEL = 'data-style-level';
-export const RESERVED_STYLE_NONE = 'None';
-export const RESERVED_STYLE_NONE_NUMBERING = RESERVED_STYLE_NONE + '-@#$-';
+export const ATTRIBUTE_PARAGRAPH_SPACING_BEFORE =
+  'data-paragraph-spacing-before';
+export const ATTRIBUTE_PARAGRAPH_SPACING_AFTER =
+  'data-paragraph-spacing-after';
 const cssVal = new Set<string>(['', '0%', '0pt', '0px']);
 
 export const EMPTY_CSS_VALUE = cssVal;
@@ -36,86 +42,56 @@ export type AttrType = {
   type?;
   visible?;
   indent?;
+  reset?: boolean | string | null;
   listStyleType?;
   class?;
   latex?;
   name?;
   size?;
+  paragraphSpacingBefore?;
+  paragraphSpacingAfter?;
 };
 
 const ALIGN_PATTERN = /(left|right|center|justify)/;
+const REGEX_SPECIAL_CHARS = /[.*+?^${}()|[\]\\]/g;
+
+/**
+ * Compiled `getInlineStyleProperty` patterns keyed by CSS property name.
+ * Property names come from a small fixed set, so this stays bounded.
+ */
+const INLINE_STYLE_PATTERN_CACHE = new Map<string, RegExp>();
+
+/**
+ * Every paragraph `parseHTML` attribute handler used to recompute the same
+ * derived attrs (~9 calls per `<p>`). Memoize on the element so a single
+ * parse computes them once.
+ */
+const PARAGRAPH_DOM_ATTRS_CACHE = new WeakMap<
+  HTMLElement,
+  Record<string, unknown>
+>();
+
 type ParagraphStyleAttrs = Pick<
   AttrType,
   | 'align'
   | 'lineSpacing'
-  | 'marginTop'
-  | 'marginBottom'
-  | 'marginLeft'
-  | 'marginRight'
-  | 'paddingTop'
-  | 'paddingBottom'
+  | 'paragraphSpacingBefore'
+  | 'paragraphSpacingAfter'
 >;
 
-function getInlineStyleProperty(
-  dom: HTMLElement,
-  propertyName: string
-): string | null {
-  const inlineStyle = dom.getAttribute('style') || '';
-  if (!inlineStyle) {
-    return null;
-  }
-
-  const escapedProperty = propertyName.replaceAll(
-    /[.*+?^${}()|[\]\\]/g,
-    String.raw`\$&`
-  );
-  const regexp = new RegExp(String.raw`(?:^|;)\s*${escapedProperty}\s*:\s*([^;]+)`, 'i');
-  const match = regexp.exec(inlineStyle);
-  if (!match?.[1]) {
-    return null;
-  }
-
-  const value = match[1].trim();
-  return value || null;
-}
-
-function resolveMarginValue(dom: HTMLElement, cssProperty: string): string | null {
-  const fromStyleMap: Record<string, string> = {
-    'margin-top': dom.style.marginTop,
-    'margin-bottom': dom.style.marginBottom,
-    'margin-left': dom.style.marginLeft,
-    'margin-right': dom.style.marginRight,
-  };
-  const fromStyle = fromStyleMap[cssProperty] ?? '';
-
-  const attrNameMap: Record<string, string> = {
-    'margin-top': 'marginTop',
-    'margin-bottom': 'marginBottom',
-    'margin-left': 'marginLeft',
-    'margin-right': 'marginRight',
-  };
-  const attrName = attrNameMap[cssProperty] ?? cssProperty;
-
-  if (fromStyle) {
-    return fromStyle;
-  }
-
-  return (
-    getInlineStyleProperty(dom, cssProperty) ??
-    dom.getAttribute(cssProperty) ??
-    dom.getAttribute(attrName) ??
-    null
-  );
-}
-
 function getAttrs(dom: HTMLElement): Record<string, unknown> {
-  const {
-    lineHeight,
-    textAlign,
-    marginLeft,
-    paddingTop,
-    paddingBottom,
-  } =
+  const cached = PARAGRAPH_DOM_ATTRS_CACHE.get(dom);
+  if (cached) {
+    return cached;
+  }
+
+  const attrs = computeAttrs(dom);
+  PARAGRAPH_DOM_ATTRS_CACHE.set(dom, attrs);
+  return attrs;
+}
+
+function computeAttrs(dom: HTMLElement): Record<string, unknown> {
+  const { lineHeight, textAlign, marginLeft, marginTop, marginBottom } =
     dom.style;
 
   let align = dom.getAttribute('align') || textAlign || 'left';
@@ -131,44 +107,100 @@ function getAttrs(dom: HTMLElement): Record<string, unknown> {
 
   const lineSpacing = lineHeight ? toCSSLineSpacing(lineHeight) : null;
 
+  // `reset` marks a numbered paragraph whose list counters restart
+  // (serialized as `reset="true"`; any other value parses back to null).
+  const reset = dom.getAttribute('reset') === 'true' ? true : null;
   const id = dom.getAttribute('id') || '';
-  const reset = dom.getAttribute('reset') || '';
-  const overriddenAlign = dom.getAttribute('overriddenAlign') || '';
-  const overriddenAlignValue = dom.getAttribute('overriddenAlignValue') || '';
-  const overriddenLineSpacing = dom.getAttribute('overriddenLineSpacing') || '';
-  const overriddenLineSpacingValue =
-    dom.getAttribute('overriddenLineSpacingValue') || '';
-  const overriddenIndent = dom.getAttribute('overriddenIndent') || '';
-  const overriddenIndentValue = dom.getAttribute('overriddenIndentValue') || '';
-  const selectionId = dom.getAttribute('selectionId') || '';
-  const objectId = dom.getAttribute('objectId') || '';
-  const marginTop = resolveMarginValue(dom, 'margin-top');
-  const marginBottom = resolveMarginValue(dom, 'margin-bottom');
-  const marginLeftValue = resolveMarginValue(dom, 'margin-left');
-  const marginRight = resolveMarginValue(dom, 'margin-right');
-  const hangingIndent = dom.getAttribute('hangingIndent') || '';
+  // Absent ids parse to `null` (not '') so they stay equal to the schema
+  // defaults and do not dirty round-tripped nodes.
+  const selectionId = dom.getAttribute('selectionId') || null;
+  const objectId = dom.getAttribute('objectId') || null;
+  // Set by the ObjectId plugin on edited paragraphs; plain attr so it
+  // round-trips through document JSON.
+  const dirty = dom.getAttribute('dirty') === 'true' || null;
+  // Decoration flags read by the floating-menu/slice plugins.
+  const isDeco = {
+    isTag: dom.getAttribute('isTag') === 'true',
+    isComment: dom.getAttribute('isComment') === 'true',
+    isSlice: dom.getAttribute('isSlice') === 'true',
+  };
+  // Per-paragraph spacing overrides are plain string attrs holding pt values.
+  // They parse back from the rendered margin-top/margin-bottom inline styles
+  // (or the explicit data attrs) so HTML round-trips cleanly.
+  const paragraphSpacingBefore = resolveParagraphSpacingValue(
+    dom,
+    'margin-top',
+    marginTop,
+    ATTRIBUTE_PARAGRAPH_SPACING_BEFORE
+  );
+  const paragraphSpacingAfter = resolveParagraphSpacingValue(
+    dom,
+    'margin-bottom',
+    marginBottom,
+    ATTRIBUTE_PARAGRAPH_SPACING_AFTER
+  );
   return {
     align,
     indent,
     lineSpacing,
-    marginTop,
-    marginBottom,
-    marginLeft: marginLeftValue,
-    marginRight,
-    paddingTop,
-    paddingBottom,
+    paragraphSpacingBefore,
+    paragraphSpacingAfter,
     reset,
     id,
-    overriddenAlign,
-    overriddenAlignValue,
-    overriddenLineSpacing,
-    overriddenLineSpacingValue,
-    overriddenIndent,
-    overriddenIndentValue,
     selectionId,
     objectId,
-    hangingIndent,
+    dirty,
+    isDeco,
   };
+}
+
+function resolveParagraphSpacingValue(
+  dom: HTMLElement,
+  cssProperty: string,
+  styleValue: string,
+  attrName: string
+): string | null {
+  const dataValue = dom.getAttribute(attrName);
+  if (dataValue !== null && dataValue !== '') {
+    return dataValue;
+  }
+
+  const raw = styleValue || getInlineStyleProperty(dom, cssProperty);
+  if (!raw) {
+    return null;
+  }
+  const ptValue = convertToCSSPTValue(raw);
+  return ptValue ? String(ptValue) : '0';
+}
+
+function getInlineStyleProperty(
+  dom: HTMLElement,
+  propertyName: string
+): string | null {
+  const inlineStyle = dom.getAttribute('style') || '';
+  if (!inlineStyle) {
+    return null;
+  }
+
+  let regexp = INLINE_STYLE_PATTERN_CACHE.get(propertyName);
+  if (!regexp) {
+    const escapedProperty = propertyName.replaceAll(
+      REGEX_SPECIAL_CHARS,
+      String.raw`\$&`
+    );
+    regexp = new RegExp(
+      String.raw`(?:^|;)\s*${escapedProperty}\s*:\s*([^;]+)`,
+      'i'
+    );
+    INLINE_STYLE_PATTERN_CACHE.set(propertyName, regexp);
+  }
+  const match = regexp.exec(inlineStyle);
+  if (!match?.[1]) {
+    return null;
+  }
+
+  const value = match[1].trim();
+  return value || null;
 }
 
 function getStyle(attrs: { [key: string]: unknown }): string {
@@ -178,12 +210,8 @@ function getStyle(attrs: { [key: string]: unknown }): string {
 function getStyleEx({
   align,
   lineSpacing,
-  marginTop,
-  marginBottom,
-  marginLeft,
-  marginRight,
-  paddingTop,
-  paddingBottom,
+  paragraphSpacingBefore,
+  paragraphSpacingAfter,
 }: ParagraphStyleAttrs): string {
   let style = '';
   if (align && align !== 'left') {
@@ -194,59 +222,61 @@ function getStyleEx({
     const cssLineSpacing = toCSSLineSpacing(lineSpacing);
     style +=
       `line-height: ${cssLineSpacing};` +
-      // This creates the local css variable `--czi-content-line-height`
+      // This creates the local css variable `--ltt-content-line-height`
       // that its children may apply.
-      `--czi-content-line-height: ${cssLineSpacing};`;
-  }
-
-  if (marginTop !== null && marginTop !== undefined && marginTop !== '') {
-    style += `margin-top: ${marginTop};`;
+      `--ltt-content-line-height: ${cssLineSpacing};`;
   }
 
   if (
-    marginBottom !== null &&
-    marginBottom !== undefined &&
-    marginBottom !== ''
+    paragraphSpacingBefore !== null &&
+    paragraphSpacingBefore !== undefined &&
+    paragraphSpacingBefore !== ''
   ) {
-    style += `margin-bottom: ${marginBottom};`;
-  }
-  if (marginLeft !== null && marginLeft !== undefined && marginLeft !== '') {
-    style += `margin-left: ${marginLeft};`;
-  }
-  if (marginRight !== null && marginRight !== undefined && marginRight !== '') {
-    style += `margin-right: ${marginRight};`;
+    style += `margin-top: ${paragraphSpacingBefore}pt;`;
   }
 
-  if (paddingTop && !EMPTY_CSS_VALUE.has(paddingTop)) {
-    style += `padding-top: ${paddingTop};`;
+  if (
+    paragraphSpacingAfter !== null &&
+    paragraphSpacingAfter !== undefined &&
+    paragraphSpacingAfter !== ''
+  ) {
+    style += `margin-bottom: ${paragraphSpacingAfter}pt;`;
   }
-  if (paddingBottom && !EMPTY_CSS_VALUE.has(paddingBottom)) {
-    style += `padding-bottom: ${paddingBottom};`;
-  }
+
   return style;
 }
 
 function toDOM(node): DOMOutputSpec {
-  const {
-    indent,
-    id,
-    reset,
-    overriddenAlign,
-    overriddenAlignValue,
-    overriddenLineSpacing,
-    overriddenLineSpacingValue,
-    overriddenIndent,
-    overriddenIndentValue,
-    selectionId,
-    indentPosition,
-    hangingIndent
-  } = node.attrs;
+  const { indent, id, selectionId, reset, isDeco } = node.attrs;
   const attrs = { ...node.attrs };
-  delete attrs.pendingMarks;
   const style = getStyle(node.attrs);
+
+  // `isDeco` is an object attr; emitting it verbatim would serialize as
+  // `isDeco="[object Object]"`. Decompose into the legacy `isTag`/
+  // `isComment`/`isSlice` flags instead.
+  delete attrs.isDeco;
+  if (isDeco) {
+    if (isDeco.isTag !== undefined) {
+      attrs.isTag = String(isDeco.isTag);
+    }
+    if (isDeco.isComment !== undefined) {
+      attrs.isComment = String(isDeco.isComment);
+    }
+    if (isDeco.isSlice !== undefined) {
+      attrs.isSlice = String(isDeco.isSlice);
+    }
+  }
 
   if (style) {
     attrs.style = style;
+  }
+
+  // Normalize the tri-state `reset` attr: only emit `reset="true"`,
+  // never `reset="false"`/`reset="null"`.
+  if (reset === true || reset === 'true') {
+    attrs.reset = 'true';
+  } else {
+    delete attrs.reset;
   }
 
   if (indent) {
@@ -255,20 +285,6 @@ function toDOM(node): DOMOutputSpec {
   if (id) {
     attrs.id = id;
   }
-  if (indentPosition && hangingIndent) {
-    attrs['hangingIndent'] = 'true';
-    attrs['indentPosition'] = indentPosition;
-    const hIndentpx = Number(indentPosition) * 96;
-    document.documentElement.style.setProperty('--hangingIndentMargin', `${hIndentpx}px`);
-  }
-  attrs.hangingIndent = hangingIndent;
-  attrs.reset = reset;
-  attrs.overriddenAlign = overriddenAlign;
-  attrs.overriddenLineSpacing = overriddenLineSpacing;
-  attrs.overriddenIndent = overriddenIndent;
-  attrs.overriddenAlignValue = overriddenAlignValue;
-  attrs.overriddenLineSpacingValue = overriddenLineSpacingValue;
-  attrs.overriddenIndentValue = overriddenIndentValue;
 
   if (selectionId) {
     attrs.selectionId = selectionId;
@@ -318,9 +334,6 @@ const ParagraphNode = Node.create({
           return { align: String(attributes.align) };
         },
       },
-      color: {
-        default: null,
-      },
       id: {
         default: null,
         parseHTML: (element) => getAttrs(element).id,
@@ -345,132 +358,44 @@ const ParagraphNode = Node.create({
           return {};
         },
       },
-      marginTop: {
+      paragraphSpacingBefore: {
         default: null,
-        parseHTML: (element) => getAttrs(element).marginTop,
-        renderHTML: (attributes) => {
-          if (attributes.marginTop === null || attributes.marginTop === undefined)
-            return {};
-          return {};
-        },
-      },
-      marginBottom: {
-        default: null,
-        parseHTML: (element) => getAttrs(element).marginBottom,
+        parseHTML: (element) => getAttrs(element).paragraphSpacingBefore,
         renderHTML: (attributes) => {
           if (
-            attributes.marginBottom === null ||
-            attributes.marginBottom === undefined
+            attributes.paragraphSpacingBefore === null ||
+            attributes.paragraphSpacingBefore === undefined
           )
             return {};
-          return {};
+          return {
+            [ATTRIBUTE_PARAGRAPH_SPACING_BEFORE]: String(
+              attributes.paragraphSpacingBefore
+            ),
+          };
         },
       },
-      marginLeft: {
+      paragraphSpacingAfter: {
         default: null,
-        parseHTML: (element) => getAttrs(element).marginLeft,
+        parseHTML: (element) => getAttrs(element).paragraphSpacingAfter,
         renderHTML: (attributes) => {
           if (
-            attributes.marginLeft === null ||
-            attributes.marginLeft === undefined
+            attributes.paragraphSpacingAfter === null ||
+            attributes.paragraphSpacingAfter === undefined
           )
             return {};
-          return {};
-        },
-      },
-      marginRight: {
-        default: null,
-        parseHTML: (element) => getAttrs(element).marginRight,
-        renderHTML: (attributes) => {
-          if (
-            attributes.marginRight === null ||
-            attributes.marginRight === undefined
-          )
-            return {};
-          return {};
-        },
-      },
-      paddingBottom: {
-        default: null,
-        parseHTML: (element) => getAttrs(element).paddingBottom,
-        renderHTML: (attributes) => {
-          if (!attributes.paddingBottom) return {};
-          return {};
-        },
-      },
-      paddingTop: {
-        default: null,
-        parseHTML: (element) => getAttrs(element).paddingTop,
-        renderHTML: (attributes) => {
-          if (!attributes.paddingTop) return {};
-          return {};
+          return {
+            [ATTRIBUTE_PARAGRAPH_SPACING_AFTER]: String(
+              attributes.paragraphSpacingAfter
+            ),
+          };
         },
       },
       reset: {
         default: null,
         parseHTML: (element) => getAttrs(element).reset,
         renderHTML: (attributes) => {
-          return { reset: attributes.reset || '' };
-        },
-      },
-      overriddenAlign: {
-        default: null,
-        parseHTML: (element) => getAttrs(element).overriddenAlign,
-        renderHTML: (attributes) => {
-          return { overriddenAlign: attributes.overriddenAlign || '' };
-        },
-      },
-      overriddenLineSpacing: {
-        default: null,
-        parseHTML: (element) => getAttrs(element).overriddenLineSpacing,
-        renderHTML: (attributes) => {
-          return {
-            overriddenLineSpacing: attributes.overriddenLineSpacing || '',
-          };
-        },
-      },
-      overriddenIndent: {
-        default: null,
-        parseHTML: (element) => getAttrs(element).overriddenIndent,
-        renderHTML: (attributes) => {
-          return { overriddenIndent: attributes.overriddenIndent || '' };
-        },
-      },
-      overriddenAlignValue: {
-        default: null,
-        parseHTML: (element) => getAttrs(element).overriddenAlignValue,
-        renderHTML: (attributes) => {
-          return {
-            overriddenAlignValue: attributes.overriddenAlignValue || '',
-          };
-        },
-      },
-      overriddenLineSpacingValue: {
-        default: null,
-        parseHTML: (element) => getAttrs(element).overriddenLineSpacingValue,
-        renderHTML: (attributes) => {
-          return {
-            overriddenLineSpacingValue:
-              attributes.overriddenLineSpacingValue || '',
-          };
-        },
-      },
-      overriddenIndentValue: {
-        default: null,
-        parseHTML: (element) => getAttrs(element).overriddenIndentValue,
-        renderHTML: (attributes) => {
-          return {
-            overriddenIndentValue: attributes.overriddenIndentValue || '',
-          };
-        },
-      },
-      hangingIndent: {
-        default: null,
-        parseHTML: (element) => getAttrs(element).hangingIndent,
-        renderHTML: (attributes) => {
-          return {
-            hangingIndent: attributes.hangingIndent || '',
-          };
+          if (!attributes.reset || attributes.reset === 'false') return {};
+          return { reset: 'true' };
         },
       },
       selectionId: {
@@ -489,11 +414,45 @@ const ParagraphNode = Node.create({
           return { objectId: attributes.objectId };
         },
       },
-      pendingMarks: {
+      dirty: {
         default: null,
-        renderHTML: () => {
-          return {};
+        parseHTML: (element) => getAttrs(element).dirty,
+        renderHTML: (attributes) => {
+          if (!attributes.dirty) return {};
+          return { dirty: 'true' };
         },
+      },
+      isDeco: {
+        default: null,
+        parseHTML: (element) => getAttrs(element).isDeco,
+        renderHTML: (attributes) => {
+          const isDeco = attributes.isDeco as {
+            isTag?: boolean;
+            isComment?: boolean;
+            isSlice?: boolean;
+          } | null;
+          if (!isDeco) return {};
+          const rendered: Record<string, string> = {};
+          if (isDeco.isTag !== undefined) {
+            rendered.isTag = String(isDeco.isTag);
+          }
+          if (isDeco.isComment !== undefined) {
+            rendered.isComment = String(isDeco.isComment);
+          }
+          if (isDeco.isSlice !== undefined) {
+            rendered.isSlice = String(isDeco.isSlice);
+          }
+          return rendered;
+        },
+      },
+      styleName: {
+        default: null,
+        // Read both the new `data-style-name` and the legacy `styleName`
+        // attr so previously serialized HTML keeps parsing.
+        parseHTML: (element) =>
+          element.getAttribute(ATTRIBUTE_STYLE_NAME) ??
+          element.getAttribute('styleName'),
+        renderHTML: () => ({}),
       },
     };
   },
@@ -502,16 +461,22 @@ const ParagraphNode = Node.create({
     return [{ tag: 'p' }];
   },
 
-  renderHTML({ HTMLAttributes }) {
-    const style = getStyle(HTMLAttributes);
-    const attrs = { ...HTMLAttributes };
-    delete attrs.pendingMarks;
+  renderHTML({ node, HTMLAttributes }) {
+    const baseToDOM = (): DOMOutputSpec => {
+      const style = getStyle(HTMLAttributes);
+      const attrs = { ...HTMLAttributes };
 
-    if (style) {
-      attrs.style = style;
-    }
+      if (style) {
+        attrs.style = style;
+      }
 
-    return ['p', mergeAttributes(this.options.HTMLAttributes, attrs), 0];
+      return ['p', mergeAttributes(this.options.HTMLAttributes, attrs), 0];
+    };
+
+    // Style/numbering decorations (data-style-name, counter rules,
+    // data-style-* negation attrs) are appended here — the same role the
+    // removed `EditorSchema` toDOM binding played.
+    return toCustomStyleDOM(baseToDOM, node);
   },
 });
 

@@ -3,9 +3,9 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorView } from 'prosemirror-view';
-import { EditorState } from 'prosemirror-state';
-import { Node } from 'prosemirror-model';
+import { EditorView } from '@tiptap/pm/view';
+import { EditorState } from '@tiptap/pm/state';
+import { Node } from '@tiptap/pm/model';
 import { FloatRuntime, SliceModel } from './model';
 
 export function createSliceManager(runtime: FloatRuntime) {

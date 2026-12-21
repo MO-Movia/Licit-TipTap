@@ -3,11 +3,11 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Schema } from 'prosemirror-model';
-import { EditorState, Transaction } from 'prosemirror-state';
-import { DecorationSet, EditorView } from 'prosemirror-view';
+import { Schema } from '@tiptap/pm/model';
+import { EditorState, Transaction } from '@tiptap/pm/state';
+import { DecorationSet, EditorView } from '@tiptap/pm/view';
 import { LicitHighlightTextPlugin, PluginState } from '.';
-const writeText = jest.fn().mockReturnValue('copy');
+const writeText = vi.fn().mockReturnValue('copy');
 
 Object.assign(navigator, {
   clipboard: {
@@ -15,16 +15,19 @@ Object.assign(navigator, {
   },
 });
 describe('LicitHighlightTextPlugin', () => {
-  jest.mock('prosemirror-model', () => {
-    const originalModule: { DOMParser: () => object } =
-      jest.requireActual('prosemirror-model');
-    jest.spyOn(originalModule, 'DOMParser').mockReturnValue({
-      fromSchema: jest.fn(() => ({
-        parse: jest.fn(),
-      })),
-    });
-  });
-  const consoleErrorSpy = jest
+  vi.doMock('@tiptap/pm/model', () =>
+    mockModule(async () => {
+      const originalModule: { DOMParser: () => object } =
+        await vi.importActual('@tiptap/pm/model');
+      vi.spyOn(originalModule, 'DOMParser').mockReturnValue({
+        fromSchema: vi.fn(() => ({
+          parse: vi.fn(),
+        })),
+      });
+      return {};
+    })
+  );
+  const consoleErrorSpy = vi
     .spyOn(console, 'error')
     .mockImplementation(() => undefined);
 
@@ -97,10 +100,7 @@ describe('LicitHighlightTextPlugin', () => {
 
   it('should handle init', () => {
     expect(
-      plugin.spec.state?.init(
-        null,
-        { docNode } as unknown as EditorState
-      )
+      plugin.spec.state?.init(null, { docNode } as unknown as EditorState)
     ).toBeDefined();
   });
 
@@ -224,7 +224,7 @@ describe('LicitHighlightTextPlugin', () => {
   });
   it('should handle apply when state empty', () => {
     const pluginInstance = plugin;
-    jest.spyOn(pluginInstance, 'getState').mockReturnValue({} as PluginState);
+    vi.spyOn(pluginInstance, 'getState').mockReturnValue({} as PluginState);
     const boundDecorations = pluginInstance.spec.props?.decorations?.bind(
       pluginInstance
     ) as (state: EditorState) => unknown;
@@ -234,7 +234,7 @@ describe('LicitHighlightTextPlugin', () => {
   describe('Decoration Props', () => {
     it('should return decorations from plugin state', () => {
       const pluginInstance = plugin;
-      jest.spyOn(pluginInstance, 'getState').mockReturnValue({
+      vi.spyOn(pluginInstance, 'getState').mockReturnValue({
         highlightClass: 'hi',
         decorations: DecorationSet.empty,
       });
@@ -249,7 +249,7 @@ describe('LicitHighlightTextPlugin', () => {
 
     it('should handle undefined plugin state', () => {
       const pluginInstance = plugin;
-      jest.spyOn(pluginInstance, 'getState').mockReturnValue(undefined);
+      vi.spyOn(pluginInstance, 'getState').mockReturnValue(undefined);
 
       const boundDecorations = pluginInstance.spec.props?.decorations?.bind(
         pluginInstance
@@ -268,8 +268,8 @@ describe('LicitHighlightTextPlugin', () => {
         individualHighlightClass: 'individual-highlight',
       };
 
-      const mockDispatch = jest.fn();
-      const mockSetMeta = jest.fn();
+      const mockDispatch = vi.fn();
+      const mockSetMeta = vi.fn();
 
       LicitHighlightTextPlugin.updateSearchTerm(
         {
@@ -288,8 +288,8 @@ describe('LicitHighlightTextPlugin', () => {
         highlightClass: 'match-highlight',
       };
 
-      const mockDispatch = jest.fn();
-      const mockSetMeta = jest.fn();
+      const mockDispatch = vi.fn();
+      const mockSetMeta = vi.fn();
 
       LicitHighlightTextPlugin.updateSearchTerm(
         {
@@ -389,18 +389,14 @@ describe('LicitHighlightTextPlugin', () => {
   describe('Plugin State Initialization', () => {
     it('should handle init (case 2)', () => {
       expect(
-        plugin.spec.state?.init(
-          null,
-          { docNode } as unknown as EditorState
-        )
+        plugin.spec.state?.init(null, { docNode } as unknown as EditorState)
       ).toBeDefined();
     });
 
     it('should initialize with empty decorations', () => {
-      const initState = plugin.spec.state?.init(
-        null,
-        { docNode } as unknown as EditorState
-      );
+      const initState = plugin.spec.state?.init(null, {
+        docNode,
+      } as unknown as EditorState);
       expect(initState?.decorations).toBeDefined();
     });
   });
@@ -495,7 +491,7 @@ describe('LicitHighlightTextPlugin', () => {
     const tr = {
       doc: {
         content: { size: 50 },
-        nodesBetween: jest.fn(
+        nodesBetween: vi.fn(
           (from, _to, callback: (a: unknown, b: unknown) => unknown) => {
             callback({ isTextblock: false }, from);
           }
@@ -547,12 +543,12 @@ describe('LicitHighlightTextPlugin', () => {
 
   describe('toggleWholeWordMatching', () => {
     it('should update search term with matchWholeWordsOnly flag', () => {
-      jest.spyOn(LicitHighlightTextPlugin, 'getPluginState').mockReturnValue({
+      vi.spyOn(LicitHighlightTextPlugin, 'getPluginState').mockReturnValue({
         searchTerm: 'test',
         highlightClass: 'highlight-class',
         decorations: DecorationSet.empty,
       });
-      const updateSearchTermSpy = jest
+      const updateSearchTermSpy = vi
         .spyOn(LicitHighlightTextPlugin, 'updateSearchTerm')
         .mockImplementation(() => undefined);
       const mockView = {
@@ -575,10 +571,10 @@ describe('LicitHighlightTextPlugin', () => {
     });
 
     it('should not update search term when plugin state is undefined', () => {
-      jest
-        .spyOn(LicitHighlightTextPlugin, 'getPluginState')
-        .mockReturnValue(undefined);
-      const updateSearchTermSpy = jest
+      vi.spyOn(LicitHighlightTextPlugin, 'getPluginState').mockReturnValue(
+        undefined
+      );
+      const updateSearchTermSpy = vi
         .spyOn(LicitHighlightTextPlugin, 'updateSearchTerm')
         .mockImplementation(() => undefined);
 
@@ -595,13 +591,13 @@ describe('LicitHighlightTextPlugin', () => {
     });
 
     it('should not update search term when search term is empty', () => {
-      jest.spyOn(LicitHighlightTextPlugin, 'getPluginState').mockReturnValue({
+      vi.spyOn(LicitHighlightTextPlugin, 'getPluginState').mockReturnValue({
         searchTerm: '',
         highlightClass: 'highlight-class',
         decorations: DecorationSet.empty,
       });
 
-      const updateSearchTermSpy = jest
+      const updateSearchTermSpy = vi
         .spyOn(LicitHighlightTextPlugin, 'updateSearchTerm')
         .mockImplementation(() => undefined);
       const mockView = {
@@ -624,11 +620,11 @@ describe('LicitHighlightTextPlugin', () => {
         decorations: DecorationSet.empty,
       } as PluginState;
 
-      jest
-        .spyOn(LicitHighlightTextPlugin, 'getPluginState')
-        .mockReturnValue(mockPluginState);
+      vi.spyOn(LicitHighlightTextPlugin, 'getPluginState').mockReturnValue(
+        mockPluginState
+      );
 
-      const updateSearchTermSpy = jest
+      const updateSearchTermSpy = vi
         .spyOn(LicitHighlightTextPlugin, 'updateSearchTerm')
         .mockImplementation(() => undefined);
 
@@ -649,11 +645,11 @@ describe('LicitHighlightTextPlugin', () => {
     });
 
     it('should not update search term when plugin state is undefined (case 2)', () => {
-      jest
-        .spyOn(LicitHighlightTextPlugin, 'getPluginState')
-        .mockReturnValue(undefined);
+      vi.spyOn(LicitHighlightTextPlugin, 'getPluginState').mockReturnValue(
+        undefined
+      );
 
-      const updateSearchTermSpy = jest
+      const updateSearchTermSpy = vi
         .spyOn(LicitHighlightTextPlugin, 'updateSearchTerm')
         .mockImplementation(() => undefined);
 
@@ -670,13 +666,13 @@ describe('LicitHighlightTextPlugin', () => {
     });
 
     it('should not update search term when search term is empty (case 2)', () => {
-      jest.spyOn(LicitHighlightTextPlugin, 'getPluginState').mockReturnValue({
+      vi.spyOn(LicitHighlightTextPlugin, 'getPluginState').mockReturnValue({
         searchTerm: '',
         highlightClass: 'highlight-class',
         decorations: DecorationSet.empty,
       });
 
-      const updateSearchTermSpy = jest
+      const updateSearchTermSpy = vi
         .spyOn(LicitHighlightTextPlugin, 'updateSearchTerm')
         .mockImplementation(() => undefined);
 
@@ -693,8 +689,8 @@ describe('LicitHighlightTextPlugin', () => {
   });
 
   it('should handle updateSearchTerm with default empty properties', () => {
-    const mockDispatch = jest.fn();
-    const mockSetMeta = jest.fn().mockReturnValue({});
+    const mockDispatch = vi.fn();
+    const mockSetMeta = vi.fn().mockReturnValue({});
 
     const mockView = {
       dispatch: mockDispatch,

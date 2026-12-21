@@ -8,10 +8,10 @@ import {
   Plugin,
   TextSelection,
   Transaction,
-} from 'prosemirror-state';
-import {schema} from 'prosemirror-schema-basic';
-import {DOMParser} from 'prosemirror-model';
-import {EditorView} from 'prosemirror-view';
+} from '@tiptap/pm/state';
+import { schema } from 'prosemirror-schema-basic';
+import { DOMParser } from '@tiptap/pm/model';
+import { EditorView } from '@tiptap/pm/view';
 
 type SelectionPlaceholderModule = typeof import('./selectionPlaceholderPlugin');
 
@@ -21,14 +21,13 @@ describe('SelectionPlaceholderPlugin', () => {
   let showSelectionPlaceholder: SelectionPlaceholderModule['showSelectionPlaceholder'];
   let hideSelectionPlaceholder: SelectionPlaceholderModule['hideSelectionPlaceholder'];
 
-  beforeEach(() => {
-    jest.resetModules();
+  beforeEach(async () => {
+    vi.resetModules();
     ({
       default: SelectionPlaceholderPlugin,
       showSelectionPlaceholder,
       hideSelectionPlaceholder,
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-    } = require('./selectionPlaceholderPlugin') as SelectionPlaceholderModule);
+    } = await import('./selectionPlaceholderPlugin'));
 
     const content = document.createElement('div');
     content.innerHTML = '<p>Hello World</p>';
@@ -63,11 +62,11 @@ describe('SelectionPlaceholderPlugin', () => {
   });
 
   it('should add a selection placeholder decoration', () => {
-    const {state} = view;
-    const {tr} = state;
+    const { state } = view;
+    const { tr } = state;
 
     const newTr = showSelectionPlaceholder(state, tr) as Transaction;
-    newTr.getMeta = jest.fn().mockReturnValue({add: {from: 1, to: 5}});
+    newTr.getMeta = vi.fn().mockReturnValue({ add: { from: 1, to: 5 } });
     const plugin = view.state.plugins.find(
       (p) => p instanceof SelectionPlaceholderPlugin
     ) as Plugin;
@@ -78,10 +77,10 @@ describe('SelectionPlaceholderPlugin', () => {
     expect(decorations.find()).toHaveLength(1);
     const deco = decorations.find()[0];
     expect(deco.spec.id.name).toBe('SelectionPlaceholderPlugin');
-    expect(deco.type.attrs.class).toBe('czi-selection-placeholder');
+    expect(deco.type.attrs.class).toBe('ltt-selection-placeholder');
   });
   it('should add a selection placeholder when selection is created', () => {
-    const {state} = view;
+    const { state } = view;
     const selection = TextSelection.create(state.doc, 1, 5);
     const tr = state.tr.setSelection(selection);
 
@@ -96,14 +95,14 @@ describe('SelectionPlaceholderPlugin', () => {
     expect(decorations.find()).toHaveLength(1);
     const deco = decorations.find()[0];
     expect(deco.spec.id.name).toBe('SelectionPlaceholderPlugin');
-    expect(deco.type.attrs.class).toBe('czi-selection-placeholder');
+    expect(deco.type.attrs.class).toBe('ltt-selection-placeholder');
   });
   it('Selection should be empty if set not provided', () => {
-    const {state} = view;
-    const {tr} = state;
+    const { state } = view;
+    const { tr } = state;
 
     const newTr = showSelectionPlaceholder(state, tr) as Transaction;
-    newTr.getMeta = jest.fn().mockReturnValue({remove: jest.fn()});
+    newTr.getMeta = vi.fn().mockReturnValue({ remove: vi.fn() });
     const plugin = view.state.plugins.find(
       (p) => p instanceof SelectionPlaceholderPlugin
     ) as Plugin;
@@ -122,7 +121,7 @@ describe('SelectionPlaceholderPlugin', () => {
   });
 
   it('should remove a selection placeholder decoration', () => {
-    const {state} = view;
+    const { state } = view;
     let tr = showSelectionPlaceholder(state, state.tr) as Transaction;
     const plugin = view.state.plugins.find(
       (p) => p instanceof SelectionPlaceholderPlugin
@@ -146,7 +145,7 @@ describe('SelectionPlaceholderPlugin', () => {
   });
 
   it('should hide placeholder decoration', () => {
-    const {state} = view;
+    const { state } = view;
     const selection = TextSelection.create(state.doc, 1, 5);
     const tr = state.tr.setSelection(selection);
 
@@ -163,7 +162,7 @@ describe('SelectionPlaceholderPlugin', () => {
     ) as Transaction;
 
     // Safely assert meta with known shape
-    const meta = result.getMeta(plugin) as {remove?: unknown};
+    const meta = result.getMeta(plugin) as { remove?: unknown };
 
     expect(meta.remove).toBeDefined();
   });
@@ -178,13 +177,13 @@ describe('SelectionPlaceholderPlugin', () => {
       view.state.tr
     ) as Transaction;
 
-    const meta = result.getMeta(plugin) as {remove?: unknown};
+    const meta = result.getMeta(plugin) as { remove?: unknown };
 
     expect(meta.remove).toBeDefined();
   });
 
   it('Should return same tr if plugin is not available', () => {
-    const {state} = view;
+    const { state } = view;
 
     const stateWithoutPlugin = EditorState.create({
       doc: state.doc,
@@ -202,7 +201,7 @@ describe('SelectionPlaceholderPlugin', () => {
   });
 
   it('Should state tr if tr is null for showSelectionPlaceholder', () => {
-    const {state} = view;
+    const { state } = view;
 
     const stateWithoutPlugin = EditorState.create({
       doc: state.doc,

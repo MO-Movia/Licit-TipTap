@@ -5,9 +5,9 @@
 
 import {isOrderedListNode} from './isOrderedListNode';
 import {isListNode} from './isListNode';
-import {Fragment, Node} from 'prosemirror-model';
-import {Transform} from 'prosemirror-transform';
-import {Transaction} from 'prosemirror-state';
+import {Fragment, Node} from '@tiptap/pm/model';
+import {Transform} from '@tiptap/pm/transform';
+import {Transaction} from '@tiptap/pm/state';
 
 type JointInfo = {
   content: Fragment;

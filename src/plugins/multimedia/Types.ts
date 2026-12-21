@@ -28,6 +28,28 @@ export type ImageLike = {
   width: number;
 };
 
+/**
+ * Crop data stored on the image node's `cropData`/`crop` attrs.
+ */
+export type CropDataPropValue = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  croppedBase64: string;
+};
+
+/**
+ * Input shape produced by the video editor prompt.
+ */
+export type VideoEditorState = {
+  id: string;
+  src: string;
+  width: number;
+  height: number;
+  validValue: boolean;
+};
+
 export type EditorRuntime = {
   // Image Proxy
   canProxyImageSrc?: (src: string) => boolean;

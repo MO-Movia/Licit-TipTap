@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState, Plugin, PluginKey } from 'prosemirror-state';
+import { EditorState, Plugin, PluginKey } from '@tiptap/pm/state';
 
 import { ATTRIBUTE_LAYOUT, LAYOUT } from '../constants';
 
@@ -12,7 +12,7 @@ function renderAttributes(editorState: EditorState): {
 } {
   const { doc } = editorState;
   const attrs: { [name: string]: string } = {
-    class: 'czi-prosemirror-editor',
+    class: 'ltt-prosemirror-editor',
     style: '',
   };
 

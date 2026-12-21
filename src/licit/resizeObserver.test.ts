@@ -2,8 +2,10 @@
  * @license MIT
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+
+import type { Mock } from 'vitest';
 
 // Use `require` to import dynamically after module reset
 let observe: (
@@ -16,14 +18,14 @@ let unobserve: (
 ) => void;
 
 // --- Mocks and Setup ---
-const observeMock = jest.fn();
-const unobserveMock = jest.fn();
-const disconnectMock = jest.fn();
+const observeMock = vi.fn();
+const unobserveMock = vi.fn();
+const disconnectMock = vi.fn();
 
 type MockObserverInstance = {
-  observe: jest.Mock;
-  unobserve: jest.Mock;
-  disconnect: jest.Mock;
+  observe: Mock;
+  unobserve: Mock;
+  disconnect: Mock;
   trigger: (entries: ResizeObserverEntry[]) => void;
 };
 
@@ -32,44 +34,45 @@ let lastObserverCallback: ((entries: ResizeObserverEntry[]) => void) | null =
   null;
 
 // Mock the polyfill implementation
-jest.mock('resize-observer-polyfill', () =>
-  jest
-    .fn()
-    .mockImplementation(
-      (callback: (entries: ResizeObserverEntry[]) => void) => {
-        lastObserverCallback = callback;
+vi.mock('resize-observer-polyfill', () =>
+  mockModule(() =>
+    vi.fn().mockImplementation(function (
+      this: object,
+      callback: (entries: ResizeObserverEntry[]) => void
+    ) {
+      lastObserverCallback = callback;
+      lastObserverInstance = Object.assign(this, {
+        observe: observeMock,
+        unobserve: unobserveMock,
+        disconnect: disconnectMock,
 
-        lastObserverInstance = {
-          observe: observeMock,
-          unobserve: unobserveMock,
-          disconnect: disconnectMock,
-
-          trigger(entries: ResizeObserverEntry[]) {
-            if (lastObserverCallback) {
-              lastObserverCallback(entries);
-            }
-          },
-        };
-
-        return lastObserverInstance;
-      }
-    )
+        trigger(entries: ResizeObserverEntry[]) {
+          if (lastObserverCallback) {
+            lastObserverCallback(entries);
+          }
+        },
+      });
+    })
+  )
 );
 
 describe('ResizeObserver utils', () => {
   let div: HTMLElement;
   let mockEntry: ResizeObserverEntry;
 
-  beforeEach(() => {
-    jest.resetModules();
+  beforeEach(async () => {
+    vi.resetModules();
 
     // Re-import the functions after resetting the modules cache
-    const module = jest.requireActual('./resizeObserver');
-    observe = module.observe;
-    unobserve = module.unobserve;
+    const module =
+      await vi.importActual<typeof import('./resizeObserver')>(
+        './resizeObserver'
+      );
+    observe = module.observe as typeof observe;
+    unobserve = module.unobserve as typeof unobserve;
 
     // --- Reset Mocks ---
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     lastObserverInstance = null;
     lastObserverCallback = null;
 
@@ -97,7 +100,7 @@ describe('ResizeObserver utils', () => {
 
   test('unobserve() should return immediately if observer instance is null', () => {
     const div2 = document.createElement('div');
-    const cb = jest.fn();
+    const cb = vi.fn();
 
     // Call unobserve() before any call to observe(), testing the early exit guard.
     unobserve(div2, cb);
@@ -109,7 +112,7 @@ describe('ResizeObserver utils', () => {
   });
 
   test('observe() should attach first callback and call observer.observe', () => {
-    const cb = jest.fn();
+    const cb = vi.fn();
     observe(div, cb);
 
     // Should call the observer's observe method
@@ -118,8 +121,8 @@ describe('ResizeObserver utils', () => {
 
   test('observe() should use existing observer instance for second element', () => {
     const div2 = document.createElement('div');
-    observe(div, jest.fn());
-    observe(div2, jest.fn());
+    observe(div, vi.fn());
+    observe(div2, vi.fn());
 
     // Should call observe twice (once for div, once for div2)
     expect(observeMock).toHaveBeenCalledTimes(2);
@@ -127,8 +130,8 @@ describe('ResizeObserver utils', () => {
   });
 
   test('observe() should append callback if already observing the node', () => {
-    const cb1 = jest.fn();
-    const cb2 = jest.fn();
+    const cb1 = vi.fn();
+    const cb2 = vi.fn();
 
     observe(div, cb1);
     observe(div, cb2);
@@ -138,8 +141,8 @@ describe('ResizeObserver utils', () => {
   });
 
   test('resize should execute all callbacks for the target node', () => {
-    const cb1 = jest.fn();
-    const cb2 = jest.fn();
+    const cb1 = vi.fn();
+    const cb2 = vi.fn();
 
     observe(div, cb1);
     observe(div, cb2);
@@ -158,8 +161,8 @@ describe('ResizeObserver utils', () => {
   //  Unobserve Tests: Removal Logic (with and without callback)
   // -----------------------------------------------------------------------
   test('unobserve() with callback should remove only that specific callback', () => {
-    const cb1 = jest.fn();
-    const cb2 = jest.fn();
+    const cb1 = vi.fn();
+    const cb2 = vi.fn();
 
     observe(div, cb1);
     observe(div, cb2);
@@ -179,8 +182,8 @@ describe('ResizeObserver utils', () => {
   // Inside the 'ResizeObserver utils' describe block:
 
   test('unobserve() without callback should delete all callbacks and disconnect', () => {
-    const cb1 = jest.fn();
-    const cb2 = jest.fn();
+    const cb1 = vi.fn();
+    const cb2 = vi.fn();
 
     observe(div, cb1);
     observe(div, cb2); // Only 'div' is observed
@@ -200,7 +203,7 @@ describe('ResizeObserver utils', () => {
   });
 
   test('unobserve() should disconnect the observer when no nodes are left', () => {
-    const cb1 = jest.fn();
+    const cb1 = vi.fn();
     observe(div, cb1); // Observer is initialized here
 
     // Now, unobserve the only node

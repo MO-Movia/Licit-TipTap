@@ -17,8 +17,11 @@ import { TableRowEx } from '../tableRowEx';
 import { TableHeaderEx } from '../tableHeaderEx';
 import { TableCellEx } from '../tableCellEx';
 import ParagraphNodeSpec from '../../specs/paragraphNodeSpec';
-import { setStyles } from '../../../plugins/custom-styles/customStyle';
-import { EditorState } from 'prosemirror-state';
+import {
+  createSetCustomStylesTransaction,
+  CustomstylePlugin,
+} from '../../../plugins/custom-styles';
+import { EditorState } from '@tiptap/pm/state';
 import {
   applyStoredTableStyles,
   applyStoredTableStyleAtSelection,
@@ -30,9 +33,11 @@ import {
   PENDING_TABLE_MARKS_ATTRIBUTE,
   TABLE_STYLE_NAME_ATTRIBUTE,
 } from './tableStyle';
-import { Schema } from 'prosemirror-model';
-import type { Node as PMNode } from 'prosemirror-model';
-import type { Transaction } from 'prosemirror-state';
+import { Schema } from '@tiptap/pm/model';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import type { Transaction } from '@tiptap/pm/state';
+import type { Transform } from '@tiptap/pm/transform';
+import { CombinedStyleMark } from '../../../plugins/combined-style';
 
 describe('TableEx Extension', () => {
   let editor: Editor;
@@ -97,9 +102,9 @@ describe('TableEx Extension', () => {
     expect(tableNode.spec.attrs).toHaveProperty('noOfColumns');
     expect(tableNode.spec.attrs).toHaveProperty('tableHeight');
     expect(tableNode.spec.attrs).toHaveProperty(TABLE_STYLE_NAME_ATTRIBUTE);
-    expect(
-      tableNode.spec.attrs[TABLE_STYLE_NAME_ATTRIBUTE].default
-    ).toBe('Normal');
+    expect(tableNode.spec.attrs[TABLE_STYLE_NAME_ATTRIBUTE].default).toBe(
+      'None'
+    );
   });
 
   test('should configure Licit table node view', () => {
@@ -229,38 +234,19 @@ describe('TableEx Extension', () => {
           };
         },
       });
-      const StrongMark = Mark.create({
-        name: 'strong',
-        addAttributes() {
-          return {
-            overridden: {
-              default: false,
-              parseHTML: (element) => element.getAttribute('overridden') === 'true',
-              renderHTML: (attributes) => ({
-                overridden: attributes.overridden,
-              }),
-            },
-          };
-        },
-        parseHTML() {
-          return [{tag: 'strong'}, {tag: 'b'}];
-        },
-        renderHTML({HTMLAttributes}) {
-          return ['strong', HTMLAttributes, 0];
-        },
-      });
+      const StrongMark = CombinedStyleMark;
       const FontSizeMark = Mark.create({
         name: 'mark-font-size',
         addAttributes() {
           return {
-            pt: {default: null},
-            overridden: {default: false},
+            pt: { default: null },
+            overridden: { default: false },
           };
         },
         parseHTML() {
-          return [{tag: 'span'}];
+          return [{ tag: 'span' }];
         },
-        renderHTML({HTMLAttributes}) {
+        renderHTML({ HTMLAttributes }) {
           return ['span', HTMLAttributes, 0];
         },
       });
@@ -268,14 +254,14 @@ describe('TableEx Extension', () => {
         name: 'mark-font-type',
         addAttributes() {
           return {
-            name: {default: ''},
-            overridden: {default: false},
+            name: { default: '' },
+            overridden: { default: false },
           };
         },
         parseHTML() {
-          return [{tag: 'span'}];
+          return [{ tag: 'span' }];
         },
-        renderHTML({HTMLAttributes}) {
+        renderHTML({ HTMLAttributes }) {
           return ['span', HTMLAttributes, 0];
         },
       });
@@ -286,12 +272,14 @@ describe('TableEx Extension', () => {
         },
       });
 
-      setStyles([
-        { styleName: 'Normal', styles: {} },
-        { styleName: 'Table body', styles: {} },
-      ]);
       editor = new Editor({
         extensions: [
+          new CustomstylePlugin({
+            styles: [
+              { styleName: 'None', styles: {} },
+              { styleName: 'Table body', styles: {} },
+            ],
+          }),
           StarterKit.configure({ bold: false, paragraph: false }),
           StyledParagraph,
           StrongMark,
@@ -332,7 +320,7 @@ describe('TableEx Extension', () => {
           editor.state.tr,
           tablePos,
           'Table body'
-        ) as Transaction
+        ) as unknown as Transaction
       );
 
       editor.commands.addRowAfter();
@@ -370,7 +358,7 @@ describe('TableEx Extension', () => {
         }
       });
 
-      expect(table.attrs[TABLE_STYLE_NAME_ATTRIBUTE]).toBe('Normal');
+      expect(table.attrs[TABLE_STYLE_NAME_ATTRIBUTE]).toBe('None');
       expect(paragraphStyleNames).toEqual([null, null, null, null]);
     });
 
@@ -394,7 +382,7 @@ describe('TableEx Extension', () => {
           editor.state.tr,
           tablePos,
           'Table body'
-        ) as Transaction
+        ) as unknown as Transaction
       );
 
       const paragraphStyleNames: string[] = [];
@@ -427,7 +415,7 @@ describe('TableEx Extension', () => {
           editor.state.tr,
           tablePos,
           'Table body'
-        ) as Transaction
+        ) as unknown as Transaction
       );
 
       const firstParagraph = editor.state.doc.nodeAt(firstParagraphPos);
@@ -461,15 +449,29 @@ describe('TableEx Extension', () => {
       editor.commands.setContent('<p>Outside</p>');
       editor.commands.setTextSelection(2);
 
-      expect(normalizeTableStyleName('Default')).toBe('Normal');
+      expect(normalizeTableStyleName('Default')).toBe('None');
       expect(normalizeTableStyleName('Table body')).toBe('Table body');
       expect(findTableAtSelection(editor.state)).toBeNull();
       expect(isSelectionInsideTable(editor.state)).toBe(false);
 
       const tr = editor.state.tr;
-      expect(applyTableStyle(editor.state, tr, 0, 'Table body')).toBe(tr);
-      expect(applyStoredTableStyleAtSelection(editor.state, tr)).toBe(tr);
-      expect(applyStoredTableStyles(editor.state, tr)).toBe(tr);
+      expect(
+        applyTableStyle(
+          editor.state,
+          tr,
+          0,
+          'Table body'
+        )
+      ).toBe(tr);
+      expect(
+        applyStoredTableStyleAtSelection(
+          editor.state,
+          tr
+        )
+      ).toBe(tr);
+      expect(
+        applyStoredTableStyles(editor.state, tr)
+      ).toBe(tr);
     });
 
     test('does not reapply stored style for vignette tables', () => {
@@ -486,7 +488,12 @@ describe('TableEx Extension', () => {
       editor.commands.setTextSelection(firstCellContentPos);
 
       const tr = editor.state.tr;
-      expect(applyStoredTableStyleAtSelection(editor.state, tr)).toBe(tr);
+      expect(
+        applyStoredTableStyleAtSelection(
+          editor.state,
+          tr
+        )
+      ).toBe(tr);
     });
 
     test('pending table marks plugin returns null when no update is needed', () => {
@@ -503,26 +510,26 @@ describe('TableEx Extension', () => {
     test('pending table marks plugin applies stored marks for empty paragraphs', () => {
       const pendingSchema = new Schema({
         nodes: {
-          doc: {content: 'paragraph+'},
+          doc: { content: 'paragraph+' },
           paragraph: {
             content: 'text*',
             attrs: {
-              [PENDING_TABLE_MARKS_ATTRIBUTE]: {default: null},
+              [PENDING_TABLE_MARKS_ATTRIBUTE]: { default: null },
             },
             toDOM: () => ['p', 0],
-            parseDOM: [{tag: 'p'}],
+            parseDOM: [{ tag: 'p' }],
           },
-          text: {group: 'inline'},
+          text: { group: 'inline' },
         },
         marks: {
           strong: {
-            attrs: {overridden: {default: false}},
-            parseDOM: [{tag: 'strong'}],
+            attrs: { overridden: { default: false } },
+            parseDOM: [{ tag: 'strong' }],
             toDOM: () => ['strong', 0],
           },
         },
       });
-      const mark = pendingSchema.marks.strong.create({overridden: true});
+      const mark = pendingSchema.marks.strong.create({ overridden: true });
       const paragraph = pendingSchema.nodes.paragraph.create({
         [PENDING_TABLE_MARKS_ATTRIBUTE]: [mark.toJSON()],
       });
@@ -534,11 +541,7 @@ describe('TableEx Extension', () => {
       });
       const plugin = createPendingTableMarksPlugin();
 
-      const result = plugin.spec.appendTransaction?.(
-        [state.tr],
-        state,
-        state
-      );
+      const result = plugin.spec.appendTransaction?.([state.tr], state, state);
 
       expect(result?.storedMarks).toEqual([mark]);
     });
@@ -547,22 +550,22 @@ describe('TableEx Extension', () => {
       const plugin = createPendingTableMarksPlugin();
       const paragraph: {
         attrs: Record<string, unknown>;
-        content: {size: number};
-        type: {name: string};
+        content: { size: number };
+        type: { name: string };
       } = {
-        attrs: {[PENDING_TABLE_MARKS_ATTRIBUTE]: [{type: 'missing-mark'}]},
-        content: {size: 5},
-        type: {name: 'paragraph'},
+        attrs: { [PENDING_TABLE_MARKS_ATTRIBUTE]: [{ type: 'missing-mark' }] },
+        content: { size: 5 },
+        type: { name: 'paragraph' },
       };
       const tr = {
         doc: {
-          descendants: jest.fn((callback) => {
+          descendants: vi.fn((callback) => {
             callback(paragraph, 1);
           }),
         },
         docChanged: false,
-        setNodeMarkup: jest.fn(function setNodeMarkup(
-          this: {docChanged: boolean},
+        setNodeMarkup: vi.fn(function setNodeMarkup(
+          this: { docChanged: boolean },
           _pos: number,
           _type: unknown,
           attrs: Record<string, unknown>
@@ -574,12 +577,12 @@ describe('TableEx Extension', () => {
         storedMarksSet: false,
       } as unknown as Transaction;
       const newState = {
-        selection: {empty: false},
-        tr,
+        selection: { empty: false },
+        tr: tr as unknown as Transform,
       } as unknown as EditorState;
 
       const result = plugin.spec.appendTransaction?.(
-        [{docChanged: true} as Transaction],
+        [{ docChanged: true } as Transaction],
         newState,
         newState
       );
@@ -597,26 +600,26 @@ describe('TableEx Extension', () => {
     test('pending table marks plugin applies marks to newly entered content', () => {
       const pendingSchema = new Schema({
         nodes: {
-          doc: {content: 'paragraph+'},
+          doc: { content: 'paragraph+' },
           paragraph: {
             content: 'text*',
             attrs: {
-              [PENDING_TABLE_MARKS_ATTRIBUTE]: {default: null},
+              [PENDING_TABLE_MARKS_ATTRIBUTE]: { default: null },
             },
             toDOM: () => ['p', 0],
-            parseDOM: [{tag: 'p'}],
+            parseDOM: [{ tag: 'p' }],
           },
-          text: {group: 'inline'},
+          text: { group: 'inline' },
         },
         marks: {
           strong: {
-            attrs: {overridden: {default: false}},
-            parseDOM: [{tag: 'strong'}],
+            attrs: { overridden: { default: false } },
+            parseDOM: [{ tag: 'strong' }],
             toDOM: () => ['strong', 0],
           },
         },
       });
-      const mark = pendingSchema.marks.strong.create({overridden: true});
+      const mark = pendingSchema.marks.strong.create({ overridden: true });
       const paragraph = pendingSchema.nodes.paragraph.create(
         {
           [PENDING_TABLE_MARKS_ATTRIBUTE]: [mark.toJSON()],
@@ -631,7 +634,7 @@ describe('TableEx Extension', () => {
       const plugin = createPendingTableMarksPlugin();
 
       const result = plugin.spec.appendTransaction?.(
-        [{docChanged: true} as Transaction],
+        [{ docChanged: true } as Transaction],
         state,
         state
       );
@@ -658,34 +661,33 @@ describe('TableEx Extension', () => {
         editor.state.tr.setNodeMarkup(firstParagraphPos, undefined, {
           ...editor.state.doc.nodeAt(firstParagraphPos).attrs,
           align: 'right',
-          marginTop: '12px',
-          overriddenAlign: true,
-          overriddenAlignValue: 'right',
+          paragraphSpacingAfter: '12',
         })
       );
       editor.commands.setTextSelection(firstCellTextPos);
 
       let styledTr: Transaction | null = null;
       addRowAfterCommand(editor.state, (tr) => {
-        styledTr = applyStoredTableStyles(editor.state, tr, 'addRowAfter') as Transaction;
+        styledTr = applyStoredTableStyles(
+          editor.state,
+          tr,
+          'addRowAfter'
+        ) as unknown as Transaction;
       });
 
       const copiedParagraphAttrs: Record<string, unknown>[] = [];
       styledTr.doc.descendants((node) => {
-        if (node.type.name === 'paragraph') {
+        if (
+          node.type.name === 'paragraph' &&
+          node.attrs.align === 'right' &&
+          node.attrs.paragraphSpacingAfter === '12'
+        ) {
           copiedParagraphAttrs.push(node.attrs);
         }
       });
 
-      expect(
-        copiedParagraphAttrs.some(
-          (attrs) =>
-            attrs.overriddenAlign === true &&
-            attrs.overriddenAlignValue === 'right' &&
-            attrs.align === 'right' &&
-            attrs.marginTop === '12px'
-        )
-      ).toBe(true);
+      // The source paragraph plus the copy applied to the new row's cell.
+      expect(copiedParagraphAttrs).toHaveLength(2);
     });
 
     test('copies paragraph overrides to a new column when operation is supplied', () => {
@@ -704,9 +706,7 @@ describe('TableEx Extension', () => {
         editor.state.tr.setNodeMarkup(firstParagraphPos, undefined, {
           ...editor.state.doc.nodeAt(firstParagraphPos).attrs,
           align: 'right',
-          marginTop: '12px',
-          overriddenAlign: true,
-          overriddenAlignValue: 'right',
+          paragraphSpacingAfter: '12',
         })
       );
       editor.commands.setTextSelection(firstCellTextPos);
@@ -717,7 +717,7 @@ describe('TableEx Extension', () => {
           editor.state,
           tr,
           'addColumnAfter'
-        ) as Transaction;
+        ) as unknown as Transaction;
       });
 
       let cellCount = 0;
@@ -747,9 +747,7 @@ describe('TableEx Extension', () => {
         editor.state.tr.setNodeMarkup(firstParagraphPos, undefined, {
           ...editor.state.doc.nodeAt(firstParagraphPos).attrs,
           align: 'right',
-          marginTop: '12px',
-          overriddenAlign: true,
-          overriddenAlignValue: 'right',
+          paragraphSpacingAfter: '12',
         })
       );
       editor.commands.setTextSelection(firstCellTextPos);
@@ -759,10 +757,8 @@ describe('TableEx Extension', () => {
       editor.state.doc.descendants((node) => {
         if (
           node.type.name === 'paragraph' &&
-          node.attrs.overriddenAlign === true &&
-          node.attrs.overriddenAlignValue === 'right' &&
           node.attrs.align === 'right' &&
-          node.attrs.marginTop === '12px'
+          node.attrs.paragraphSpacingAfter === '12'
         ) {
           copiedParagraphAttrs.push(node.attrs);
         }
@@ -773,7 +769,7 @@ describe('TableEx Extension', () => {
 
     test('typing in a row added after fully bold cells keeps overridden bold', () => {
       editor.commands.setContent(
-        '<table><tr><td>A</td><td>B</td></tr><tr><td><strong overridden="true">C</strong></td><td><strong overridden="true">D</strong></td></tr></table>'
+        '<table><tr><td>A</td><td>B</td></tr><tr><td><strong>C</strong></td><td><strong>D</strong></td></tr></table>'
       );
 
       let lastRowCellTextPos = 0;
@@ -821,7 +817,7 @@ describe('TableEx Extension', () => {
         if (node.isText && node.text === 'Typed') {
           typedHasOverriddenBold = node.marks.some(
             (mark) =>
-              mark.type.name === 'strong' && mark.attrs.overridden === true
+              mark.type.name === 'combinedStyle' && mark.attrs.bold === true
           );
         }
       });
@@ -829,18 +825,20 @@ describe('TableEx Extension', () => {
       expect(typedHasOverriddenBold).toBe(true);
     });
 
-    test('typing in a row added to a Normal styled table keeps Normal font marks', () => {
-      setStyles([
-        {
-          styleName: 'Normal',
-          styles: {
-            fontName: 'Arial',
-            fontSize: '12',
+    test('typing in a row added to a Normal styled table keeps the styleName, not marks', () => {
+      editor.view.dispatch(
+        createSetCustomStylesTransaction(editor.state, [
+          {
+            styleName: 'None',
+            styles: {
+              fontName: 'Arial',
+              fontSize: '12',
+            },
           },
-        },
-      ]);
+        ])
+      );
       editor.commands.setContent(
-        '<table data-table-style-name="Normal"><tr><td>A</td><td>B</td></tr></table>'
+        '<table data-table-style-name="None"><tr><td>A</td><td>B</td></tr></table>'
       );
 
       let firstCellTextPos = 0;
@@ -868,38 +866,45 @@ describe('TableEx Extension', () => {
         }
       });
 
+      // The copied paragraph carries the `styleName` attr — the style
+      // renders via attrs + CSS, never as document marks.
+      const newRowParagraph = editor.state.doc.nodeAt(newRowParagraphPos);
+      expect(newRowParagraph?.attrs.styleName).toBe('None');
+
       editor.commands.setTextSelection(newRowParagraphPos + 1);
       editor.commands.insertContent('Typed');
 
       let typedMarks: string[] = [];
       editor.state.doc.descendants((node) => {
         if (node.isText && node.text === 'Typed') {
-          typedMarks = node.marks.map((mark) =>
-            `${mark.type.name}:${JSON.stringify(mark.attrs)}`
+          typedMarks = node.marks.map(
+            (mark) => `${mark.type.name}:${JSON.stringify(mark.attrs)}`
           );
         }
       });
 
-      expect(typedMarks).toContain(
+      expect(typedMarks).not.toContain(
         'mark-font-type:{"name":"Arial","overridden":false}'
       );
-      expect(typedMarks).toContain(
+      expect(typedMarks).not.toContain(
         'mark-font-size:{"pt":"12","overridden":false}'
       );
     });
 
-    test('Normal style font marks replace stale non-overridden pending marks', () => {
-      setStyles([
-        {
-          styleName: 'Normal',
-          styles: {
-            fontName: 'Times New Roman',
-            fontSize: '20',
+    test('pending marks copied from the source cell apply to typed content', () => {
+      editor.view.dispatch(
+        createSetCustomStylesTransaction(editor.state, [
+          {
+            styleName: 'None',
+            styles: {
+              fontName: 'Times New Roman',
+              fontSize: '20',
+            },
           },
-        },
-      ]);
+        ])
+      );
       editor.commands.setContent(
-        '<table data-table-style-name="Normal"><tr><td>A</td><td>B</td></tr></table>'
+        '<table data-table-style-name="None"><tr><td>A</td><td>B</td></tr></table>'
       );
 
       let firstCellTextPos = 0;
@@ -930,14 +935,12 @@ describe('TableEx Extension', () => {
       const paragraph = editor.state.doc.nodeAt(newRowParagraphPos);
       const stalePendingMarks = [
         editor.schema.marks['mark-font-type']
-          .create({name: 'Courier New', overridden: false})
+          .create({ name: 'Courier New', overridden: false })
           .toJSON(),
         editor.schema.marks['mark-font-size']
-          .create({pt: '18', overridden: false})
+          .create({ pt: '18', overridden: false })
           .toJSON(),
-        editor.schema.marks.strong
-          .create({overridden: true})
-          .toJSON(),
+        editor.schema.marks.combinedStyle.create({ bold: true }).toJSON(),
       ];
       editor.view.dispatch(
         editor.state.tr.setNodeMarkup(newRowParagraphPos, undefined, {
@@ -945,15 +948,17 @@ describe('TableEx Extension', () => {
           [PENDING_TABLE_MARKS_ATTRIBUTE]: stalePendingMarks,
         })
       );
-      setStyles([
-        {
-          styleName: 'Normal',
-          styles: {
-            fontName: 'Arial',
-            fontSize: '12',
+      editor.view.dispatch(
+        createSetCustomStylesTransaction(editor.state, [
+          {
+            styleName: 'None',
+            styles: {
+              fontName: 'Arial',
+              fontSize: '12',
+            },
           },
-        },
-      ]);
+        ])
+      );
 
       editor.commands.setTextSelection(newRowParagraphPos + 1);
       editor.commands.insertContent('Typed');
@@ -961,26 +966,26 @@ describe('TableEx Extension', () => {
       let typedMarks: string[] = [];
       editor.state.doc.descendants((node) => {
         if (node.isText && node.text === 'Typed') {
-          typedMarks = node.marks.map((mark) =>
-            `${mark.type.name}:${JSON.stringify(mark.attrs)}`
+          typedMarks = node.marks.map(
+            (mark) => `${mark.type.name}:${JSON.stringify(mark.attrs)}`
           );
         }
       });
 
       expect(typedMarks).toContain(
-        'mark-font-type:{"name":"Arial","overridden":false}'
-      );
-      expect(typedMarks).toContain(
-        'mark-font-size:{"pt":"12","overridden":false}'
-      );
-      expect(typedMarks).toContain(
-        'strong:{"overridden":true}'
-      );
-      expect(typedMarks).not.toContain(
         'mark-font-type:{"name":"Courier New","overridden":false}'
       );
-      expect(typedMarks).not.toContain(
+      expect(typedMarks).toContain(
         'mark-font-size:{"pt":"18","overridden":false}'
+      );
+      expect(typedMarks).toContain(
+        'combinedStyle:{"bold":true,"italic":null,"underline":null,"strike":null}'
+      );
+      expect(typedMarks).not.toContain(
+        'mark-font-type:{"name":"Arial","overridden":false}'
+      );
+      expect(typedMarks).not.toContain(
+        'mark-font-size:{"pt":"12","overridden":false}'
       );
     });
 
@@ -1000,9 +1005,7 @@ describe('TableEx Extension', () => {
         editor.state.tr.setNodeMarkup(firstParagraphPos, undefined, {
           ...editor.state.doc.nodeAt(firstParagraphPos).attrs,
           align: 'right',
-          marginTop: '12px',
-          overriddenAlign: true,
-          overriddenAlignValue: 'right',
+          paragraphSpacingAfter: '12',
         })
       );
       editor.commands.setTextSelection(firstCellTextPos);
@@ -1012,10 +1015,8 @@ describe('TableEx Extension', () => {
       editor.state.doc.descendants((node) => {
         if (
           node.type.name === 'paragraph' &&
-          node.attrs.overriddenAlign === true &&
-          node.attrs.overriddenAlignValue === 'right' &&
           node.attrs.align === 'right' &&
-          node.attrs.marginTop === '12px'
+          node.attrs.paragraphSpacingAfter === '12'
         ) {
           copiedParagraphAttrs.push(node.attrs);
         }
@@ -1112,7 +1113,7 @@ describe('TableEx Extension', () => {
 
     editor.commands.setTextSelection(lastCellPos + 2);
 
-    const spy = jest.spyOn(editor.commands, 'addRowAfter');
+    const spy = vi.spyOn(editor.commands, 'addRowAfter');
     const tabEvent = new KeyboardEvent('keydown', { key: 'Tab' });
     editor.view.dom.dispatchEvent(tabEvent);
 
@@ -1126,6 +1127,27 @@ describe('TableEx Extension', () => {
     const { selection } = editor.state;
     expect(selection).toBeDefined();
     expect(selection.from).toBeGreaterThan(0);
+  });
+
+  test('should append an empty paragraph after an inserted table', () => {
+    editor.commands.setContent('<p>Test</p>');
+    editor.commands.insertTable({ rows: 2, cols: 2 });
+
+    // Find the table node and verify a paragraph follows it.
+    let tablePos = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.spec.tableRole === 'table' && tablePos === -1) {
+        tablePos = pos;
+      }
+      return false;
+    });
+    expect(tablePos).toBeGreaterThan(-1);
+
+    const $after = editor.state.doc.resolve(
+      tablePos + (editor.state.doc.nodeAt(tablePos)?.nodeSize ?? 0)
+    );
+    expect($after.nodeAfter?.type.name).toBe('paragraph');
+    expect($after.nodeAfter?.textContent).toBe(' ');
   });
 
   test('should handle header_cell role in Tab navigation', () => {
@@ -1220,40 +1242,44 @@ describe('TableEx Extension', () => {
   });
 
   test('attribute render and parse functions cover empty and populated values', () => {
-    const attrs = (TableEx.config.addAttributes as () => Record<
-      string,
-      {
-        renderHTML: (attributes: Record<string, unknown>) => Record<string, unknown>;
-        parseHTML: (element: HTMLElement) => unknown;
-      }
-    >).call({parent: () => ({})});
+    const attrs = (
+      TableEx.config.addAttributes as () => Record<
+        string,
+        {
+          renderHTML: (
+            attributes: Record<string, unknown>
+          ) => Record<string, unknown>;
+          parseHTML: (element: HTMLElement) => unknown;
+        }
+      >
+    ).call({ parent: () => ({}) });
     const element = document.createElement('table');
     element.dataset.noOfColumns = '4';
     element.dataset.coverPage = 'true';
     element.dataset.tableStyleName = 'Table body';
     element.style.height = '120px';
 
-    expect(attrs.noOfColumns.renderHTML({noOfColumns: 3})).toEqual({
+    expect(attrs.noOfColumns.renderHTML({ noOfColumns: 3 })).toEqual({
       'data-no-of-columns': '3',
     });
-    expect(attrs.noOfColumns.renderHTML({noOfColumns: null})).toEqual({});
+    expect(attrs.noOfColumns.renderHTML({ noOfColumns: null })).toEqual({});
     expect(attrs.noOfColumns.parseHTML(element)).toBe(4);
     element.dataset.noOfColumns = 'abc';
     expect(attrs.noOfColumns.parseHTML(element)).toBeNull();
     delete element.dataset.noOfColumns;
     expect(attrs.noOfColumns.parseHTML(element)).toBeNull();
 
-    expect(attrs.tableHeight.renderHTML({tableHeight: 120})).toEqual({
+    expect(attrs.tableHeight.renderHTML({ tableHeight: 120 })).toEqual({
       style: 'height: 120px',
     });
-    expect(attrs.tableHeight.renderHTML({tableHeight: ''})).toEqual({});
+    expect(attrs.tableHeight.renderHTML({ tableHeight: '' })).toEqual({});
     expect(attrs.tableHeight.parseHTML(element)).toBe('120px');
 
-    expect(attrs.coverPage.renderHTML({coverPage: 'yes'})).toEqual({
+    expect(attrs.coverPage.renderHTML({ coverPage: 'yes' })).toEqual({
       'data-cover-page': 'yes',
     });
-    expect(attrs.coverPage.renderHTML({coverPage: ''})).toEqual({});
-    expect(attrs.coverPage.parseHTML(element)).toBeUndefined();
+    expect(attrs.coverPage.renderHTML({ coverPage: '' })).toEqual({});
+    expect(attrs.coverPage.parseHTML(element)).toBe('true');
     delete element.dataset.coverPage;
     expect(attrs.coverPage.parseHTML(element)).toBeNull();
 
@@ -1261,7 +1287,7 @@ describe('TableEx Extension', () => {
       attrs[TABLE_STYLE_NAME_ATTRIBUTE].renderHTML({
         [TABLE_STYLE_NAME_ATTRIBUTE]: 'Table body',
       })
-    ).toEqual({'data-table-style-name': 'Table body'});
+    ).toEqual({ 'data-table-style-name': 'Table body' });
     expect(
       attrs[TABLE_STYLE_NAME_ATTRIBUTE].renderHTML({
         [TABLE_STYLE_NAME_ATTRIBUTE]: '',
@@ -1270,6 +1296,44 @@ describe('TableEx Extension', () => {
     expect(attrs[TABLE_STYLE_NAME_ATTRIBUTE].parseHTML(element)).toBe(
       'Table body'
     );
+  });
+
+  test('legacy compatibility attrs render and parse correctly', () => {
+    const attrs = (
+      TableEx.config.addAttributes as () => Record<
+        string,
+        {
+          renderHTML: (
+            attributes: Record<string, unknown>
+          ) => Record<string, unknown>;
+          parseHTML: (element: HTMLElement) => unknown;
+        }
+      >
+    ).call({ parent: () => ({}) });
+    const element = document.createElement('table');
+
+    // `tableheight` (lowercase) is a legacy JSON-compat attr only.
+    expect(attrs.tableheight.renderHTML({ tableheight: '100px' })).toEqual({});
+    expect(attrs.tableheight.parseHTML(element)).toBeNull();
+    element.setAttribute('tableheight', '88px');
+    expect(attrs.tableheight.parseHTML(element)).toBe('88px');
+
+    // `marginLeft` parses px margin-left and renders it back.
+    expect(attrs.marginLeft.renderHTML({ marginLeft: 12 })).toEqual({
+      style: 'margin-left: 12px',
+    });
+    expect(attrs.marginLeft.parseHTML(element)).toBeNull();
+    element.style.marginLeft = '24px';
+    expect(attrs.marginLeft.parseHTML(element)).toBe(24);
+    element.style.marginLeft = '2em';
+    expect(attrs.marginLeft.parseHTML(element)).toBeNull();
+
+    // `dirty` round-trips as a `dirty="true"` DOM attribute.
+    expect(attrs.dirty.renderHTML({ dirty: true })).toEqual({ dirty: 'true' });
+    expect(attrs.dirty.renderHTML({ dirty: false })).toEqual({});
+    expect(attrs.dirty.parseHTML(element)).toBe(false);
+    element.setAttribute('dirty', 'true');
+    expect(attrs.dirty.parseHTML(element)).toBe('true');
   });
 });
 

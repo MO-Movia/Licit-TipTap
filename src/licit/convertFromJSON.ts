@@ -3,78 +3,53 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Schema } from 'prosemirror-model';
-import { Plugin } from 'prosemirror-state';
-import { UICommand } from '../core';
+import {
+  AnyExtension,
+  Extension,
+  Mark,
+  Node as TiptapNode,
+} from '@tiptap/core';
+import { Plugin } from '@tiptap/pm/state';
 
-export interface LicitPlugin extends Plugin {
-  getEffectiveSchema: (schema: Schema) => Schema;
-  initKeyCommands: () => Plugin;
-  initButtonCommands: (theme: unknown) => UICommand;
-}
-
-function hasSchemaInitializer(plugin: Plugin): plugin is LicitPlugin {
+/**
+ * Type guard: is the given entry a Tiptap extension (Extension/Node/Mark)
+ * rather than a plain ProseMirror plugin?
+ */
+export function isTiptapExtension(entry: unknown): entry is AnyExtension {
   return (
-    'getEffectiveSchema' in plugin &&
-    typeof (plugin as LicitPlugin).getEffectiveSchema === 'function'
+    entry instanceof Extension ||
+    entry instanceof TiptapNode ||
+    entry instanceof Mark
   );
 }
 
-function hasKeyCommandInitializer(plugin: Plugin): plugin is LicitPlugin {
-  return (
-    'initKeyCommands' in plugin &&
-    typeof (plugin as LicitPlugin).initKeyCommands === 'function'
-  );
+export type PluginEntry = Plugin | AnyExtension;
+
+export interface PartitionedPlugins {
+  /** Tiptap extensions — registered via the editor's `extensions` array. */
+  extensions: AnyExtension[];
+  /**
+   * Plain ProseMirror plugins — registered per-mount via the
+   * `licitExternalPlugins` extension.
+   */
+  legacy: Plugin[];
 }
 
-function applySchemaExtension(schema: Schema, plugin: Plugin): Schema {
-  if (!hasSchemaInitializer(plugin)) {
-    return schema;
-  }
-
-  return plugin.getEffectiveSchema(schema);
-}
-
-function appendKeyCommandPlugins(
-  effectivePlugins: Array<Plugin>,
-  plugin: Plugin
-): void {
-  if (!hasKeyCommandInitializer(plugin)) {
-    return;
-  }
-
-  const keyCommandPlugins = plugin.initKeyCommands();
-  if (Array.isArray(keyCommandPlugins)) {
-    effectivePlugins.push(...keyCommandPlugins);
-    return;
-  }
-
-  if (keyCommandPlugins) {
-    effectivePlugins.push(keyCommandPlugins);
-  }
-}
-
-export function getEffectiveSchema(
-  defaultSchema: Schema,
-  defaultPlugins: Array<Plugin>,
-  plugins?: Array<Plugin>
-): Schema {
-  let editorSchema: Schema = defaultSchema;
-
-  // Loads plugins and its corresponding schema in editor
-  const effectivePlugins = defaultPlugins;
-
-  if (plugins) {
-    for (const plugin of plugins) {
-      if (effectivePlugins.includes(plugin)) {
-        continue;
-      }
-
-      effectivePlugins.push(plugin);
-      editorSchema = applySchemaExtension(editorSchema, plugin);
-      appendKeyCommandPlugins(effectivePlugins, plugin);
+/**
+ * Splits a mixed `plugins` prop into Tiptap extensions and plain
+ * ProseMirror plugins so each can be registered through its own path.
+ */
+export function partitionPlugins(
+  plugins?: ReadonlyArray<PluginEntry> | null
+): PartitionedPlugins {
+  const extensions: AnyExtension[] = [];
+  const legacy: Plugin[] = [];
+  for (const entry of plugins ?? []) {
+    if (isTiptapExtension(entry)) {
+      extensions.push(entry);
+    } else {
+      legacy.push(entry as Plugin);
     }
   }
-
-  return editorSchema;
+  return { extensions, legacy };
 }

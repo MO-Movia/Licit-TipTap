@@ -3,18 +3,18 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Schema, Node} from 'prosemirror-model';
-import {transformAndPreserveTextSelection} from './transformAndPreserveTextSelection';
-import {Transform} from 'prosemirror-transform';
+import { Schema, Node } from '@tiptap/pm/model';
+import { transformAndPreserveTextSelection } from './transformAndPreserveTextSelection';
+import { Transform } from '@tiptap/pm/transform';
 import * as amark from './applyMark';
-import {uuid} from './ui/uuid';
+import { uuid } from './ui/uuid';
 
 describe('transformAndPreserveTextSelection', () => {
   const mySchema = new Schema({
     nodes: {
-      doc: {content: 'paragraph*'},
-      paragraph: {content: 'text*'},
-      text: {inline: true},
+      doc: { content: 'paragraph*' },
+      paragraph: { content: 'text*' },
+      text: { inline: true },
     },
   });
   const initialDocContent = [
@@ -51,7 +51,7 @@ describe('transformAndPreserveTextSelection', () => {
         selection: {},
         doc: {},
       } as unknown as Transform,
-      {marks: {'mark-text-selection': ''}} as unknown as Schema,
+      { marks: { 'mark-text-selection': '' } } as unknown as Schema,
       () => {
         return {} as unknown as Transform;
       }
@@ -64,10 +64,10 @@ describe('transformAndPreserveTextSelection', () => {
         getMeta: () => {
           return false;
         },
-        selection: {from: 0, to: 1},
+        selection: { from: 0, to: 1 },
         doc: {},
       } as unknown as Transform,
-      {marks: {'mark-text-selection': false}} as unknown as Schema,
+      { marks: { 'mark-text-selection': false } } as unknown as Schema,
       () => {
         return {} as unknown as Transform;
       }
@@ -80,10 +80,10 @@ describe('transformAndPreserveTextSelection', () => {
         getMeta: () => {
           return false;
         },
-        selection: {from: 0, to: 0},
+        selection: { from: 0, to: 0 },
         doc: {},
       } as unknown as Transform,
-      {marks: {'mark-text-selection': {}}} as unknown as Schema,
+      { marks: { 'mark-text-selection': {} } } as unknown as Schema,
       () => {
         return {} as unknown as Transform;
       }
@@ -91,14 +91,14 @@ describe('transformAndPreserveTextSelection', () => {
     expect(test).toBeDefined();
   });
   it('should handle transformAndPreserveTextSelection when getMeta return false and when from and to =1', () => {
-    jest.spyOn(amark, 'applyMark').mockReturnValue({
+    vi.spyOn(amark, 'applyMark').mockReturnValue({
       getMeta: () => {
         return false;
       },
-      selection: {from: 1, to: 1},
+      selection: { from: 1, to: 1 },
       doc: initialDoc,
       setSelection: () => {
-        return {doc: initialDoc};
+        return { doc: initialDoc };
       },
     } as unknown as Transform);
     const test = transformAndPreserveTextSelection(
@@ -106,38 +106,38 @@ describe('transformAndPreserveTextSelection', () => {
         getMeta: () => {
           return false;
         },
-        selection: {from: 1, to: 1},
+        selection: { from: 1, to: 1 },
         doc: initialDoc,
         setSelection: () => {
           return {
             getMeta: () => {
               return false;
             },
-            selection: {from: 1, to: 1},
+            selection: { from: 1, to: 1 },
             doc: initialDoc,
           } as unknown as Transform;
         },
       } as unknown as Transform,
-      {marks: {'mark-text-selection': {}}} as unknown as Schema,
+      { marks: { 'mark-text-selection': {} } } as unknown as Schema,
       () => {
         return {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
           setSelection: () => {
-            return {doc: initialDoc};
+            return { doc: initialDoc };
           },
           removeMark: () => {
             return {
               getMeta: () => {
                 return false;
               },
-              selection: {from: 1, to: 1},
+              selection: { from: 1, to: 1 },
               doc: initialDoc,
               setSelection: () => {
-                return {doc: initialDoc};
+                return { doc: initialDoc };
               },
               removeMark: () => {
                 return {};
@@ -150,14 +150,14 @@ describe('transformAndPreserveTextSelection', () => {
     expect(test).toBeDefined();
   });
   it('should handle transformAndPreserveTextSelection when getMeta return false and when from and to =1 and when !currentNode &&prevNode &&prevNode.type.name === PARAGRAPH &&!prevNode.firstChild', () => {
-    jest.spyOn(amark, 'applyMark').mockReturnValue({
+    vi.spyOn(amark, 'applyMark').mockReturnValue({
       getMeta: () => {
         return false;
       },
-      selection: {from: 1, to: 1},
+      selection: { from: 1, to: 1 },
       doc: initialDoc,
       setSelection: () => {
-        return {doc: initialDoc};
+        return { doc: initialDoc };
       },
     } as unknown as Transform);
     const tr1 = {
@@ -169,14 +169,14 @@ describe('transformAndPreserveTextSelection', () => {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
           setSelection: () => {
             return {
               getMeta: () => {
                 return false;
               },
-              selection: {from: 1, to: 1},
+              selection: { from: 1, to: 1 },
               doc: initialDoc,
             } as unknown as Transform;
           },
@@ -185,34 +185,33 @@ describe('transformAndPreserveTextSelection', () => {
       getMeta: () => {
         return false;
       },
-      selection: {from: 1, to: 1},
+      selection: { from: 1, to: 1 },
       doc: initialDoc,
       setSelection: () => {
         return {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
         } as unknown as Transform;
       },
     } as unknown as Transform;
-    jest
-      .spyOn(tr1.doc, 'nodeAt')
+    vi.spyOn(tr1.doc, 'nodeAt')
       .mockReturnValueOnce(undefined)
-      .mockReturnValueOnce({type: {name: 'paragraph'}} as unknown as Node);
+      .mockReturnValueOnce({ type: { name: 'paragraph' } } as unknown as Node);
 
     const mySchema = new Schema({
       nodes: {
-        doc: {content: 'text*'},
-        text: {inline: true},
+        doc: { content: 'text*' },
+        text: { inline: true },
       },
     });
     const textNode = mySchema.text('This is a placeholder text node.');
     const test = transformAndPreserveTextSelection(
       tr1,
       {
-        marks: {'mark-text-selection': {}},
+        marks: { 'mark-text-selection': {} },
         text: () => {
           return textNode;
         },
@@ -222,20 +221,20 @@ describe('transformAndPreserveTextSelection', () => {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
           setSelection: () => {
-            return {doc: initialDoc};
+            return { doc: initialDoc };
           },
           removeMark: () => {
             return {
               getMeta: () => {
                 return false;
               },
-              selection: {from: 1, to: 1},
+              selection: { from: 1, to: 1 },
               doc: initialDoc,
               setSelection: () => {
-                return {doc: initialDoc};
+                return { doc: initialDoc };
               },
               removeMark: () => {
                 return {};
@@ -248,14 +247,14 @@ describe('transformAndPreserveTextSelection', () => {
     expect(test).toBeDefined();
   });
   it('should handle transformAndPreserveTextSelection when getMeta return false and when from and to =1 and when !currentNode &&prevNode &&prevNode.type.name === TEXT &&!prevNode.firstChild', () => {
-    jest.spyOn(amark, 'applyMark').mockReturnValue({
+    vi.spyOn(amark, 'applyMark').mockReturnValue({
       getMeta: () => {
         return false;
       },
-      selection: {from: 1, to: 1},
+      selection: { from: 1, to: 1 },
       doc: initialDoc,
       setSelection: () => {
-        return {doc: initialDoc};
+        return { doc: initialDoc };
       },
     } as unknown as Transform);
     const tr1 = {
@@ -267,14 +266,14 @@ describe('transformAndPreserveTextSelection', () => {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
           setSelection: () => {
             return {
               getMeta: () => {
                 return false;
               },
-              selection: {from: 1, to: 1},
+              selection: { from: 1, to: 1 },
               doc: initialDoc,
             } as unknown as Transform;
           },
@@ -283,34 +282,33 @@ describe('transformAndPreserveTextSelection', () => {
       getMeta: () => {
         return false;
       },
-      selection: {from: 1, to: 1},
+      selection: { from: 1, to: 1 },
       doc: initialDoc,
       setSelection: () => {
         return {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
         } as unknown as Transform;
       },
     } as unknown as Transform;
-    jest
-      .spyOn(tr1.doc, 'nodeAt')
+    vi.spyOn(tr1.doc, 'nodeAt')
       .mockReturnValueOnce(undefined)
-      .mockReturnValueOnce({type: {name: 'text'}} as unknown as Node);
+      .mockReturnValueOnce({ type: { name: 'text' } } as unknown as Node);
 
     const mySchema = new Schema({
       nodes: {
-        doc: {content: 'text*'},
-        text: {inline: true},
+        doc: { content: 'text*' },
+        text: { inline: true },
       },
     });
     const textNode = mySchema.text('This is a placeholder text node.');
     const test = transformAndPreserveTextSelection(
       tr1,
       {
-        marks: {'mark-text-selection': {}},
+        marks: { 'mark-text-selection': {} },
         text: () => {
           return textNode;
         },
@@ -320,20 +318,20 @@ describe('transformAndPreserveTextSelection', () => {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
           setSelection: () => {
-            return {doc: initialDoc};
+            return { doc: initialDoc };
           },
           removeMark: () => {
             return {
               getMeta: () => {
                 return false;
               },
-              selection: {from: 1, to: 1},
+              selection: { from: 1, to: 1 },
               doc: initialDoc,
               setSelection: () => {
-                return {doc: initialDoc};
+                return { doc: initialDoc };
               },
               removeMark: () => {
                 return {};
@@ -346,14 +344,14 @@ describe('transformAndPreserveTextSelection', () => {
     expect(test).toBeDefined();
   });
   it('should handle transformAndPreserveTextSelection when getMeta return false and when from and to =1 and when prevNode && currentNode && currentNode.type === prevNode.type', () => {
-    jest.spyOn(amark, 'applyMark').mockReturnValue({
+    vi.spyOn(amark, 'applyMark').mockReturnValue({
       getMeta: () => {
         return false;
       },
-      selection: {from: 1, to: 1},
+      selection: { from: 1, to: 1 },
       doc: initialDoc,
       setSelection: () => {
-        return {doc: initialDoc};
+        return { doc: initialDoc };
       },
     } as unknown as Transform);
     const tr1 = {
@@ -365,14 +363,14 @@ describe('transformAndPreserveTextSelection', () => {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
           setSelection: () => {
             return {
               getMeta: () => {
                 return false;
               },
-              selection: {from: 1, to: 1},
+              selection: { from: 1, to: 1 },
               doc: initialDoc,
             } as unknown as Transform;
           },
@@ -381,34 +379,33 @@ describe('transformAndPreserveTextSelection', () => {
       getMeta: () => {
         return false;
       },
-      selection: {from: 1, to: 1},
+      selection: { from: 1, to: 1 },
       doc: initialDoc,
       setSelection: () => {
         return {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
         } as unknown as Transform;
       },
     } as unknown as Transform;
-    jest
-      .spyOn(tr1.doc, 'nodeAt')
-      .mockReturnValueOnce({type: {name: 'TES'}} as unknown as Node)
-      .mockReturnValueOnce({type: {name: 'TEST'}} as unknown as Node);
+    vi.spyOn(tr1.doc, 'nodeAt')
+      .mockReturnValueOnce({ type: { name: 'TES' } } as unknown as Node)
+      .mockReturnValueOnce({ type: { name: 'TEST' } } as unknown as Node);
 
     const mySchema = new Schema({
       nodes: {
-        doc: {content: 'text*'},
-        text: {inline: true},
+        doc: { content: 'text*' },
+        text: { inline: true },
       },
     });
     const textNode = mySchema.text('This is a placeholder text node.');
     const test = transformAndPreserveTextSelection(
       tr1,
       {
-        marks: {'mark-text-selection': {}},
+        marks: { 'mark-text-selection': {} },
         text: () => {
           return textNode;
         },
@@ -418,20 +415,20 @@ describe('transformAndPreserveTextSelection', () => {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
           setSelection: () => {
-            return {doc: initialDoc};
+            return { doc: initialDoc };
           },
           removeMark: () => {
             return {
               getMeta: () => {
                 return false;
               },
-              selection: {from: 1, to: 1},
+              selection: { from: 1, to: 1 },
               doc: initialDoc,
               setSelection: () => {
-                return {doc: initialDoc};
+                return { doc: initialDoc };
               },
               removeMark: () => {
                 return {};
@@ -446,38 +443,38 @@ describe('transformAndPreserveTextSelection', () => {
   it('should handle transformAndPreserveTextSelection when getMeta return false and when from and to =1 and when prevNode && currentNode && currentNode.type === prevNode.type (case 2)', () => {
     const mySchema1 = new Schema({
       nodes: {
-        doc: {content: 'text*'},
-        text: {inline: true},
+        doc: { content: 'text*' },
+        text: { inline: true },
       },
       marks: {
         myMark: {
-          attrs: {id: {default: {}}},
+          attrs: { id: { default: {} } },
           parseDOM: [
             {
               tag: 'span[data-id]',
               getAttrs: () => ({}),
             },
           ],
-          toDOM: (mark) => ['span', {'data-id': mark.attrs.id}, 0],
+          toDOM: (mark) => ['span', { 'data-id': mark.attrs.id }, 0],
         },
       },
     });
 
     // Create a text node with the mark that has an 'id' attribute
     const textNodeWithMark = mySchema1.text('This is a text node with a mark', [
-      mySchema1.mark('myMark', {id: {}}),
+      mySchema1.mark('myMark', { id: {} }),
     ]);
 
     // Create a doc node and add the text node to it
     const docNode = mySchema1.node('doc', null, [textNodeWithMark]);
-    jest.spyOn(amark, 'applyMark').mockReturnValue({
+    vi.spyOn(amark, 'applyMark').mockReturnValue({
       getMeta: () => {
         return false;
       },
-      selection: {from: 1, to: 1},
+      selection: { from: 1, to: 1 },
       doc: initialDoc,
       setSelection: () => {
-        return {doc: initialDoc};
+        return { doc: initialDoc };
       },
     } as unknown as Transform);
     const tr1 = {
@@ -489,14 +486,14 @@ describe('transformAndPreserveTextSelection', () => {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
           setSelection: () => {
             return {
               getMeta: () => {
                 return false;
               },
-              selection: {from: 1, to: 1},
+              selection: { from: 1, to: 1 },
               doc: docNode,
             } as unknown as Transform;
           },
@@ -505,33 +502,33 @@ describe('transformAndPreserveTextSelection', () => {
       getMeta: () => {
         return false;
       },
-      selection: {from: 1, to: 1},
+      selection: { from: 1, to: 1 },
       doc: initialDoc,
       setSelection: () => {
         return {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
         } as unknown as Transform;
       },
     } as unknown as Transform;
-    jest
-      .spyOn(tr1.doc, 'nodeAt')
-      .mockReturnValueOnce({type: {name: 'TES'}} as unknown as Node);
+    vi.spyOn(tr1.doc, 'nodeAt').mockReturnValueOnce({
+      type: { name: 'TES' },
+    } as unknown as Node);
 
     const mySchema = new Schema({
       nodes: {
-        doc: {content: 'text*'},
-        text: {inline: true},
+        doc: { content: 'text*' },
+        text: { inline: true },
       },
     });
     const textNode = mySchema.text('This is a placeholder text node.');
     const test = transformAndPreserveTextSelection(
       tr1,
       {
-        marks: {'mark-text-selection': {}},
+        marks: { 'mark-text-selection': {} },
         text: () => {
           return textNode;
         },
@@ -541,20 +538,20 @@ describe('transformAndPreserveTextSelection', () => {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
           setSelection: () => {
-            return {doc: initialDoc};
+            return { doc: initialDoc };
           },
           removeMark: () => {
             return {
               getMeta: () => {
                 return false;
               },
-              selection: {from: 1, to: 1},
+              selection: { from: 1, to: 1 },
               doc: initialDoc,
               setSelection: () => {
-                return {doc: initialDoc};
+                return { doc: initialDoc };
               },
               removeMark: () => {
                 return {};
@@ -569,38 +566,38 @@ describe('transformAndPreserveTextSelection', () => {
   it('should handle transformAndPreserveTextSelection when getMeta return false and when from and to =1 and when prevNode && currentNode && currentNode.type === prevNode.type (case 3)', () => {
     const mySchema1 = new Schema({
       nodes: {
-        doc: {content: 'text*'},
-        text: {inline: true},
+        doc: { content: 'text*' },
+        text: { inline: true },
       },
       marks: {
         myMark: {
-          attrs: {id: {default: {}}},
+          attrs: { id: { default: {} } },
           parseDOM: [
             {
               tag: 'span[data-id]',
               getAttrs: () => ({}),
             },
           ],
-          toDOM: (mark) => ['span', {'data-id': mark.attrs.id}, 0],
+          toDOM: (mark) => ['span', { 'data-id': mark.attrs.id }, 0],
         },
       },
     });
 
     // Create a text node with the mark that has an 'id' attribute
     const textNodeWithMark = mySchema1.text('This is a text node with a mark', [
-      mySchema1.mark('myMark', {id: {}}),
+      mySchema1.mark('myMark', { id: {} }),
     ]);
 
     // Create a doc node and add the text node to it
     const docNode = mySchema1.node('doc', null, [textNodeWithMark]);
-    jest.spyOn(amark, 'applyMark').mockReturnValue({
+    vi.spyOn(amark, 'applyMark').mockReturnValue({
       getMeta: () => {
         return false;
       },
-      selection: {from: 1, to: 1},
+      selection: { from: 1, to: 1 },
       doc: initialDoc,
       setSelection: () => {
-        return {doc: initialDoc};
+        return { doc: initialDoc };
       },
     } as unknown as Transform);
     const tr1 = {
@@ -612,14 +609,14 @@ describe('transformAndPreserveTextSelection', () => {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
           setSelection: () => {
             return {
               getMeta: () => {
                 return false;
               },
-              selection: {from: 1, to: 1},
+              selection: { from: 1, to: 1 },
               doc: docNode,
             } as unknown as Transform;
           },
@@ -628,33 +625,33 @@ describe('transformAndPreserveTextSelection', () => {
       getMeta: () => {
         return false;
       },
-      selection: {from: 1, to: 1},
+      selection: { from: 1, to: 1 },
       doc: initialDoc,
       setSelection: () => {
         return {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
         } as unknown as Transform;
       },
     } as unknown as Transform;
-    jest
-      .spyOn(tr1.doc, 'nodeAt')
-      .mockReturnValue({type: {name: 'TES'}} as unknown as Node);
+    vi.spyOn(tr1.doc, 'nodeAt').mockReturnValue({
+      type: { name: 'TES' },
+    } as unknown as Node);
 
     const mySchema = new Schema({
       nodes: {
-        doc: {content: 'text*'},
-        text: {inline: true},
+        doc: { content: 'text*' },
+        text: { inline: true },
       },
     });
     const textNode = mySchema.text('This is a placeholder text node.');
     const test = transformAndPreserveTextSelection(
       tr1,
       {
-        marks: {'mark-text-selection': {}},
+        marks: { 'mark-text-selection': {} },
         text: () => {
           return textNode;
         },
@@ -664,20 +661,20 @@ describe('transformAndPreserveTextSelection', () => {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
           setSelection: () => {
-            return {doc: initialDoc};
+            return { doc: initialDoc };
           },
           removeMark: () => {
             return {
               getMeta: () => {
                 return false;
               },
-              selection: {from: 1, to: 1},
+              selection: { from: 1, to: 1 },
               doc: initialDoc,
               setSelection: () => {
-                return {doc: initialDoc};
+                return { doc: initialDoc };
               },
               removeMark: () => {
                 return {};
@@ -692,38 +689,38 @@ describe('transformAndPreserveTextSelection', () => {
   it('should handle transformAndPreserveTextSelection when getMeta return false and when from and to =1 and when prevNode && currentNode && currentNode.type === prevNode.type (case 4)', () => {
     const mySchema1 = new Schema({
       nodes: {
-        doc: {content: 'text*'},
-        text: {inline: true},
+        doc: { content: 'text*' },
+        text: { inline: true },
       },
       marks: {
         myMark: {
-          attrs: {id: {default: {}}},
+          attrs: { id: { default: {} } },
           parseDOM: [
             {
               tag: 'span[data-id]',
               getAttrs: () => ({}),
             },
           ],
-          toDOM: (mark) => ['span', {'data-id': mark.attrs.id}, 0],
+          toDOM: (mark) => ['span', { 'data-id': mark.attrs.id }, 0],
         },
       },
     });
 
     // Create a text node with the mark that has an 'id' attribute
     const textNodeWithMark = mySchema1.text('This is a text node with a mark', [
-      mySchema1.mark('myMark', {id: {}}),
+      mySchema1.mark('myMark', { id: {} }),
     ]);
 
     // Create a doc node and add the text node to it
     const docNode = mySchema1.node('doc', null, [textNodeWithMark]);
-    jest.spyOn(amark, 'applyMark').mockReturnValue({
+    vi.spyOn(amark, 'applyMark').mockReturnValue({
       getMeta: () => {
         return false;
       },
-      selection: {from: 1, to: 1},
+      selection: { from: 1, to: 1 },
       doc: initialDoc,
       setSelection: () => {
-        return {doc: initialDoc};
+        return { doc: initialDoc };
       },
     } as unknown as Transform);
     const tr1 = {
@@ -735,14 +732,14 @@ describe('transformAndPreserveTextSelection', () => {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
           setSelection: () => {
             return {
               getMeta: () => {
                 return false;
               },
-              selection: {from: 1, to: 1},
+              selection: { from: 1, to: 1 },
               doc: docNode,
             } as unknown as Transform;
           },
@@ -751,33 +748,31 @@ describe('transformAndPreserveTextSelection', () => {
       getMeta: () => {
         return false;
       },
-      selection: {from: 1, to: 1},
+      selection: { from: 1, to: 1 },
       doc: initialDoc,
       setSelection: () => {
         return {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
         } as unknown as Transform;
       },
     } as unknown as Transform;
-    jest
-      .spyOn(tr1.doc, 'nodeAt')
-      .mockReturnValue(null);
+    vi.spyOn(tr1.doc, 'nodeAt').mockReturnValue(null);
 
     const mySchema = new Schema({
       nodes: {
-        doc: {content: 'text*'},
-        text: {inline: true},
+        doc: { content: 'text*' },
+        text: { inline: true },
       },
     });
     const textNode = mySchema.text('This is a placeholder text node.');
     const test = transformAndPreserveTextSelection(
       tr1,
       {
-        marks: {'mark-text-selection': {}},
+        marks: { 'mark-text-selection': {} },
         text: () => {
           return textNode;
         },
@@ -787,20 +782,20 @@ describe('transformAndPreserveTextSelection', () => {
           getMeta: () => {
             return false;
           },
-          selection: {from: 1, to: 1},
+          selection: { from: 1, to: 1 },
           doc: initialDoc,
           setSelection: () => {
-            return {doc: initialDoc};
+            return { doc: initialDoc };
           },
           removeMark: () => {
             return {
               getMeta: () => {
                 return false;
               },
-              selection: {from: 1, to: 1},
+              selection: { from: 1, to: 1 },
               doc: initialDoc,
               setSelection: () => {
-                return {doc: initialDoc};
+                return { doc: initialDoc };
               },
               removeMark: () => {
                 return {};

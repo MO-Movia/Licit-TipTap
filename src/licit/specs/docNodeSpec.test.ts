@@ -3,9 +3,14 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {getAttrs, LAYOUT} from './docNodeSpec';
+import DocNode, { DOC_NODE_ATTRIBUTES, getAttrs, LAYOUT } from './docNodeSpec';
+import { DOC } from '../../commands/NodeNames';
 
-function makeEl(width?: string, maxWidth?: string, padding?: string): HTMLElement {
+function makeEl(
+  width?: string,
+  maxWidth?: string,
+  padding?: string
+): HTMLElement {
   const el = document.createElement('div');
   if (width !== undefined) {
     el.style.width = width;
@@ -62,7 +67,11 @@ describe('docNodeSpec getAttrs', () => {
 
   it('returns width and padding when no layout matches', () => {
     const el = makeEl('500pt', undefined, '12pt');
-    const attrs = getAttrs(el) as {layout: string | null; width: number; padding: number};
+    const attrs = getAttrs(el) as {
+      layout: string | null;
+      width: number;
+      padding: number;
+    };
     expect(attrs.layout).toBeNull();
     expect(attrs.width).toBeCloseTo(524, 5); // 500 + (12 * 2)
     expect(attrs.padding).toBeCloseTo(12, 5);
@@ -86,5 +95,20 @@ describe('docNodeSpec getAttrs', () => {
       width: null,
       padding: null,
     });
+  });
+});
+
+describe('DocNode extension', () => {
+  it('is the schema top node with block+ content', () => {
+    expect(DocNode.name).toBe(DOC);
+    expect(DocNode.config.topNode).toBe(true);
+    expect(DocNode.config.content).toBe('block+');
+  });
+
+  it('declares deletedObjectIds with an empty-array default', () => {
+    const attrs = DocNode.config.addAttributes?.call(DocNode.config);
+    expect(attrs).toHaveProperty('deletedObjectIds');
+    expect(attrs?.deletedObjectIds).toEqual({ default: [] });
+    expect(DOC_NODE_ATTRIBUTES.deletedObjectIds).toEqual({ default: [] });
   });
 });

@@ -3,14 +3,22 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import React from 'react';
+import type { EditorView } from '@tiptap/pm/view';
 
 import {ImageSourceCommand} from './ImageSourceCommand';
-import {ImageURLEditor} from './ui/ImageURLEditor';
+import { getUiHost } from '../../licit/uiHost';
 
 export class ImageFromURLCommand extends ImageSourceCommand {
-  getEditor(): typeof React.Component {
-    return ImageURLEditor;
+  /**
+   * Prompts for an image URL through the host UI.
+   * @param view - The editor view.
+   * @returns The prompt result.
+   */
+  promptUserInput(view?: EditorView): Promise<unknown> {
+    return (
+      getUiHost(view?.state)?.promptImageUrl?.({}) ??
+      Promise.resolve(undefined)
+    );
   }
 }
 

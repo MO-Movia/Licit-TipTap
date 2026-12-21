@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {NodeSpec} from 'prosemirror-model';
+import {NodeSpec} from '@tiptap/pm/model';
 
 const CSS_ROTATE_PATTERN = /rotate\(([0-9.]{1,10000})rad\)/i;
 const EMPTY_CSS_VALUE = new Set(['0%', '0pt', '0px']);

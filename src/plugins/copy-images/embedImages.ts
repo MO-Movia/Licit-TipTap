@@ -9,24 +9,88 @@ import {
   Node,
   DOMParser,
   DOMOutputSpec,
-} from 'prosemirror-model';
-import { Plugin, PluginKey, EditorState } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
+} from '@tiptap/pm/model';
+import { Extension } from '@tiptap/core';
+import { Plugin, PluginKey, EditorState } from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
 import type { EditorRuntime } from './Types';
+import { getEditorRuntime } from '../../commands/runtimePlugin';
 const UNSUPPRT_XEMF_STRING = 'x-emf';
-export class RichCopyEmbedImagePlugin extends Plugin {
+
+/**
+ * Tiptap extension that implements rich copy / base64 export of images.
+ *
+ * Keyboard shortcuts (handled by the inner ProseMirror plugin):
+ * - `Ctrl+Alt+C` — "Copy Special": embeds images as base64 in the clipboard.
+ * - `Ctrl+Alt+E` — exports the document JSON with embedded base64 images.
+ * - `Ctrl+Alt+Shift+E` — exports the complete document JSON as base64.
+ *
+ * This is the Tiptap-native form of the legacy `RichCopyEmbedImagePlugin`.
+ * `new RichCopyEmbedImagePlugin()` now produces
+ * an `Extension` — consumers pass it through `LicitProps.plugins`
+ * unchanged.
+ *
+ * @public
+ */
+export class RichCopyEmbedImagePlugin extends Extension {
+  /**
+   * The inner ProseMirror plugin registered by `addProseMirrorPlugins`.
+   * Exposed for tests and for call sites that still need the PM-level
+   * `props`/`spec` surface.
+   */
+  readonly pm: Plugin;
+
+  /** Map of original image `src` → base64 data URL. */
   b64s: { [key: string]: string } = {};
+  /** Whether to embed images as base64 in the next copy operation. */
   embed: boolean;
+  /** Whether the pending operation also exports the document JSON. */
   exportDoc: boolean;
+
   constructor() {
-    super({
+    super({name: 'richCopyEmbedImage'});
+    this.pm = this.createPMPlugin();
+    this.config.addProseMirrorPlugins = () => [this.pm];
+  }
+
+  /**
+   * Legacy accessor — the bound `props` of the inner ProseMirror plugin
+   * (what `RichCopyEmbedImagePlugin.props` exposed when it was a
+   * `Plugin` subclass).
+   */
+  get props(): Plugin['props'] {
+    return this.pm.props;
+  }
+
+  /**
+   * Legacy accessor — the `spec` of the inner ProseMirror plugin.
+   */
+  get spec(): Plugin['spec'] {
+    return this.pm.spec;
+  }
+
+  /**
+   * Legacy accessor — resolves this plugin's state from an editor state.
+   * @param state - The editor state.
+   * @returns The plugin state.
+   */
+  getState(state: EditorState): unknown {
+    return this.pm.getState(state);
+  }
+
+  /**
+   * Builds the ProseMirror plugin that implements the rich-copy behavior.
+   * The spec is identical to the legacy `RichCopyEmbedImagePlugin`
+   * constructor.
+   */
+  private createPMPlugin(): Plugin {
+    const pm = new Plugin({
       key: new PluginKey('RichCopyEmbedImagePlugin'),
       state: {
-        init(_config, state) {
-          const self = this as RichCopyEmbedImagePlugin;
-          self.embed = false;
-          self.exportDoc = false;
-          this.props.clipboardSerializer = self.getClipboardSerializer(
+        init: (_config, state) => {
+          this.embed = false;
+          this.exportDoc = false;
+          pm.props.clipboardSerializer = this.getClipboardSerializer(
             state.schema
           );
         },
@@ -36,19 +100,20 @@ export class RichCopyEmbedImagePlugin extends Plugin {
       },
       props: {
         handleDOMEvents: {
-          keydown(view: EditorView, event: KeyboardEvent) {
-            return (this as RichCopyEmbedImagePlugin).onKeyDown(view, event);
+          keydown: (view: EditorView, event: KeyboardEvent) => {
+            return this.onKeyDown(view, event);
           },
         },
       },
     });
+    return pm;
   }
 
   onKeyDown(view: EditorView, event: KeyboardEvent): boolean {
     let process = false;
 
     if (this.isBase64Export(event)) {
-      const doc = view['runtime']?.fetchCompleteDoc();
+      const doc = getEditorRuntime(view.state)?.fetchCompleteDoc?.() as Node | undefined;
       const tempView = RichCopyEmbedImagePlugin.createTempEditorView(view, doc);
       this.exportBase64JSON(tempView);
     } else {
@@ -61,7 +126,7 @@ export class RichCopyEmbedImagePlugin extends Plugin {
       }
       if (process) {
         this.embed = true;
-        const doc = view['runtime']?.fetchCompleteDoc();
+        const doc = getEditorRuntime(view.state)?.fetchCompleteDoc?.() as Node | undefined;
         const tempView = RichCopyEmbedImagePlugin.createTempEditorView(view, doc);
         this.setImageB64sEx(tempView);
       }
@@ -131,7 +196,7 @@ export class RichCopyEmbedImagePlugin extends Plugin {
   async loadImage(src: string, view, node): Promise<string> {
     if (view) {
       const url = await this.resolveURL(
-        view['runtime'] as EditorRuntime,
+        getEditorRuntime(view.state),
         node.attrs.src
       );
       src = url;

@@ -2,28 +2,31 @@
  * @license MIT
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
-import {Schema, Node as PMNode} from 'prosemirror-model';
-import {EditorState, TextSelection, NodeSelection} from 'prosemirror-state';
-import {CellSelection, TableMap} from 'prosemirror-tables';
+import { Schema, Node as PMNode } from '@tiptap/pm/model';
+import { EditorState, TextSelection, NodeSelection } from '@tiptap/pm/state';
+import { CellSelection, TableMap } from '@tiptap/pm/tables';
 import findActionableCell from './findActionableCell';
-import {findParentNodeOfType} from 'prosemirror-utils';
+import { findParentNodeOfType } from 'prosemirror-utils';
 
+import type { Mock } from 'vitest';
 // Mock the Prosemirror-utils helper used internally
 // NOTE: We are using a global mock definition since you didn't provide the import for findParentNodeOfType
-jest.mock('prosemirror-utils', () => ({
-  findParentNodeOfType: jest.fn(() => jest.fn()),
-}));
+vi.mock('prosemirror-utils', () =>
+  mockModule(() => ({
+    findParentNodeOfType: vi.fn(() => vi.fn()),
+  }))
+);
 
 /* -------------------------
     Minimal schema with table support (Base Schema)
     ------------------------- */
 const schema = new Schema({
   nodes: {
-    doc: {content: 'block+'},
-    text: {group: 'inline'},
+    doc: { content: 'block+' },
+    text: { group: 'inline' },
     paragraph: {
       content: 'inline*',
       group: 'block',
@@ -107,7 +110,7 @@ describe('findActionableCell', () => {
   };
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     doc = schema.node('doc', null, [buildParagraph(''), buildTable()]);
     cellStarts = [];
     doc.descendants((node, pos) => {
@@ -123,37 +126,37 @@ describe('findActionableCell', () => {
   test('returns null when tableCell and tableHeader are missing in schema', () => {
     const fakeSchema = new Schema({
       nodes: {
-        doc: {content: 'block+'},
-        paragraph: {content: 'inline*', group: 'block'},
-        text: {group: 'inline'},
+        doc: { content: 'block+' },
+        paragraph: { content: 'inline*', group: 'block' },
+        text: { group: 'inline' },
       },
     });
     const doc = fakeSchema.node('doc', null, [
       fakeSchema.nodes.paragraph.create(null, fakeSchema.text('Hello')),
     ]);
     const selection = TextSelection.create(doc, 1);
-    const state = EditorState.create({doc, selection});
+    const state = EditorState.create({ doc, selection });
 
     expect(findActionableCell(state)).toBeNull();
   });
 
   test('returns null for TextSelection with non-collapsed range', () => {
     const selection = TextSelection.create(doc, 2, 4);
-    const state = EditorState.create({doc, selection});
+    const state = EditorState.create({ doc, selection });
     expect(findActionableCell(state)).toBeNull();
   });
 
   test('returns null for non-TextSelection and non-CellSelection (NodeSelection)', () => {
     const tablePos = 3;
     const nodeSel = NodeSelection.create(doc, tablePos);
-    const state = EditorState.create({doc, selection: nodeSel});
+    const state = EditorState.create({ doc, selection: nodeSel });
 
     expect(findActionableCell(state)).toBeNull();
   });
   test('covers (tdType && findParentNodeOfType(tdType)(selection))', () => {
     const doc = schema.node('doc', null, [buildTable()]);
     const selection = TextSelection.create(doc, 6); // cursor inside first cell
-    const state = EditorState.create({doc, selection});
+    const state = EditorState.create({ doc, selection });
 
     findActionableCell(state);
 
@@ -169,17 +172,15 @@ describe('findActionableCell', () => {
     const tableNode = buildTable();
     doc = schema.node('doc', null, [buildParagraph(''), tableNode]);
     const selection = createMockCellSelection(tableNode);
-    const mapSpy = jest
-      .spyOn(TableMap, 'get')
-      .mockReturnValue({
-        findCell: () => ({
-          left: 0,
-          top: 0,
-          right: 0,
-          bottom: 0,
-        }),
-      } as unknown as TableMap);
-    const state = {doc, selection, schema} as unknown as EditorState;
+    const mapSpy = vi.spyOn(TableMap, 'get').mockReturnValue({
+      findCell: () => ({
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+      }),
+    } as unknown as TableMap);
+    const state = { doc, selection, schema } as unknown as EditorState;
     const result = findActionableCell(state);
     expect(result).not.toBeNull();
     expect(result?.pos).toBeGreaterThan(0);
@@ -190,25 +191,21 @@ describe('findActionableCell', () => {
     const tableNode = buildTable();
     doc = schema.node('doc', null, [buildParagraph(''), tableNode]);
     const mockSelection = createMockCellSelection(tableNode);
-    jest
-      .spyOn(CellSelection, 'create')
-      .mockReturnValue(mockSelection);
-    const mapSpy = jest
-      .spyOn(TableMap, 'get')
-      .mockReturnValue({
-        findCell: () => ({
-          left: 0,
-          top: 0,
-          right: 0,
-          bottom: 0,
-        }),
-      } as unknown as TableMap);
+    vi.spyOn(CellSelection, 'create').mockReturnValue(mockSelection);
+    const mapSpy = vi.spyOn(TableMap, 'get').mockReturnValue({
+      findCell: () => ({
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+      }),
+    } as unknown as TableMap);
     const firstCellPos = 1;
-    (findParentNodeOfType as jest.Mock).mockImplementation(() => () => ({
+    (findParentNodeOfType as Mock).mockImplementation(() => () => ({
       pos: firstCellPos,
     }));
     const selection = TextSelection.create(doc, firstCellPos + 1);
-    const state = EditorState.create({doc, selection});
+    const state = EditorState.create({ doc, selection });
     const result = findActionableCell(state);
     expect(result).not.toBeNull();
     expect(result?.pos).toBeGreaterThan(0);
@@ -231,7 +228,7 @@ describe('findActionableCell', () => {
       node: () => tableNode,
     };
     selectionWithProps.forEachCell = () => {};
-    const state = {doc, selection, schema} as unknown as EditorState;
+    const state = { doc, selection, schema } as unknown as EditorState;
     const result = findActionableCell(state);
     expect(result).toBeNull();
   });
@@ -261,18 +258,16 @@ describe('findActionableCell', () => {
         f(secondCell, 2);
       }
     };
-    const mapSpy = jest
-      .spyOn(TableMap, 'get')
-      .mockReturnValue({
-        findCell: (pos: number) => ({
-          left: pos === 1 ? 0 : 1,
-          top: 0,
-          right: 0,
-          bottom: 0,
-        }),
-      } as unknown as TableMap);
+    const mapSpy = vi.spyOn(TableMap, 'get').mockReturnValue({
+      findCell: (pos: number) => ({
+        left: pos === 1 ? 0 : 1,
+        top: 0,
+        right: 0,
+        bottom: 0,
+      }),
+    } as unknown as TableMap);
 
-    const state = {doc, selection, schema} as unknown as EditorState;
+    const state = { doc, selection, schema } as unknown as EditorState;
     const result = findActionableCell(state);
     expect(result?.pos).toBe(2);
     mapSpy.mockRestore();

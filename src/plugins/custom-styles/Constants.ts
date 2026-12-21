@@ -3,28 +3,24 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Node } from 'prosemirror-model';
-import { Transform } from 'prosemirror-transform';
-export const MARK_UNDERLINE = 'underline';
+import { Node } from '@tiptap/pm/model';
+import { Transform } from '@tiptap/pm/transform';
 export const MARK_TEXT_HIGHLIGHT = 'mark-text-highlight';
-export const MARKFROM = 'markFrom';
 export const PARAGRAPH = 'paragraph';
-export const STYLEKEY = 'styleName';
-export const ATTR_OVERRIDDEN = 'overridden';
  
 export type KeyValuePair = { [key: string]: unknown };
 
-export const DEFAULT_NORMAL_STYLE = {
-  styleName: 'Normal',
+export const DEFAULT_STYLE = {
+  styleName: 'None',
   mode: 0,
-  description: 'Normal',
+  description: 'None',
   styles: {
     align: 'left',
     boldNumbering: true,
     boldSentence: true,
     fontName: 'Tahoma',
     fontSize: '12',
-    nextLineStyleName: 'Normal',
+    nextLineStyleName: 'None',
     paragraphSpacingAfter: '3',
     toc: false,
     tot: false,

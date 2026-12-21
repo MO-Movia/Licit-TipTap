@@ -3,8 +3,8 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Schema } from 'prosemirror-model';
-import { EditorState } from 'prosemirror-state';
+import { Schema } from '@tiptap/pm/model';
+import { EditorState } from '@tiptap/pm/state';
 
 import ListPasteNormalizerPlugin from './listPasteNormalizerPlugin';
 
@@ -96,9 +96,7 @@ describe('ListPasteNormalizerPlugin', () => {
   it('splits pasted paragraphs that were inserted inside one list item', () => {
     const oldState = EditorState.create({
       schema,
-      doc: schema.node('doc', null, [
-        orderedList(['(TBD) A', '(TBD) B']),
-      ]),
+      doc: schema.node('doc', null, [orderedList(['(TBD) A', '(TBD) B'])]),
     });
     const pastedListItem = listItemWithParagraphs([
       '(TBD) pasted para1',

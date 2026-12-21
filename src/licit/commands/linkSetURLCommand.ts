@@ -3,24 +3,23 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import * as React from 'react';
-import { EditorState, Transaction } from 'prosemirror-state';
-import { MarkType, Node as PMNode, Schema } from 'prosemirror-model';
-import { Transform } from 'prosemirror-transform';
-import { EditorView } from 'prosemirror-view';
+import { EditorState, Transaction } from '@tiptap/pm/state';
+import { MarkType, Node as PMNode, Schema } from '@tiptap/pm/model';
+import { Transform } from '@tiptap/pm/transform';
+import { EditorView } from '@tiptap/pm/view';
 
 import {
   MARK_LINK,
   applyMark,
   findNodesWithSameMark,
-  RuntimeService,
 } from '../../commands';
+import { getEditorRuntime } from '../../commands/runtimePlugin';
 import {
   hideSelectionPlaceholder,
   showSelectionPlaceholder,
 } from '../plugins/selectionPlaceholderPlugin';
 import { UICommand } from '../../core';
-import { getStylesAsync } from '../../plugins/custom-styles/customStyle';
+import { getCustomStylesFromState } from '../../plugins/custom-styles/customStyle';
 
 type LinkToolResult = {
   href: string;
@@ -36,6 +35,7 @@ type LinkToolItem = {
   label: string;
   summary?: string;
   children?: LinkToolItem[];
+  groupOnly?: boolean;
 };
 
 type LinkToolItems = Record<LinkToolCategory, LinkToolItem[]>;
@@ -48,7 +48,6 @@ type LinkDialogRuntime = {
     closeLinkTool?: () => void,
     linkItems?: LinkToolItems
   ) => void;
-  getStylesAsync?: () => Promise<RuntimeStyle[] | null | undefined>;
   fetchInnerLinkSelectionIds?: (
     styles: string[]
   ) => Promise<RuntimeNode[] | null | undefined>;
@@ -68,6 +67,15 @@ type LinkCounterState = {
   content: number[];
   figures: number;
   tables: number;
+};
+
+type SequencedLinkCandidate = {
+  item: LinkToolItem;
+  sequence: number;
+};
+
+type SequencedTocCandidate = SequencedLinkCandidate & {
+  level: number;
 };
 
 type LinkRangeResult = {
@@ -98,6 +106,8 @@ const EMPTY_LINK_ITEMS: LinkToolItems = {
 };
 
 const INNER_LINK_PREFIX = '#';
+const PREFACE_LINK_ITEM_ID = '#preface';
+const PREFACE_LINK_ITEM_LABEL = 'PREFACE';
 
 function getLinkToolHref(value?: LinkToolValue): string | undefined {
   return typeof value === 'string' ? value : value?.href;
@@ -142,7 +152,7 @@ function applyLinkValue(
   }
 
   return applyMark(
-    tr.setSelection(state.selection),
+    (tr).setSelection(state.selection),
     schema,
     markType,
     attrs
@@ -216,7 +226,12 @@ class LinkSetURLCommand extends UICommand {
         totStyles
       );
       return runtimeItems
-        ? { ...runtimeItems, paragraphs: documentItems.paragraphs }
+        ? {
+            ...runtimeItems,
+            paragraphs: runtimeItems.paragraphs.length
+              ? runtimeItems.paragraphs
+              : documentItems.paragraphs,
+          }
         : documentItems;
     } catch (error) {
       console.warn(error);
@@ -224,18 +239,10 @@ class LinkSetURLCommand extends UICommand {
     }
   };
 
-  getLinkToolStyles = async (view?: EditorView): Promise<RuntimeStyle[]> => {
-    try {
-      const runtimeStyles =
-        await this.getLinkDialogRuntime(view)?.getStylesAsync?.();
-      if (runtimeStyles?.length) {
-        return runtimeStyles;
-      }
-    } catch (error) {
-      console.warn(error);
-    }
-
-    return getStylesAsync();
+  getLinkToolStyles = (view?: EditorView): Promise<RuntimeStyle[]> => {
+    // Custom styles are synchronous plugin-owned state. The link tool reads
+    // the same state as the style menu instead of consulting a style runtime.
+    return Promise.resolve(view ? getCustomStylesFromState(view.state) : []);
   };
 
   getAppliedStyles = (styles: RuntimeStyle[], styleKey: TocStyleKey): TocStyle[] =>
@@ -295,7 +302,10 @@ class LinkSetURLCommand extends UICommand {
       tables: [],
       paragraphs: [],
     };
-    const tocCandidates: { item: LinkToolItem; level: number }[] = [];
+    const tocCandidates: SequencedTocCandidate[] = [];
+    const figureCandidates: SequencedLinkCandidate[] = [];
+    const tableCandidates: SequencedLinkCandidate[] = [];
+    const paragraphCandidates: SequencedLinkCandidate[] = [];
     const tocStyleNames = new Set(tocStyles.map((style) => style.name));
     const tofStyleNames = new Set(tofStyles.map((style) => style.name));
     const totStyleNames = new Set(totStyles.map((style) => style.name));
@@ -314,7 +324,7 @@ class LinkSetURLCommand extends UICommand {
       tables: 0,
     };
 
-    nodes.forEach((node) => {
+    nodes.forEach((node, sequence) => {
       const attrs = node.attrs ?? {};
       const styleName =
         typeof attrs.styleName === 'string' ? attrs.styleName : '';
@@ -336,15 +346,24 @@ class LinkSetURLCommand extends UICommand {
         tocCandidates.push({
           item,
           level: tocLevels.get(styleName) ?? 1,
+          sequence,
         });
       } else if (tofStyleNames.has(styleName)) {
-        linkItems.figures.push(item);
+        figureCandidates.push({item, sequence});
       } else if (totStyleNames.has(styleName)) {
-        linkItems.tables.push(item);
+        tableCandidates.push({item, sequence});
+      } else {
+        paragraphCandidates.push({item, sequence});
       }
     });
 
     linkItems.toc = this.buildTocTree(tocCandidates);
+    linkItems.figures = this.nestItemsUnderToc(tocCandidates, figureCandidates);
+    linkItems.tables = this.nestItemsUnderToc(tocCandidates, tableCandidates);
+    linkItems.paragraphs = this.nestItemsUnderToc(
+      tocCandidates,
+      paragraphCandidates
+    );
     return linkItems;
   };
 
@@ -368,7 +387,10 @@ class LinkSetURLCommand extends UICommand {
       tables: [],
       paragraphs: [],
     };
-    const tocCandidates: { item: LinkToolItem; level: number }[] = [];
+    const tocCandidates: SequencedTocCandidate[] = [];
+    const figureCandidates: SequencedLinkCandidate[] = [];
+    const tableCandidates: SequencedLinkCandidate[] = [];
+    const paragraphCandidates: SequencedLinkCandidate[] = [];
     const tocStyleNames = new Set(tocStyles.map((style) => style.name));
     const tofStyleNames = new Set(tofStyles.map((style) => style.name));
     const totStyleNames = new Set(totStyles.map((style) => style.name));
@@ -416,17 +438,24 @@ class LinkSetURLCommand extends UICommand {
         tocCandidates.push({
           item,
           level: tocLevels.get(styleName) ?? 1,
+          sequence: pos,
         });
       } else if (tofStyleNames.has(styleName)) {
-        linkItems.figures.push(item);
+        figureCandidates.push({item, sequence: pos});
       } else if (totStyleNames.has(styleName)) {
-        linkItems.tables.push(item);
+        tableCandidates.push({item, sequence: pos});
       } else {
-        linkItems.paragraphs.push(item);
+        paragraphCandidates.push({item, sequence: pos});
       }
     });
 
     linkItems.toc = this.buildTocTree(tocCandidates);
+    linkItems.figures = this.nestItemsUnderToc(tocCandidates, figureCandidates);
+    linkItems.tables = this.nestItemsUnderToc(tocCandidates, tableCandidates);
+    linkItems.paragraphs = this.nestItemsUnderToc(
+      tocCandidates,
+      paragraphCandidates
+    );
     return linkItems;
   };
 
@@ -436,7 +465,7 @@ class LinkSetURLCommand extends UICommand {
     counters: LinkCounterState
   ): string => {
     const level = Math.min(Math.max(Number(style.level) || 1, 1), 10);
-    if (attrs?.reset === 'true') {
+    if (attrs?.reset === 'true' || attrs?.reset === true) {
       for (let index = 1; index < level; index++) {
         counters.content[index] = 1;
       }
@@ -596,11 +625,91 @@ class LinkSetURLCommand extends UICommand {
     return rootItems;
   };
 
+  nestItemsUnderToc = (
+    tocCandidates: SequencedTocCandidate[],
+    targetCandidates: SequencedLinkCandidate[]
+  ): LinkToolItem[] => {
+    if (!targetCandidates.length) {
+      return [];
+    }
+    if (!tocCandidates.length) {
+      return targetCandidates.map((candidate) => candidate.item);
+    }
+
+    type NestEvent =
+      | {kind: 'heading'; candidate: SequencedTocCandidate}
+      | {kind: 'target'; candidate: SequencedLinkCandidate};
+    const events: NestEvent[] = [
+      ...tocCandidates.map((candidate): NestEvent => ({
+        kind: 'heading',
+        candidate,
+      })),
+      ...targetCandidates.map((candidate): NestEvent => ({
+        kind: 'target',
+        candidate,
+      })),
+    ].sort(
+      (left, right) => left.candidate.sequence - right.candidate.sequence
+    );
+    const branchItems = new WeakSet<LinkToolItem>();
+    const roots: LinkToolItem[] = [];
+    const stack: {item: LinkToolItem; level: number}[] = [];
+    let prefaceItem: LinkToolItem | undefined;
+
+    for (const event of events) {
+      if (event.kind === 'heading') {
+        const candidate = event.candidate;
+        while (stack.length && stack.at(-1).level >= candidate.level) {
+          stack.pop();
+        }
+        const item: LinkToolItem = {...candidate.item, children: []};
+        branchItems.add(item);
+        const parent = stack.at(-1)?.item;
+        if (parent) {
+          parent.children = parent.children ?? [];
+          parent.children.push(item);
+        } else {
+          roots.push(item);
+        }
+        stack.push({item, level: candidate.level});
+      } else {
+        const parent = stack.at(-1)?.item;
+        if (parent) {
+          parent.children = parent.children ?? [];
+          parent.children.push(event.candidate.item);
+        } else {
+          if (!prefaceItem) {
+            prefaceItem = {
+              id: PREFACE_LINK_ITEM_ID,
+              label: PREFACE_LINK_ITEM_LABEL,
+              children: [],
+              groupOnly: true,
+            };
+            roots.push(prefaceItem);
+          }
+          prefaceItem.children?.push(event.candidate.item);
+        }
+      }
+    }
+
+    const prune = (items: LinkToolItem[]): LinkToolItem[] =>
+      items.flatMap((item) => {
+        const children = prune(item.children ?? []);
+        if (children.length) {
+          item.children = children;
+        } else {
+          delete item.children;
+        }
+        return branchItems.has(item) && !children.length ? [] : [item];
+      });
+    return prune(roots);
+  };
+
   waitForUserInput = (
     state: EditorState,
     dispatch?: (tr: Transform) => void,
     view?: EditorView,
-    _event?: React.SyntheticEvent
+    _event?: Event
   ): Promise<unknown> => {
     // replaced any with PromiseConstructor seems to not cause any errors
     if (this._popUp) {
@@ -665,7 +774,9 @@ class LinkSetURLCommand extends UICommand {
     if (dispatch) {
       const { selection, schema } = state;
       let { tr } = state;
-      (tr as Transform) = view ? hideSelectionPlaceholder(view.state) : tr;
+      (tr as Transform) = (view
+        ? hideSelectionPlaceholder(view.state)
+        : tr);
       tr = tr?.setSelection(selection);
       const href = getLinkToolHref(value);
       if (href !== undefined) {
@@ -709,10 +820,8 @@ class LinkSetURLCommand extends UICommand {
       ? href.slice(INNER_LINK_PREFIX.length)
       : null;
 
-  getLinkDialogRuntime = (view?: EditorView): LinkDialogRuntime | null => {
-    const viewRuntime = (view as EditorView & { runtime?: LinkDialogRuntime })
-      ?.runtime;
-    return viewRuntime ?? RuntimeService.Runtime;
+  getLinkDialogRuntime = (view?: EditorView): LinkDialogRuntime | undefined => {
+    return view ? getEditorRuntime(view.state) as LinkDialogRuntime | undefined : undefined;
   };
 }
 

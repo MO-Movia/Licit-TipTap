@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import type { Node } from 'prosemirror-model';
+import type { Node } from '@tiptap/pm/model';
 import { InfoIconNodeSpec } from './infoIconNodeSpec';
 
 const node = {
@@ -93,5 +93,18 @@ describe('InfoIconNodeSpec', () => {
 
     const getAttrs = InfoIconNodeSpec.parseDOM[0].getAttrs(dom);
     expect(getAttrs).toStrictEqual(attrs);
+  });
+
+  it('survives a malformed infoIcon JSON attribute', () => {
+    const dom = document.createElement('span');
+    dom.setAttribute('from', 'a');
+    dom.setAttribute('infoIcon', '{not valid json');
+
+    let getAttrs;
+    expect(() => {
+      getAttrs = InfoIconNodeSpec.parseDOM[0].getAttrs(dom);
+    }).not.toThrow();
+    // The other attrs still parse; infoIcon falls back to null.
+    expect(getAttrs).toMatchObject({ from: 'a', infoIcon: null });
   });
 });

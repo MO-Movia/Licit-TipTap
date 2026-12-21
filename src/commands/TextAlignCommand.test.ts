@@ -4,17 +4,18 @@
  */
 
 import { TextAlignCommand, setTextAlign } from './TextAlignCommand';
-import { EditorState, TextSelection } from 'prosemirror-state';
-import { Schema } from 'prosemirror-model';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { Schema } from '@tiptap/pm/model';
 import { schema } from 'prosemirror-test-builder';
-import { Transform } from 'prosemirror-transform';
-import { CellSelection,tableNodes } from 'prosemirror-tables';
+import { Transform } from '@tiptap/pm/transform';
+import { CellSelection, tableNodes } from '@tiptap/pm/tables';
 
+import type { Mock } from 'vitest';
 describe('TextAlignCommand', () => {
   let plugin!: TextAlignCommand;
   let schema1;
   let command: TextAlignCommand;
-  let dispatch: jest.Mock;
+  let dispatch: Mock;
   beforeEach(() => {
     plugin = new TextAlignCommand('left');
     schema1 = new Schema({
@@ -22,7 +23,7 @@ describe('TextAlignCommand', () => {
       marks: schema.spec.marks,
     });
     command = new TextAlignCommand('right');
-    dispatch = jest.fn();
+    dispatch = vi.fn();
   });
   it('should create', () => {
     expect(plugin).toBeTruthy();
@@ -143,12 +144,12 @@ describe('TextAlignCommand', () => {
     expect(test).toBeTruthy();
   });
   it('should execute without doc changes', () => {
-    const dispatchMock = jest.fn();
+    const dispatchMock = vi.fn();
 
     const state = {
       selection: {},
       tr: {
-        setSelection: jest.fn().mockReturnThis(),
+        setSelection: vi.fn().mockReturnThis(),
         docChanged: false,
       },
       schema: {},
@@ -163,14 +164,22 @@ describe('TextAlignCommand', () => {
 
   it('should handle execute when selection.$head.parent.attrs.align !== this._alignment', () => {
     plugin._alignment = 'right';
-    const test = plugin.execute({ schema: {}, selection: { $head: { parent: { attrs: { align: 'left' } } } }, tr: { setSelection: () => { return {}; } } } as unknown as EditorState);
+    const test = plugin.execute({
+      schema: {},
+      selection: { $head: { parent: { attrs: { align: 'left' } } } },
+      tr: {
+        setSelection: () => {
+          return {};
+        },
+      },
+    } as unknown as EditorState);
     expect(test).toBeDefined();
   });
 
   it('should handle executecustom', () => {
-    jest
-      .spyOn(TextSelection, 'create')
-      .mockReturnValue({} as unknown as TextSelection);
+    vi.spyOn(TextSelection, 'create').mockReturnValue(
+      {} as unknown as TextSelection
+    );
     const state = {
       selection: {
         node: null,
@@ -197,9 +206,9 @@ describe('TextAlignCommand', () => {
     expect(test).toBeDefined();
   });
   it('should handle executecustom without alignment', () => {
-    jest
-      .spyOn(TextSelection, 'create')
-      .mockReturnValue({} as unknown as TextSelection);
+    vi.spyOn(TextSelection, 'create').mockReturnValue(
+      {} as unknown as TextSelection
+    );
     const state = {
       selection: {
         node: null,
@@ -230,7 +239,9 @@ describe('TextAlignCommand', () => {
     expect(command.renderLabel()).toBeNull();
   });
   it('should resolve waitForUserInput with undefined', async () => {
-    await expect(command.waitForUserInput({} as EditorState)).resolves.toBeUndefined();
+    await expect(
+      command.waitForUserInput({} as EditorState)
+    ).resolves.toBeUndefined();
   });
   it('should return false for executeWithUserInput', () => {
     expect(command.executeWithUserInput({} as EditorState)).toBe(false);
@@ -255,9 +266,9 @@ describe('TextAlignCommand', () => {
         nodesBetween: (_from, _to, callback) => {
           callback(changedParagraph, 0);
         },
-        nodeAt: jest.fn(),
+        nodeAt: vi.fn(),
       },
-      setNodeMarkup: jest.fn().mockReturnThis(),
+      setNodeMarkup: vi.fn().mockReturnThis(),
     } as unknown as Transform;
     const state = {
       schema: schema1,
@@ -271,19 +282,17 @@ describe('TextAlignCommand', () => {
         },
       },
       tr: {
-        setSelection: jest.fn().mockReturnValue(tr),
+        setSelection: vi.fn().mockReturnValue(tr),
       },
     } as unknown as EditorState;
 
     expect(command.execute(state, dispatch)).toBe(true);
-    expect(dispatch).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledWith(tr);
     expect(tr.setNodeMarkup).toHaveBeenCalledWith(
       0,
       paragraphType,
       expect.objectContaining({
         align: 'right',
-        overriddenAlign: true,
-        overriddenAlignValue: 'right',
       }),
       []
     );
@@ -305,9 +314,9 @@ describe('TextAlignCommand', () => {
         nodesBetween: (_from, _to, callback) => {
           callback(changedParagraph, 0);
         },
-        nodeAt: jest.fn().mockReturnValue(null),
+        nodeAt: vi.fn().mockReturnValue(null),
       },
-      setNodeMarkup: jest.fn().mockReturnThis(),
+      setNodeMarkup: vi.fn().mockReturnThis(),
     } as unknown as Transform;
     const state = {
       schema: schema1,
@@ -321,21 +330,32 @@ describe('TextAlignCommand', () => {
         },
       },
       tr: {
-        setSelection: jest.fn().mockReturnValue(tr),
+        setSelection: vi.fn().mockReturnValue(tr),
       },
     } as unknown as EditorState;
 
     expect(command.execute(state, dispatch)).toBe(true);
-    expect(tr.doc.nodeAt).toHaveBeenCalledWith(0);
     expect(dispatch).toHaveBeenCalledWith(tr);
   });
 
   it('should handle setTextAlign', () => {
-    const test = setTextAlign({ selection: {} as unknown as CellSelection, doc: { nodesBetween: () => { return {}; } } } as unknown as Transform, { nodes: { 'blockquote': null, 'heading': null, 'paragraph': null } } as unknown as Schema);
+    const test = setTextAlign(
+      {
+        selection: {} as unknown as CellSelection,
+        doc: {
+          nodesBetween: () => {
+            return {};
+          },
+        },
+      } as unknown as Transform,
+      {
+        nodes: { blockquote: null, heading: null, paragraph: null },
+      } as unknown as Schema
+    );
     expect(test).toBeDefined();
   });
-    it('should handle setTextAlign when align !== alignment && allowedNodeTypes.has(nodeType)', () => {
-          const schema = new Schema({
+  it('should handle setTextAlign when align !== alignment && allowedNodeTypes.has(nodeType)', () => {
+    const schema = new Schema({
       nodes: {
         doc: { content: 'block+' },
         text: {},
@@ -348,7 +368,7 @@ describe('TextAlignCommand', () => {
         ...tableNodes({
           tableGroup: 'block',
           cellContent: 'paragraph',
-          cellAttributes: {}
+          cellAttributes: {},
         }),
       },
     });
@@ -366,9 +386,23 @@ describe('TextAlignCommand', () => {
       ]),
     ]);
 
-    const test = setTextAlign({ selection: {from:0,to:6} as unknown as CellSelection,setNodeMarkup:()=>{return {};},
-       doc: doc } as unknown as Transform,
-        { nodes: { 'blockquote': null, 'heading': null, 'paragraph': schema.nodes.paragraph } } as unknown as Schema,'left');
+    const test = setTextAlign(
+      {
+        selection: { from: 0, to: 6 } as unknown as CellSelection,
+        setNodeMarkup: () => {
+          return {};
+        },
+        doc: doc,
+      } as unknown as Transform,
+      {
+        nodes: {
+          blockquote: null,
+          heading: null,
+          paragraph: schema.nodes.paragraph,
+        },
+      } as unknown as Schema,
+      'left'
+    );
     expect(test).toBeDefined();
   });
   it('should handle setTextAlign when selection instance of cellselection', () => {
@@ -385,7 +419,7 @@ describe('TextAlignCommand', () => {
         ...tableNodes({
           tableGroup: 'block',
           cellContent: 'paragraph',
-          cellAttributes: {}
+          cellAttributes: {},
         }),
       },
     });
@@ -404,7 +438,12 @@ describe('TextAlignCommand', () => {
     ]);
 
     const selection = CellSelection.create(doc, 2, 2);
-    const test = setTextAlign({ selection: selection, doc: doc } as unknown as Transform, { nodes: { 'blockquote': null, 'heading': null, 'paragraph': null } } as unknown as Schema);
+    const test = setTextAlign(
+      { selection: selection, doc: doc } as unknown as Transform,
+      {
+        nodes: { blockquote: null, heading: null, paragraph: null },
+      } as unknown as Schema
+    );
     expect(test).toBeDefined();
   });
   it('should handle setTextAlign when selection instance of cellselection when alignment not null', () => {
@@ -421,7 +460,7 @@ describe('TextAlignCommand', () => {
         ...tableNodes({
           tableGroup: 'block',
           cellContent: 'paragraph',
-          cellAttributes: {}
+          cellAttributes: {},
         }),
       },
     });
@@ -440,9 +479,23 @@ describe('TextAlignCommand', () => {
     ]);
 
     const selection = CellSelection.create(doc, 2, 2);
-    const test = setTextAlign({ selection: selection, doc: doc,setNodeMarkup:()=>{return {};} } as unknown as Transform,
-      { nodes: { 'blockquote': {}, 'heading': {},
-       'paragraph': schema.nodes.paragraph} } as unknown as Schema,'left');
+    const test = setTextAlign(
+      {
+        selection: selection,
+        doc: doc,
+        setNodeMarkup: () => {
+          return {};
+        },
+      } as unknown as Transform,
+      {
+        nodes: {
+          blockquote: {},
+          heading: {},
+          paragraph: schema.nodes.paragraph,
+        },
+      } as unknown as Schema,
+      'left'
+    );
     expect(test).toBeDefined();
   });
   it('should return the same transform when selection or doc is missing', () => {
@@ -463,7 +516,7 @@ describe('TextAlignCommand', () => {
         ...tableNodes({
           tableGroup: 'block',
           cellContent: 'paragraph',
-          cellAttributes: {}
+          cellAttributes: {},
         }),
       },
     });
@@ -488,11 +541,20 @@ describe('TextAlignCommand', () => {
       },
     } as unknown as Transform;
 
-    expect(setTextAlign(
-      tr,
-      { nodes: { blockquote: null, heading: null, list_item: null, paragraph: schema.nodes.paragraph } } as unknown as Schema,
-      'left'
-    )).toBe(tr);
+    expect(
+      setTextAlign(
+        tr,
+        {
+          nodes: {
+            blockquote: null,
+            heading: null,
+            list_item: null,
+            paragraph: schema.nodes.paragraph,
+          },
+        } as unknown as Schema,
+        'left'
+      )
+    ).toBe(tr);
   });
   it('should clear align attrs based on overridden values when alignment is null', () => {
     const schema = new Schema({
@@ -503,8 +565,6 @@ describe('TextAlignCommand', () => {
           group: 'block',
           attrs: {
             align: { default: null },
-            overriddenAlign: { default: null },
-            overriddenAlignValue: { default: null },
           },
           toDOM: () => ['p', 0],
           parseDOM: [{ tag: 'p' }],
@@ -514,21 +574,28 @@ describe('TextAlignCommand', () => {
     });
 
     const doc = schema.node('doc', null, [
-      schema.node('paragraph', {
-        align: 'right',
-        overriddenAlign: true,
-        overriddenAlignValue: 'right',
-      }, [schema.text('A')]),
-      schema.node('paragraph', {
-        align: 'center',
-        overriddenAlign: false,
-        overriddenAlignValue: 'center',
-      }, [schema.text('B')]),
+      schema.node(
+        'paragraph',
+        {
+          align: 'right',
+        },
+        [schema.text('A')]
+      ),
+      schema.node(
+        'paragraph',
+        {
+          align: 'center',
+        },
+        [schema.text('B')]
+      ),
     ]);
 
     const calls: Array<{ pos: number; attrs: Record<string, unknown> }> = [];
     const tr = {
-      selection: { from: 0, to: doc.content.size } as unknown as EditorState['selection'],
+      selection: {
+        from: 0,
+        to: doc.content.size,
+      } as unknown as EditorState['selection'],
       doc,
       setNodeMarkup: (pos, _type, attrs) => {
         calls.push({ pos, attrs });
@@ -538,19 +605,23 @@ describe('TextAlignCommand', () => {
 
     setTextAlign(
       tr,
-      { nodes: { blockquote: null, heading: null, list_item: null, paragraph: schema.nodes.paragraph } } as unknown as Schema,
+      {
+        nodes: {
+          blockquote: null,
+          heading: null,
+          list_item: null,
+          paragraph: schema.nodes.paragraph,
+        },
+      } as unknown as Schema,
       null!
     );
 
+    // Clearing alignment sets the plain `align` attr to null (inherit).
     expect(calls[0]?.attrs).toMatchObject({
-      align: 'right',
-      overriddenAlign: true,
-      overriddenAlignValue: 'right',
+      align: null,
     });
     expect(calls[1]?.attrs).toMatchObject({
       align: null,
-      overriddenAlign: null,
-      overriddenAlignValue: null,
     });
   });
   it('should return the same transform for executeCustomStyleForTable when selection is not a cell selection', () => {

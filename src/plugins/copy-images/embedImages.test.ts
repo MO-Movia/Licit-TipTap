@@ -4,11 +4,16 @@
  */
 
 import { RichCopyEmbedImagePlugin } from './embedImages';
-import { EditorView } from 'prosemirror-view';
-import { EditorState } from 'prosemirror-state';
-import { createEditor, doc, p, schema } from 'jest-prosemirror';
+import { EditorView } from '@tiptap/pm/view';
+import { EditorState } from '@tiptap/pm/state';
+import {
+  createEditor,
+  doc,
+  p,
+  schema,
+} from '../../test-utils/prosemirrorTestEnv';
 import { EditorRuntime } from './Types';
-const writeText = jest.fn();
+const writeText = vi.fn();
 
 Object.assign(navigator, {
   clipboard: {
@@ -16,24 +21,26 @@ Object.assign(navigator, {
   },
 });
 describe('RichCopyEmbedImagePlugin', () => {
-  jest.mock('prosemirror-model', () => {
-    const originalModule = jest.requireActual('prosemirror-model');
-    beforeAll(() => {
-      navigator.clipboard.writeText('copy').catch(() => undefined);
-    });
+  vi.doMock('@tiptap/pm/model', () =>
+    mockModule(async () => {
+      const originalModule = await vi.importActual('@tiptap/pm/model');
+      beforeAll(() => {
+        navigator.clipboard.writeText('copy').catch(() => undefined);
+      });
 
-    return {
-      ...originalModule,
-      DOMParser: {
-        fromSchema: jest.fn(() => ({
-          parse: jest.fn(),
-        })),
-      },
-    } as Record<string, unknown>;
-  });
-  const consoleErrorSpy = jest
+      return {
+        ...originalModule,
+        DOMParser: {
+          fromSchema: vi.fn(() => ({
+            parse: vi.fn(),
+          })),
+        },
+      };
+    })
+  );
+  const consoleErrorSpy = vi
     .spyOn(console, 'error')
-    .mockImplementation(() => { });
+    .mockImplementation(() => {});
 
   beforeEach(() => {
     consoleErrorSpy.mockClear();
@@ -92,7 +99,7 @@ describe('RichCopyEmbedImagePlugin', () => {
 
   it('should handle Export', () => {
     const editor = createEditor(p('<cursor>', ''), {
-      plugins: [plugin],
+      plugins: [plugin.pm],
       handleDOMEvents: {
         // default keydown
         keydown(view, event) {
@@ -101,13 +108,13 @@ describe('RichCopyEmbedImagePlugin', () => {
       },
     });
 
-    globalThis.URL.createObjectURL = jest.fn();
-    globalThis.URL.revokeObjectURL = jest.fn();
+    globalThis.URL.createObjectURL = vi.fn();
+    globalThis.URL.revokeObjectURL = vi.fn();
 
     // Export
     editor.shortcut('Ctrl-Alt-E');
 
-    const spyEJ = jest.spyOn(RichCopyEmbedImagePlugin, 'exportJSON');
+    const spyEJ = vi.spyOn(RichCopyEmbedImagePlugin, 'exportJSON');
     expect(spyEJ).toBeTruthy();
   });
 
@@ -132,7 +139,7 @@ describe('RichCopyEmbedImagePlugin', () => {
     );
 
     const editor = createEditor(p('<cursor>', ''), {
-      plugins: [plugin],
+      plugins: [plugin.pm],
       handleDOMEvents: {
         // default keydown
         keydown(_view, event) {
@@ -141,7 +148,7 @@ describe('RichCopyEmbedImagePlugin', () => {
       },
     });
     editor.shortcut('Ctrl-Alt-Shift-E');
-    const spyMock = jest.spyOn(plugin, 'exportBase64JSON');
+    const spyMock = vi.spyOn(plugin, 'exportBase64JSON');
     expect(spyMock).not.toHaveBeenCalled();
     editor.shortcut('Ctrl-Alt-Shift-Ē');
   });
@@ -175,8 +182,8 @@ describe('RichCopyEmbedImagePlugin', () => {
 
   it('should return the proxied source when canProxyImageSrc returns true', async () => {
     const runtime = {
-      canProxyImageSrc: jest.fn().mockReturnValue(true),
-      getProxyImageSrc: jest
+      canProxyImageSrc: vi.fn().mockReturnValue(true),
+      getProxyImageSrc: vi
         .fn()
         .mockResolvedValue('https://proxy.com/image.jpg'),
     };
@@ -189,8 +196,8 @@ describe('RichCopyEmbedImagePlugin', () => {
 
   it('should return the original source when getProxyImageSrc fails', async () => {
     const runtime = {
-      canProxyImageSrc: jest.fn().mockReturnValue(true),
-      getProxyImageSrc: jest
+      canProxyImageSrc: vi.fn().mockReturnValue(true),
+      getProxyImageSrc: vi
         .fn()
         .mockRejectedValue(new Error('Failed to get proxy image')),
     };
@@ -222,7 +229,7 @@ describe('RichCopyEmbedImagePlugin', () => {
     );
 
     const editor = createEditor(p('<cursor>', ''), {
-      plugins: [plugin],
+      plugins: [plugin.pm],
       handleDOMEvents: {
         keydown(_view, event) {
           return plugin.onKeyDown(view, event);
@@ -237,8 +244,8 @@ describe('RichCopyEmbedImagePlugin', () => {
 
   it('should return the source when canProxyImageSrc returns false', async () => {
     const runtime = {
-      canProxyImageSrc: jest.fn().mockReturnValue(false),
-      getProxyImageSrc: jest.fn(),
+      canProxyImageSrc: vi.fn().mockReturnValue(false),
+      getProxyImageSrc: vi.fn(),
     };
     const src = 'https://example.com/image.jpg';
     const result = await plugin.resolveURL(runtime, src);
@@ -249,8 +256,8 @@ describe('RichCopyEmbedImagePlugin', () => {
 
   it('should return the source when getProxyImageSrc throws an error', async () => {
     const runtime = {
-      canProxyImageSrc: jest.fn().mockReturnValue(true),
-      getProxyImageSrc: jest
+      canProxyImageSrc: vi.fn().mockReturnValue(true),
+      getProxyImageSrc: vi
         .fn()
         .mockRejectedValue(new Error('Failed to get proxy image')),
     };
@@ -284,7 +291,7 @@ describe('RichCopyEmbedImagePlugin', () => {
     );
 
     const editor = createEditor(p('<cursor>', ''), {
-      plugins: [plugin],
+      plugins: [plugin.pm],
       handleDOMEvents: {
         keydown(_view, event) {
           return plugin.onKeyDown(view, event);
@@ -303,7 +310,7 @@ describe('RichCopyEmbedImagePlugin', () => {
   });
 
   it('should not call exportJSON when exportDoc is false', () => {
-    RichCopyEmbedImagePlugin.exportJSON = jest.fn();
+    RichCopyEmbedImagePlugin.exportJSON = vi.fn();
     plugin.exportDoc = false;
     expect(RichCopyEmbedImagePlugin.exportJSON).not.toHaveBeenCalled();
   });
@@ -329,7 +336,7 @@ describe('RichCopyEmbedImagePlugin', () => {
     );
 
     const editor = createEditor(p('<cursor>', ''), {
-      plugins: [plugin],
+      plugins: [plugin.pm],
       handleDOMEvents: {
         keydown(_view, event) {
           return plugin.onKeyDown(view, event);
@@ -339,7 +346,7 @@ describe('RichCopyEmbedImagePlugin', () => {
 
     editor.shortcut('Ctrl-Alt-Shift-E');
 
-    const spyExportBase64JSON = jest.spyOn(plugin, 'exportBase64JSON');
+    const spyExportBase64JSON = vi.spyOn(plugin, 'exportBase64JSON');
     expect(spyExportBase64JSON).toHaveBeenCalled();
   });
 
@@ -388,7 +395,7 @@ describe('RichCopyEmbedImagePlugin', () => {
       alt: 'Image Alt Text',
     });
 
-    plugin.loadImage = jest.fn().mockResolvedValue('base64data');
+    plugin.loadImage = vi.fn().mockResolvedValue('base64data');
     const modifiedAttrs = plugin
       .getClipboardSerializer(schema)
       .nodes.image(node);
@@ -398,21 +405,21 @@ describe('RichCopyEmbedImagePlugin', () => {
   });
 
   it('should set base64 data for image sources', async () => {
-    plugin.resolveURL = jest
+    plugin.resolveURL = vi
       .fn()
       .mockResolvedValue('https://example.com/image.jpg');
     const node = {
       type: { name: 'image' },
       attrs: { src: 'https://example.com/image.jpg' },
     };
-    plugin.loadImage = jest.fn().mockResolvedValue('base64data');
+    plugin.loadImage = vi.fn().mockResolvedValue('base64data');
     const view = {
       state: {
         schema: {
-          nodes: { image: { create: jest.fn(() => node) } },
+          nodes: { image: { create: vi.fn(() => node) } },
         },
         doc: {
-          descendants: jest.fn((callback) => callback(node, 1) as unknown),
+          descendants: vi.fn((callback) => callback(node, 1) as unknown),
         },
       },
     } as unknown as EditorView;
@@ -433,7 +440,7 @@ describe('RichCopyEmbedImagePlugin', () => {
           return {};
         },
         props: { clipboardSerializer: {} },
-        exportBase64JSON: () => { },
+        exportBase64JSON: () => {},
       } as unknown as RichCopyEmbedImagePlugin,
       {
         state: {
@@ -450,7 +457,7 @@ describe('RichCopyEmbedImagePlugin', () => {
               };
             },
             type: { schema: { cached: { domSerializer: {} } } },
-            descendants: () => { },
+            descendants: () => {},
           },
         },
       } as unknown as EditorView,
@@ -466,7 +473,7 @@ describe('RichCopyEmbedImagePlugin', () => {
           return {};
         },
         props: { clipboardSerializer: {} },
-        exportBase64JSON: () => { },
+        exportBase64JSON: () => {},
       } as unknown as RichCopyEmbedImagePlugin,
       {
         state: {
@@ -483,7 +490,7 @@ describe('RichCopyEmbedImagePlugin', () => {
               };
             },
             type: { schema: { cached: { domSerializer: {} } } },
-            descendants: () => { },
+            descendants: () => {},
           },
         },
       } as unknown as EditorView,

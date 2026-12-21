@@ -3,23 +3,27 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import * as React from 'react';
-
-import Icon from './icon';
-
 const ICON_LABEL_PATTERN = /^\[((?!\[)[^\s]{1,10000})(\] )(.*)/;
 
 export type ParsedLabel = {
-  icon: string | React.ReactElement | null;
+  /** Icon name (e.g. `format_bold`) — rendered by the host's icon set. */
+  icon: string | null;
   title: string | null;
 };
 
-export function parseLabel(input: string, theme: string): ParsedLabel {
+/**
+ * Splits a toolbar label of the form `[icon_name] Title` into its icon
+ * name and title. The host renders the icon via its own icon set.
+ * @param input - The label string.
+ * @param _theme - Kept for API compatibility; unused.
+ * @returns The parsed label parts.
+ */
+export function parseLabel(input: string, _theme: string): ParsedLabel {
   const matched = ICON_LABEL_PATTERN.exec(input);
   if (matched) {
     const [, icon, , label] = matched;
     return {
-      icon: icon ? Icon.get(icon, null, theme) : null,
+      icon: icon || null,
       title: label || null,
     };
   }

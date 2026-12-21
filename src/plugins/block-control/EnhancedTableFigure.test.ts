@@ -3,55 +3,32 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-jest.mock('./ui/Icon', () => ({
-  __esModule: true,
-  Icon: {
-    get: jest.fn(() => null),
-  },
-}));
-
-import { Schema } from 'prosemirror-model';
-import { EditorState, Transaction } from 'prosemirror-state';
-import type { Node as ProseMirrorNode } from 'prosemirror-model';
+import { Fragment, Schema, Slice } from '@tiptap/pm/model';
+import { EditorState, Transaction } from '@tiptap/pm/state';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { EnhancedTableFigure } from './EnhancedTableFigure';
-import { EnhancedTableCommands } from './EnhancedTableCommands';
-import { ImageUploadCommand } from './ImageUploadCommand';
+import { removeEmptyNotesCommand } from './EnhancedTableCommands';
 import { EnhancedTableFigureView } from './EnhancedTableFigureView';
-import {
-  enhancedTableFigureNodeSpec,
-  enhancedTableFigureBodyNodeSpec,
-  enhancedTableFigureImageNodeSpec,
-  enhancedTableFigureTableNodeSpec,
-  enhancedTableFigureNotesNodeSpec,
-  enhancedTableFigureCapcoNodeSpec,
-} from './EnhancedTableNodeSpec';
-import {
-  ENHANCED_TABLE_FIGURE_BODY,
-  ENHANCED_TABLE_FIGURE,
-  ENHANCED_TABLE_FIGURE_CAPCO,
-  ENHANCED_TABLE_FIGURE_IMAGE,
-  ENHANCED_TABLE_FIGURE_NOTES,
-  ENHANCED_TABLE_FIGURE_TABLE,
-} from './Constants';
-import { DarkThemeIcon, LightThemeIcon } from './images';
-import { EditorView } from 'prosemirror-view';
+import { normalizeLegacyEnhancedTableFigureBodies } from './EnhancedTableNormalizer';
+import { canNodeTypeReplaceBlockAt } from '../../utils/utils/canNodeTypeReplaceBlock';
+import { EditorView } from '@tiptap/pm/view';
 
 // Mock dependencies
-jest.mock('./EnhancedTableCommands');
-jest.mock('./ImageUploadCommand');
-jest.mock('./EnhancedTableFigureView');
-jest.mock('./EnhancedTableNodeSpec', () => ({
-  enhancedTableFigureNodeSpec: { content: 'block+' },
-  enhancedTableFigureBodyNodeSpec: { content: 'block+' },
-  enhancedTableFigureImageNodeSpec: { content: 'block+' },
-  enhancedTableFigureTableNodeSpec: { content: 'block+' },
-  enhancedTableFigureNotesNodeSpec: { content: 'text*' },
-  enhancedTableFigureCapcoNodeSpec: { content: 'text*' },
-}));
-jest.mock('./images', () => ({
-  DarkThemeIcon: 'dark-icon.svg',
-  LightThemeIcon: 'light-icon.svg',
-}));
+vi.mock('./EnhancedTableCommands');
+vi.mock('./ImageUploadCommand');
+vi.mock('./EnhancedTableFigureView');
+vi.mock('./EnhancedTableNormalizer');
+vi.mock('../../utils/utils/canNodeTypeReplaceBlock');
+vi.mock('./EnhancedTableNodeSpec', () =>
+  mockModule(() => ({
+    enhancedTableFigureNodeSpec: { content: 'block+' },
+    enhancedTableFigureBodyNodeSpec: { content: 'block+' },
+    enhancedTableFigureImageNodeSpec: { content: 'block+' },
+    enhancedTableFigureTableNodeSpec: { content: 'block+' },
+    enhancedTableFigureNotesNodeSpec: { content: 'text*' },
+    enhancedTableFigureCapcoNodeSpec: { content: 'text*' },
+  }))
+);
 
 describe('EnhancedTableFigure', () => {
   let plugin: EnhancedTableFigure;
@@ -86,7 +63,7 @@ describe('EnhancedTableFigure', () => {
   });
 
   afterEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   describe('constructor', () => {
@@ -151,9 +128,11 @@ describe('EnhancedTableFigure', () => {
 
   describe('nodeViews', () => {
     it('should create EnhancedTableFigureView for enhanced_table_figure node', () => {
-      const mockNode = { type: { name: 'enhanced_table_figure' } } as unknown as ProseMirrorNode;
+      const mockNode = {
+        type: { name: 'enhanced_table_figure' },
+      } as unknown as ProseMirrorNode;
       const mockView = {} as EditorView;
-      const mockGetPos = jest.fn();
+      const mockGetPos = vi.fn();
 
       const nodeView = plugin.spec.props.nodeViews.enhanced_table_figure(
         mockNode,
@@ -172,243 +151,199 @@ describe('EnhancedTableFigure', () => {
     });
   });
 
-  describe('getEffectiveSchema', () => {
-    it('should append enhanced table figure node specs to schema', () => {
-      const effectiveSchema = plugin.getEffectiveSchema(baseSchema);
-
-      expect(effectiveSchema).toBeDefined();
-      expect(effectiveSchema.nodes[ENHANCED_TABLE_FIGURE]).toBeDefined();
-      expect(effectiveSchema.nodes[ENHANCED_TABLE_FIGURE_BODY]).toBeDefined();
-      expect(effectiveSchema.nodes[ENHANCED_TABLE_FIGURE_IMAGE]).toBeDefined();
-      expect(effectiveSchema.nodes[ENHANCED_TABLE_FIGURE_TABLE]).toBeDefined();
-      expect(effectiveSchema.nodes[ENHANCED_TABLE_FIGURE_NOTES]).toBeDefined();
-      expect(effectiveSchema.nodes[ENHANCED_TABLE_FIGURE_CAPCO]).toBeDefined();
-    });
-
-    it('should preserve original nodes in schema', () => {
-      const effectiveSchema = plugin.getEffectiveSchema(baseSchema);
-
-      expect(effectiveSchema.nodes.doc).toBeDefined();
-      expect(effectiveSchema.nodes.paragraph).toBeDefined();
-      expect(effectiveSchema.nodes.text).toBeDefined();
-    });
-
-    it('should preserve original marks in schema', () => {
-      const effectiveSchema = plugin.getEffectiveSchema(baseSchema);
-
-      expect(effectiveSchema.marks.strong).toBeDefined();
-      expect(effectiveSchema.marks.em).toBeDefined();
-    });
-
-    it('should create new Schema instance', () => {
-      const effectiveSchema = plugin.getEffectiveSchema(baseSchema);
-
-      expect(effectiveSchema).toBeInstanceOf(Schema);
-      expect(effectiveSchema).not.toBe(baseSchema);
-    });
-
-    it('should correctly append node specs using Constants', () => {
-      const effectiveSchema = plugin.getEffectiveSchema(baseSchema);
-
-      // Verify that the node specs are correctly assigned
-      expect(effectiveSchema.nodes[ENHANCED_TABLE_FIGURE].spec).toEqual(
-        enhancedTableFigureNodeSpec
-      );
-      expect(effectiveSchema.nodes[ENHANCED_TABLE_FIGURE_BODY].spec).toEqual(
-        enhancedTableFigureBodyNodeSpec
-      );
-      expect(effectiveSchema.nodes[ENHANCED_TABLE_FIGURE_IMAGE].spec).toEqual(
-        enhancedTableFigureImageNodeSpec
-      );
-      expect(effectiveSchema.nodes[ENHANCED_TABLE_FIGURE_TABLE].spec).toEqual(
-        enhancedTableFigureTableNodeSpec
-      );
-      expect(effectiveSchema.nodes[ENHANCED_TABLE_FIGURE_NOTES].spec).toEqual(
-        enhancedTableFigureNotesNodeSpec
-      );
-      expect(effectiveSchema.nodes[ENHANCED_TABLE_FIGURE_CAPCO].spec).toEqual(
-        enhancedTableFigureCapcoNodeSpec
-      );
-    });
-  });
-
-  describe('initButtonCommands', () => {
-    it('should return commands with light theme icon', () => {
-      const commands = plugin.initButtonCommands('light');
-
-      expect(commands).toBeDefined();
-      expect(Object.keys(commands)).toHaveLength(1);
-
-      const commandKey = `[${LightThemeIcon}] Insert Enhanced Table-Figure`;
-      expect(commands[commandKey]).toBeDefined();
-      expect(Array.isArray(commands[commandKey])).toBe(true);
-    });
-
-    it('should return commands with dark theme icon', () => {
-      const commands = plugin.initButtonCommands('dark');
-
-      expect(commands).toBeDefined();
-      expect(Object.keys(commands)).toHaveLength(1);
-
-      const commandKey = `[${DarkThemeIcon}] Insert Enhanced Table-Figure`;
-      expect(commands[commandKey]).toBeDefined();
-      expect(Array.isArray(commands[commandKey])).toBe(true);
-    });
-
-    it('should contain Table command with correct type', () => {
-      const commands = plugin.initButtonCommands('light');
-      const commandKey = `[${LightThemeIcon}] Insert Enhanced Table-Figure`;
-      const commandArray = commands[commandKey];
-
-      expect(commandArray).toHaveLength(1);
-      expect(commandArray[0][' Table']).toBeDefined();
-      expect(EnhancedTableCommands).toHaveBeenCalledWith('table');
-    });
-
-    it('should contain ImageUploadCommand', () => {
-      const commands = plugin.initButtonCommands('light');
-      const commandKey = `[${LightThemeIcon}] Insert Enhanced Table-Figure`;
-      const commandArray = commands[commandKey];
-
-      expect(commandArray[0][' Insert image from computer']).toBeDefined();
-      expect(ImageUploadCommand).toHaveBeenCalled();
-    });
-
-    it('should use dark theme icon for non-light theme', () => {
-      const themes = ['dark', 'custom', '', null, undefined];
-
-      themes.forEach((theme) => {
-        jest.clearAllMocks();
-        const commands = plugin.initButtonCommands(theme);
-        const commandKey = `[${DarkThemeIcon}] Insert Enhanced Table-Figure`;
-
-        expect(commands[commandKey]).toBeDefined();
-      });
-    });
-
-    it('should return object with correct structure', () => {
-      const commands = plugin.initButtonCommands('light');
-      const commandKey = `[${LightThemeIcon}] Insert Enhanced Table-Figure`;
-      const commandArray = commands[commandKey];
-
-      expect(typeof commands).toBe('object');
-      expect(Array.isArray(commandArray)).toBe(true);
-      expect(commandArray).toHaveLength(1);
-      expect(typeof commandArray[0]).toBe('object');
-      expect(Object.keys(commandArray[0])).toContain(' Table');
-      expect(Object.keys(commandArray[0])).toContain(
-        ' Insert image from computer'
-      );
-    });
-
-    it('should create new command instances each time', () => {
-      const commands1 = plugin.initButtonCommands('light');
-      const commands2 = plugin.initButtonCommands('light');
-
-      // Verify new instances are created
-      expect(EnhancedTableCommands).toHaveBeenCalledTimes(2);
-      expect(ImageUploadCommand).toHaveBeenCalledTimes(2);
-
-      // Objects should not be the same reference
-      expect(commands1).not.toBe(commands2);
-    });
-
-    it('should handle edge case themes correctly', () => {
-      const edgeCases = [
-        { theme: 'light', expectedIcon: LightThemeIcon },
-        { theme: 'Light', expectedIcon: DarkThemeIcon },
-        { theme: 'LIGHT', expectedIcon: DarkThemeIcon },
-        { theme: 'dark', expectedIcon: DarkThemeIcon },
-        { theme: 'night', expectedIcon: DarkThemeIcon },
-        { theme: '', expectedIcon: DarkThemeIcon },
-      ];
-
-      edgeCases.forEach(({ theme, expectedIcon }) => {
-        const commands = plugin.initButtonCommands(theme);
-        const expectedKey = `[${expectedIcon}] Insert Enhanced Table-Figure`;
-        expect(commands[expectedKey]).toBeDefined();
-      });
-    });
-  });
-
   describe('integration tests', () => {
     it('should create a fully functional plugin', () => {
       const state = EditorState.create({
         schema: baseSchema,
-        plugins: [plugin],
+        plugins: [plugin.pm],
       });
 
-      expect(state.plugins).toContain(plugin);
+      expect(state.plugins).toContain(plugin.pm);
     });
 
-    it('should work with getEffectiveSchema and create valid state', () => {
-      const effectiveSchema = plugin.getEffectiveSchema(baseSchema);
+    it('should expose plugin state via getState', () => {
       const state = EditorState.create({
-        schema: effectiveSchema,
-        plugins: [plugin],
-      });
-
-      expect(state).toBeDefined();
-      expect(state.schema.nodes[ENHANCED_TABLE_FIGURE]).toBeDefined();
-    });
-
-    it('should maintain plugin functionality after schema transformation', () => {
-      const effectiveSchema = plugin.getEffectiveSchema(baseSchema);
-      const state = EditorState.create({
-        schema: effectiveSchema,
-        plugins: [plugin],
+        schema: baseSchema,
+        plugins: [plugin.pm],
       });
 
       const pluginState = plugin.getState(state);
       expect(pluginState).toBeUndefined();
     });
   });
+});
 
-  describe('edge cases and error handling', () => {
-    it('should handle schema with no marks', () => {
-      const schemaWithoutMarks = new Schema({
-        nodes: {
-          doc: { content: 'block+' },
-          paragraph: {
-            content: 'text*',
-            group: 'block',
-            toDOM: () => ['p', 0],
-            parseDOM: [{ tag: 'p' }],
-          },
-          text: { group: 'inline' },
+describe('EnhancedTableFigure behavior', () => {
+  let plugin: EnhancedTableFigure;
+
+  beforeEach(() => {
+    plugin = new EnhancedTableFigure();
+    vi.clearAllMocks();
+  });
+
+  function createBehaviorSchema() {
+    return new Schema({
+      nodes: {
+        doc: { content: 'block+' },
+        paragraph: {
+          content: 'inline*',
+          group: 'block',
+          toDOM: () => ['p', 0],
+          parseDOM: [{ tag: 'p' }],
         },
-      });
-
-      const effectiveSchema = plugin.getEffectiveSchema(schemaWithoutMarks);
-
-      expect(effectiveSchema).toBeDefined();
-      expect(effectiveSchema.nodes[ENHANCED_TABLE_FIGURE]).toBeDefined();
+        table: {
+          content: 'inline*',
+          group: 'block',
+          toDOM: () => ['table', 0],
+          parseDOM: [{ tag: 'table' }],
+        },
+        text: { group: 'inline' },
+      },
     });
+  }
 
-    it('should handle schema with many existing nodes', () => {
-      const complexSchema = new Schema({
-        nodes: {
-          doc: { content: 'block+' },
-          paragraph: { content: 'text*', group: 'block' },
-          heading: { content: 'text*', group: 'block' },
-          blockquote: { content: 'block+', group: 'block' },
-          code_block: { content: 'text*', group: 'block' },
-          text: { group: 'inline' },
-        },
-        marks: {
-          strong: {},
-          em: {},
-          code: {},
-          link: {},
-        },
-      });
+  function createView(schema = createBehaviorSchema()) {
+    const state = EditorState.create({ schema });
+    return {
+      state,
+      dispatch: vi.fn(),
+      isDestroyed: false,
+    } as unknown as EditorView;
+  }
 
-      const effectiveSchema = plugin.getEffectiveSchema(complexSchema);
+  it('registers its ProseMirror plugins and bundled node extensions', () => {
+    expect(plugin.config.addProseMirrorPlugins?.()).toHaveLength(2);
+    expect(plugin.config.addExtensions?.()).toHaveLength(6);
+  });
 
-      expect(effectiveSchema.nodes.paragraph).toBeDefined();
-      expect(effectiveSchema.nodes.heading).toBeDefined();
-      expect(effectiveSchema.nodes.blockquote).toBeDefined();
-      expect(effectiveSchema.nodes[ENHANCED_TABLE_FIGURE]).toBeDefined();
-    });
+  it('handles Backspace through removeEmptyNotesCommand and ignores other keys', () => {
+    const view = createView();
+    const handleKeyDown = plugin.spec.props.handleKeyDown;
+
+    expect(handleKeyDown(view, new KeyboardEvent('keydown', { key: 'x' }))).toBe(
+      false
+    );
+    expect(removeEmptyNotesCommand).not.toHaveBeenCalled();
+
+    vi.mocked(removeEmptyNotesCommand).mockReturnValueOnce(true);
+    expect(
+      handleKeyDown(view, new KeyboardEvent('keydown', { key: 'Backspace' }))
+    ).toBe(true);
+
+    vi.mocked(removeEmptyNotesCommand).mockReturnValueOnce(false);
+    expect(
+      handleKeyDown(view, new KeyboardEvent('keydown', { key: 'Backspace' }))
+    ).toBe(false);
+  });
+
+  it('ignores paste and drop when the schema has no paragraph type', () => {
+    const view = {
+      state: { schema: { nodes: {} } },
+      dispatch: vi.fn(),
+    } as unknown as EditorView;
+    const slice = new Slice(Fragment.empty, 0, 0);
+
+    expect(plugin.spec.props.handlePaste(view, null, slice)).toBe(false);
+    expect(plugin.spec.props.handleDrop(view, null, slice, false)).toBe(false);
+  });
+
+  it('leaves fully allowed paste content to ProseMirror', () => {
+    const schema = createBehaviorSchema();
+    const view = createView(schema);
+    vi.mocked(canNodeTypeReplaceBlockAt).mockReturnValue(true);
+    const slice = new Slice(
+      Fragment.from(schema.nodes.paragraph.create(null, schema.text('allowed'))),
+      0,
+      0
+    );
+
+    expect(plugin.spec.props.handlePaste(view, null, slice)).toBe(false);
+    expect(view.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('flattens disallowed paste blocks to paragraphs with text content', () => {
+    const schema = createBehaviorSchema();
+    const view = createView(schema);
+    vi.mocked(canNodeTypeReplaceBlockAt).mockReturnValue(false);
+    const slice = new Slice(
+      Fragment.from(schema.nodes.table.create(null, schema.text('table text'))),
+      0,
+      0
+    );
+
+    expect(plugin.spec.props.handlePaste(view, null, slice)).toBe(true);
+    expect(view.dispatch).toHaveBeenCalledTimes(1);
+    expect(view.dispatch.mock.calls[0][0].doc.textContent).toBe('table text');
+  });
+
+  it('flattens disallowed dropped blocks without text to empty paragraphs', () => {
+    const schema = createBehaviorSchema();
+    const view = createView(schema);
+    vi.mocked(canNodeTypeReplaceBlockAt).mockReturnValue(false);
+    const slice = new Slice(
+      Fragment.from(schema.nodes.table.create()),
+      0,
+      0
+    );
+
+    expect(plugin.spec.props.handleDrop(view, null, slice, false)).toBe(true);
+    expect(view.dispatch).toHaveBeenCalledTimes(1);
+    expect(view.dispatch.mock.calls[0][0].doc.textContent).toBe('');
+  });
+
+  it('normalizes legacy figures only for document-changing transactions', () => {
+    const state = EditorState.create({ schema: createBehaviorSchema() });
+    vi.mocked(normalizeLegacyEnhancedTableFigureBodies).mockReturnValue({
+      steps: [],
+    } as unknown as Transaction);
+
+    expect(plugin.spec.appendTransaction([], state, state)).toBeNull();
+    expect(normalizeLegacyEnhancedTableFigureBodies).not.toHaveBeenCalled();
+
+    expect(
+      plugin.spec.appendTransaction(
+        [{ docChanged: true } as unknown as Transaction],
+        state,
+        state
+      )
+    ).toBeNull();
+
+    const normalizedTr = { steps: [{}] } as unknown as Transaction;
+    vi.mocked(normalizeLegacyEnhancedTableFigureBodies).mockReturnValue(
+      normalizedTr
+    );
+    expect(
+      plugin.spec.appendTransaction(
+        [{ docChanged: true } as unknown as Transaction],
+        state,
+        state
+      )
+    ).toBe(normalizedTr);
+  });
+
+  it('normalizes legacy figures after view initialization unless destroyed or unchanged', async () => {
+    const view = createView();
+    const normalizedTr = { steps: [{}] } as unknown as Transaction;
+    vi.mocked(normalizeLegacyEnhancedTableFigureBodies).mockReturnValue(
+      normalizedTr
+    );
+
+    expect(plugin.spec.view(view)).toEqual({});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(view.dispatch).toHaveBeenCalledWith(normalizedTr);
+
+    vi.clearAllMocks();
+    vi.mocked(normalizeLegacyEnhancedTableFigureBodies).mockReturnValue({
+      steps: [],
+    } as unknown as Transaction);
+    plugin.spec.view(view);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(view.dispatch).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    (view as unknown as { isDestroyed: boolean }).isDestroyed = true;
+    plugin.spec.view(view);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(normalizeLegacyEnhancedTableFigureBodies).not.toHaveBeenCalled();
   });
 });

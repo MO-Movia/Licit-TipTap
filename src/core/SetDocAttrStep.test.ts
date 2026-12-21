@@ -3,16 +3,16 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Step } from 'prosemirror-transform';
+import { Step } from '@tiptap/pm/transform';
 import { SetDocAttrStep } from './SetDocAttrStep';
 
 describe('SetDocAttrStep', () => {
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('rethrows unexpected registration errors', () => {
-    jest.spyOn(Step, 'jsonID').mockImplementation(() => {
+    vi.spyOn(Step, 'jsonID').mockImplementation(() => {
       throw new Error('boom');
     });
 
@@ -20,7 +20,7 @@ describe('SetDocAttrStep', () => {
   });
 
   it('treats duplicate registration as success', () => {
-    jest.spyOn(Step, 'jsonID').mockImplementation(() => {
+    vi.spyOn(Step, 'jsonID').mockImplementation(() => {
       throw new Error('Duplicate use of step JSON ID SetDocAttr');
     });
 

@@ -3,11 +3,10 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Schema, Node } from 'prosemirror-model';
-import { Transform } from 'prosemirror-transform';
+import { Schema } from '@tiptap/pm/model';
+import { Transform } from '@tiptap/pm/transform';
 import { setTextAlign, setTextLineSpacing } from '../../commands';
 import { setParagraphSpacing } from './ParagraphSpacingCommand';
-import { RESERVED_STYLE_NONE } from './CustomStyleNodeSpec';
 
 // [FS] IRAD-1053 2020-11-13
 // Issue fix: Line spacing and paragraph spacing not removed when select Remove style.
@@ -23,17 +22,4 @@ export function removeTextAlignAndLineSpacing(
   // to remove the paragraph spacing before format
   tr = setParagraphSpacing(tr, schema, '0', false);
   return tr;
-}
-
-export function clearCustomStyleAttribute(node: Node) {
-  if (node.attrs) {
-    // FIX: cannot assign to readonly property styleName of object.
-    const newAttrs = { ...node.attrs };
-    if (node.attrs.styleName) {
-      newAttrs['styleName'] = RESERVED_STYLE_NONE;
-    }
-    //SL-3
-    newAttrs['indent'] = null;
-    node?.type?.create(newAttrs, node.content, node.marks);
-  }
 }

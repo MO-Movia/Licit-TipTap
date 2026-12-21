@@ -3,35 +3,37 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {isTransparent, toCSSColor} from './toCSSColor';
+import { isTransparent, toCSSColor } from './toCSSColor';
 
 // Mocking the Color library to test if our code interacts correctly
-jest.mock('color', () => {
-  return jest.fn().mockImplementation((input: string) => {
-    return {
-      alpha: () => {
-        if (input === 'rgba(0,0,0,0)') {
-          return 0;
-        }
-        return 1;
-      },
-      toString: () => input,
-      hex: () => {
-        if (input === 'invalid') {
-          throw new Error('Invalid color');
-        }
-        return input.toLowerCase();
-      }, // Just return the lowercased value for hex conversion
-    };
-  });
-});
+vi.mock('color', () =>
+  mockModule(() => {
+    return vi.fn().mockImplementation((input: string) => {
+      return {
+        alpha: () => {
+          if (input === 'rgba(0,0,0,0)') {
+            return 0;
+          }
+          return 1;
+        },
+        toString: () => input,
+        hex: () => {
+          if (input === 'invalid') {
+            throw new Error('Invalid color');
+          }
+          return input.toLowerCase();
+        }, // Just return the lowercased value for hex conversion
+      };
+    });
+  })
+);
 
 describe('colorUtils', () => {
   describe('toCSSColor', () => {
     it('should return an empty string for falsy input', () => {
       expect(toCSSColor('')).toBe('');
       expect(toCSSColor(null)).toBe('');
-      expect(toCSSColor(undefined as unknown as string)).toBe('');
+      expect(toCSSColor(undefined)).toBe('');
     });
 
     it('should return transparent rgba for the "transparent" keyword', () => {
@@ -73,7 +75,7 @@ describe('colorUtils', () => {
     it('should return true for empty or falsy input', () => {
       expect(isTransparent('')).toBe(true);
       expect(isTransparent(null)).toBe(true);
-      expect(isTransparent(undefined  as unknown as string)).toBe(true);
+      expect(isTransparent(undefined)).toBe(true);
     });
 
     it('should return true for rgba(0,0,0,0)', () => {

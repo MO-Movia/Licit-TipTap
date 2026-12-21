@@ -8,8 +8,8 @@ import {
   Node as ProseMirrorNode,
   NodeType,
   Schema,
-} from 'prosemirror-model';
-import { Transaction } from 'prosemirror-state';
+} from '@tiptap/pm/model';
+import { Transaction } from '@tiptap/pm/state';
 import {
   ENHANCED_TABLE_FIGURE,
   ENHANCED_TABLE_FIGURE_BODY,

@@ -1,0 +1,17 @@
+/// The CSS scope root every licit-tiptap rule is nested under.
+/// Consumers compiling from source can re-scope all styles by configuring
+/// this module before using `stylesAll`:
+///
+///   @use '@modusoperandi/licit-tiptap/styles/config' with (
+///     $licit-scope: '.my-editor-scope'
+///   );
+///   @use '@modusoperandi/licit-tiptap/styles/stylesAll';
+$licit-scope: '.ltt-editor' !default;
+
+/// Wraps content in the editor scope selector. Emitted selectors are
+/// `&`-relative to the scope root.
+@mixin scoped {
+  #{$licit-scope} {
+    @content;
+  }
+}

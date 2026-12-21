@@ -4,14 +4,27 @@
  */
 
 import { schema, builders } from 'prosemirror-test-builder';
-import { EditorState } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
-import { Schema, Node } from 'prosemirror-model';
+import { EditorState } from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
+import { Schema, Node } from '@tiptap/pm/model';
 import { InfoIconView } from './infoIconView';
-import { createPopUp } from '../../commands';
-import { InfoIconDialog } from './infoIconDialog';
 import { InfoIconNodeSpec } from './infoIconNodeSpec';
 
+import type { Mock } from 'vitest';
+
+const mockOpenInfoSubMenu = vi.fn((_req?: unknown) => ({ close: vi.fn() }));
+const mockPromptInfoIcon = vi.fn((_req?: unknown) =>
+  Promise.resolve(undefined)
+);
+
+vi.mock('../../licit/uiHost', () =>
+  mockModule(() => ({
+    getUiHost: () => ({
+      openInfoSubMenu: mockOpenInfoSubMenu,
+      promptInfoIcon: mockPromptInfoIcon,
+    }),
+  }))
+);
 describe('Info Plugin Extended', () => {
   const info = {
     from: 0,
@@ -63,7 +76,7 @@ describe('Info Plugin Extended', () => {
     ttContent.innerHTML =
       '"<p>test <a href="ingo" title="ingo">ingo</a> icon</p>"';
     const errorinfodiv = document.createElement('div');
-    errorinfodiv.className = 'ProseMirror czi-prosemirror-editor';
+    errorinfodiv.className = 'ProseMirror ltt-prosemirror-editor';
     const extraerrorinfodiv = document.createElement('div');
     extraerrorinfodiv.className = 'prosemirror-editor-wrapper';
     const tooltip = document.createElement('div');
@@ -74,9 +87,9 @@ describe('Info Plugin Extended', () => {
       clientX: 281,
       clientY: 125,
     });
-    const getNodePosEx = jest.spyOn(cView, 'getNodePosEx');
+    const getNodePosEx = vi.spyOn(cView, 'getNodePosEx');
     getNodePosEx.mockReturnValue(12);
-    const isPNodeNull = jest.spyOn(cView, 'isPNodeNull');
+    const isPNodeNull = vi.spyOn(cView, 'isPNodeNull');
     isPNodeNull.mockReturnValue(true);
     cView.getNodePosition(clickEvent);
     // Call the close function
@@ -103,7 +116,7 @@ describe('Info Plugin Extended', () => {
       }
     );
     const cView = new InfoIconView(view.state.doc.nodeAt(6), view, undefined);
-    const getNodePosEx = jest.spyOn(cView, 'getNodePosEx');
+    const getNodePosEx = vi.spyOn(cView, 'getNodePosEx');
     getNodePosEx.mockReturnValue(12);
     const targetElement = document.createElement('div');
     targetElement.className = 'fa';
@@ -112,15 +125,7 @@ describe('Info Plugin Extended', () => {
       cancelable: true,
     });
     targetElement.dispatchEvent(event);
-    cView._popUp_subMenu = createPopUp(
-      InfoIconDialog,
-      cView.createInfoObject(view, 1),
-      {
-        modal: true,
-        IsChildDialog: false,
-        autoDismiss: false,
-      }
-    );
+    cView._popUp_subMenu = { close: vi.fn() };
     cView.selectNode(event);
     expect(getNodePosEx).toHaveBeenCalled();
   });
@@ -141,7 +146,7 @@ describe('Info Plugin Extended', () => {
       }
     );
     const cView = new InfoIconView(view.state.doc.nodeAt(6), view, undefined);
-    const destroyPopupSpy = jest.spyOn(cView, 'destroyPopup');
+    const destroyPopupSpy = vi.spyOn(cView, 'destroyPopup');
     const mockEvent = new MouseEvent('click', {
       bubbles: true,
       cancelable: true,
@@ -217,7 +222,7 @@ describe('Info Plugin Extended', () => {
     };
 
     const mockNode = {
-      sameMarkup: jest.fn(),
+      sameMarkup: vi.fn(),
     };
 
     beforeEach(() => {
@@ -274,7 +279,7 @@ describe('Info Plugin Extended', () => {
       value: tooltipContent,
     });
 
-    const closeSpy = jest.spyOn(cView, 'close');
+    const closeSpy = vi.spyOn(cView, 'close');
 
     const event = new MouseEvent('mouseout', {
       bubbles: true,
@@ -303,7 +308,7 @@ describe('Info Plugin Extended', () => {
     const cView = new InfoIconView(view.state.doc.nodeAt(6), view, undefined);
 
     const mockPos = { pos: 12, inside: -1 };
-    jest.spyOn(view, 'posAtCoords').mockReturnValue(mockPos);
+    vi.spyOn(view, 'posAtCoords').mockReturnValue(mockPos);
     const result = cView.getNodePosEx(100, 200);
     expect(result).toBe(12);
   });
@@ -322,7 +327,7 @@ describe('Info Plugin Extended', () => {
 
     const cView = new InfoIconView(view.state.doc.nodeAt(6), view, undefined);
 
-    jest.spyOn(view, 'posAtCoords').mockReturnValue(null);
+    vi.spyOn(view, 'posAtCoords').mockReturnValue(null);
     const result = cView.getNodePosEx(100, 200);
     expect(result).toBeNull();
   });
@@ -348,7 +353,7 @@ describe('Info Plugin Extended', () => {
       writable: true,
     });
 
-    const openSpy = jest.spyOn(cView, 'open');
+    const openSpy = vi.spyOn(cView, 'open');
     const event = new MouseEvent('mouseover');
     cView.showSourceText(event);
 
@@ -369,7 +374,7 @@ describe('Info Plugin Extended', () => {
 
     const cView = new InfoIconView(view.state.doc.nodeAt(6), view, undefined);
 
-    const getNodePosExSpy = jest.spyOn(cView, 'getNodePosEx');
+    const getNodePosExSpy = vi.spyOn(cView, 'getNodePosEx');
     getNodePosExSpy.mockReturnValue(10);
 
     const event = new MouseEvent('click', {
@@ -418,7 +423,7 @@ describe('Info Plugin Extended', () => {
       value: cView.dom,
     });
 
-    const openSpy = jest.spyOn(cView, 'open');
+    const openSpy = vi.spyOn(cView, 'open');
     cView.selectNode(event);
 
     expect(openSpy).not.toHaveBeenCalled();
@@ -454,7 +459,9 @@ describe('Info Plugin Extended', () => {
 
     // Spy on getElementsByClassName to control tooltips
     const originalGetElementsByClassName = document.getElementsByClassName;
-    const spy = jest.fn(() => []) as unknown as (classNames: string) => HTMLCollectionOf<Element>;
+    const spy = vi.fn(() => []) as unknown as (
+      classNames: string
+    ) => HTMLCollectionOf<Element>;
     document.getElementsByClassName = spy;
 
     cView.open(event);
@@ -617,7 +624,7 @@ describe('Info Plugin Extended', () => {
 
     const cView = new InfoIconView(view.state.doc.nodeAt(6), view, undefined);
 
-    const focusSpy = jest.spyOn(view, 'focus');
+    const focusSpy = vi.spyOn(view, 'focus');
     cView.onCancel(view);
 
     expect(focusSpy).toHaveBeenCalled();
@@ -656,7 +663,7 @@ describe('Info Plugin Extended', () => {
 
     const cView = new InfoIconView(view.state.doc.nodeAt(6), view, undefined);
 
-    const removeEventListenerSpy = jest.spyOn(cView.dom, 'removeEventListener');
+    const removeEventListenerSpy = vi.spyOn(cView.dom, 'removeEventListener');
     cView.destroy();
 
     expect(removeEventListenerSpy).toHaveBeenCalled();
@@ -694,20 +701,15 @@ describe('Info Plugin Extended', () => {
 
     const cView = new InfoIconView(view.state.doc.nodeAt(6), view, undefined);
 
-    cView._popUp_subMenu = createPopUp(
-      InfoIconDialog,
-      cView.createInfoObject(view, 1),
-      {
-        modal: true,
-        IsChildDialog: false,
-        autoDismiss: false,
-      }
-    );
+    cView._popUp_subMenu = { close: vi.fn() };
 
-    const closeSpy = jest.spyOn(cView._popUp_subMenu, 'close');
+    const closeSpy = vi.spyOn(cView._popUp_subMenu, 'close');
     cView.onEditInfo(view);
 
     expect(closeSpy).toHaveBeenCalled();
+    expect(mockPromptInfoIcon).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 'edit', editorView: view })
+    );
   });
 
   it('updateInfoObject updates node attributes', () => {
@@ -772,7 +774,7 @@ describe('Info Plugin Extended', () => {
 
     const cView = new InfoIconView(view.state.doc.nodeAt(6), view, undefined);
 
-    const destroySpy = jest.spyOn(cView, 'destroyPopup');
+    const destroySpy = vi.spyOn(cView, 'destroyPopup');
     cView.onInfoSubMenuMouseOut();
 
     expect(destroySpy).toHaveBeenCalled();
@@ -843,7 +845,7 @@ describe('Info Plugin Extended', () => {
 
   it('showSourceText calls open when classList exists', () => {
     const { cView } = createInfoView();
-    const openSpy = jest.spyOn(cView, 'open').mockImplementation(() => undefined);
+    const openSpy = vi.spyOn(cView, 'open').mockImplementation(() => undefined);
 
     cView.showSourceText(new MouseEvent('mouseover'));
 
@@ -852,7 +854,9 @@ describe('Info Plugin Extended', () => {
 
   it('hideSourceText closes for unrelated targets and keeps fa targets open', () => {
     const { cView } = createInfoView();
-    const closeSpy = jest.spyOn(cView, 'close').mockImplementation(() => undefined);
+    const closeSpy = vi
+      .spyOn(cView, 'close')
+      .mockImplementation(() => undefined);
     const unrelatedEvent = new MouseEvent('mouseout');
     const faEvent = new MouseEvent('mouseout');
     Object.defineProperty(unrelatedEvent, 'relatedTarget', {
@@ -868,56 +872,55 @@ describe('Info Plugin Extended', () => {
     expect(closeSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('destroyPopup closes popups and removes orphan submenu nodes', () => {
+  it('destroyPopup closes the submenu handle', () => {
     const { cView } = createInfoView();
-    const popupClose = jest.fn();
-    const subPopupClose = jest.fn();
-    cView._popUp = { close: popupClose, update: jest.fn() };
-    cView._popUp_subMenu = { close: subPopupClose, update: jest.fn() };
+    const subPopupClose = vi.fn();
+    cView._popUp_subMenu = { close: subPopupClose };
 
     cView.destroyPopup();
-    expect(popupClose).toHaveBeenCalledWith('');
-    expect(subPopupClose).toHaveBeenCalledWith('');
-
-    cView._popUp_subMenu = null;
-    const submenu = document.createElement('div');
-    submenu.className = 'molcit-infoicon-submenu';
-    document.body.appendChild(submenu);
-    cView.destroyPopup();
-
-    expect(document.getElementsByClassName('molcit-infoicon-submenu')).toHaveLength(0);
+    expect(subPopupClose).toHaveBeenCalled();
+    expect(cView._popUp_subMenu).toBeNull();
   });
 
-  it('onEditInfo onClose updates only when a value is provided', () => {
+  it('onEditInfo updates only when the prompt resolves a value', async () => {
     const { cView, view } = createInfoView();
-    cView._popUp_subMenu = { close: jest.fn(), update: jest.fn() };
-    const updateSpy = jest.spyOn(cView, 'updateInfoIcon').mockImplementation(() => undefined);
+    cView._popUp_subMenu = { close: vi.fn() };
+    const updateSpy = vi
+      .spyOn(cView, 'updateInfoIcon')
+      .mockImplementation(() => undefined);
 
+    mockPromptInfoIcon.mockResolvedValue(undefined);
     cView.onEditInfo(view);
-    expect(cView._popUp).not.toBeNull();
-
-    cView._popUp?.close(undefined);
+    await vi.waitFor(() => expect(mockPromptInfoIcon).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(updateSpy).not.toHaveBeenCalled();
 
-    cView.onEditInfo(view);
     const payload = { infoIcon: 'changed', editorView: view };
-    cView._popUp?.close(payload);
-
-    expect(updateSpy).toHaveBeenCalledWith(view, payload);
+    mockPromptInfoIcon.mockResolvedValue(payload);
+    cView.onEditInfo(view);
+    await vi.waitFor(() =>
+      expect(updateSpy).toHaveBeenCalledWith(view, payload)
+    );
   });
 
   it('open creates a tooltip and wires helper methods when none exists', () => {
     const { cView } = createInfoView();
     document.body.innerHTML = '';
     const editor = document.createElement('div');
-    editor.className = 'ProseMirror czi-prosemirror-editor';
+    editor.className = 'ProseMirror ltt-prosemirror-editor';
     document.body.appendChild(editor);
 
-    const setContentRightSpy = jest.spyOn(cView, 'setContentRight').mockImplementation((_e, _p, tooltip) => {
-      tooltip.style.right = '0px';
-    });
-    const adjustSpy = jest.spyOn(cView, 'adjustTooltipPosition').mockImplementation(() => undefined);
-    const addLinksSpy = jest.spyOn(cView, 'addClickListenerToLinks').mockImplementation(() => undefined);
+    const setContentRightSpy = vi
+      .spyOn(cView, 'setContentRight')
+      .mockImplementation((_e, _p, tooltip) => {
+        tooltip.style.right = '0px';
+      });
+    const adjustSpy = vi
+      .spyOn(cView, 'adjustTooltipPosition')
+      .mockImplementation(() => undefined);
+    const addLinksSpy = vi
+      .spyOn(cView, 'addClickListenerToLinks')
+      .mockImplementation(() => undefined);
     const event = new MouseEvent('mouseover');
     Object.defineProperty(event, 'clientX', {
       value: 120,
@@ -931,7 +934,9 @@ describe('Info Plugin Extended', () => {
 
     cView.open(event);
 
-    const tooltipContent = (cView.dom as Element).querySelector('#tooltip-content');
+    const tooltipContent = (cView.dom as Element).querySelector(
+      '#tooltip-content'
+    );
     expect(setContentRightSpy).toHaveBeenCalled();
     expect(adjustSpy).toHaveBeenCalled();
     expect(addLinksSpy).toHaveBeenCalledWith(tooltipContent);
@@ -946,23 +951,31 @@ describe('Info Plugin Extended', () => {
     secondLink.href = 'example.com/two';
     tooltipContent.appendChild(firstLink);
     tooltipContent.appendChild(secondLink);
-    const openLinkDialog = jest.fn();
+    const openLinkDialog = vi.fn();
     const runtimeView = view as EditorView & {
-      runtime?: { openLinkDialog?: jest.Mock };
+      runtime?: { openLinkDialog?: Mock };
     };
     runtimeView.runtime = { openLinkDialog };
     view.editable = true;
-    const windowOpenSpy = jest.spyOn(window, 'open').mockImplementation(() => null);
+    const windowOpenSpy = vi
+      .spyOn(window, 'open')
+      .mockImplementation(() => null);
 
     cView.addClickListenerToLinks(tooltipContent);
     firstLink.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
-    expect(openLinkDialog).toHaveBeenCalledWith('http://localhost/example.com/one', 'Any unsaved changes will be lost');
+    expect(openLinkDialog).toHaveBeenCalledWith(
+      'http://localhost/example.com/one',
+      'Any unsaved changes will be lost'
+    );
 
     runtimeView.runtime = {};
     secondLink.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
-    expect(windowOpenSpy).toHaveBeenCalledWith('http://localhost/example.com/two', '_blank');
+    expect(windowOpenSpy).toHaveBeenCalledWith(
+      'http://localhost/example.com/two',
+      '_blank'
+    );
   });
 
   it('setContentRight aligns non-table tooltips to the right edge when needed', () => {
@@ -991,7 +1004,12 @@ describe('Info Plugin Extended', () => {
       value: 300,
     });
 
-    cView.setContentRight(event, parent, tooltip, document.createElement('div'));
+    cView.setContentRight(
+      event,
+      parent,
+      tooltip,
+      document.createElement('div')
+    );
 
     expect(tooltip.style.right).toBe('0px');
     expect(tooltip.style.position).toBe('');

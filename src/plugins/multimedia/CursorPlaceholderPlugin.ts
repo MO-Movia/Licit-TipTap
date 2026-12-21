@@ -3,9 +3,9 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState, Plugin, PluginKey, Transaction } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
-import { Decoration, DecorationSet } from 'prosemirror-view';
+import { EditorState, Plugin, PluginKey, Transaction } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
 const PLACE_HOLDER_ID = { name: 'CursorPlaceholderPlugin' };
 const CURSOR_PLACEHOLDER_PLUGIN_KEY = new PluginKey('CursorPlaceholderPlugin');
@@ -26,8 +26,8 @@ const SPEC = {
         return set;
       }
       if (action.add) {
-        const widget = document.createElement('molm-czi-cursor-placeholder');
-        widget.className = 'molm-czi-cursor-placeholder';
+        const widget = document.createElement('molm-ltt-cursor-placeholder');
+        widget.className = 'molm-ltt-cursor-placeholder';
         const deco = Decoration.widget(action.add.pos, widget, {
           id: PLACE_HOLDER_ID,
         });

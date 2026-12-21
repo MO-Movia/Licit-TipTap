@@ -4,7 +4,7 @@
  */
 
 export * from './CapcoPlugin';
-export * from './capcoContextMenu';
+export * from './capcoMenuModel';
 export * from './capcoNodeSpec';
 export * from './capcoView';
 export * from './compartment';

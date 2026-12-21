@@ -4,3 +4,4 @@
  */
 
 export * from './EnhancedTableFigure';
+export * from './EnhancedTableNodeSpec';

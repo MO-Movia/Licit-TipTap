@@ -1,42 +1,53 @@
 /**
  * @license MIT
- * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
+ * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { NodeSpec } from 'prosemirror-model';
-import OrderedMap from 'orderedmap';
-import { updateEditorNodes } from './editorNodes';
-import ListItemNodeSpec from './specs/listItemNodeSpec';
-import OrderedListNodeSpec from './specs/orderedListNodeSpec';
-import BulletListNodeSpec from './specs/bulletListNodeSpec';
-import { BULLET_LIST, LIST_ITEM, ORDERED_LIST } from '../commands';
+import { Node as TiptapNode, getSchema } from '@tiptap/core';
+import { LICIT_NODE_EXTENSIONS } from './editorNodes';
+import { BOOKMARK, BULLET_LIST, LIST_ITEM, ORDERED_LIST } from '../commands';
 
-jest.mock('./specs/listItemNodeSpec', () => ({}));
-jest.mock('./specs/orderedListNodeSpec', () => ({}));
-jest.mock('./specs/bulletListNodeSpec', () => ({}));
+const LANDSCAPE_SECTION = 'landscape_section';
 
-describe('updateEditorNodes', () => {
-    let initialSpecNodes: OrderedMap<NodeSpec>;
+const DocStub = TiptapNode.create({
+  name: 'doc',
+  topNode: true,
+  content: 'block+',
+});
+const TextStub = TiptapNode.create({ name: 'text', group: 'inline' });
+const ParagraphStub = TiptapNode.create({
+  name: 'paragraph',
+  group: 'block',
+  content: 'inline*',
+});
 
-    beforeEach(() => {
-        initialSpecNodes = OrderedMap.from({
-            paragraph: {},
-            text: {},
-        });
-    });
+describe('LICIT_NODE_EXTENSIONS', () => {
+  test('contains the licit node extensions in legacy addToEnd order', () => {
+    expect(LICIT_NODE_EXTENSIONS.map((ext) => ext.name)).toEqual([
+      BULLET_LIST,
+      ORDERED_LIST,
+      LIST_ITEM,
+      LANDSCAPE_SECTION,
+      BOOKMARK,
+    ]);
+  });
 
-    test('should add BULLET_LIST, ORDERED_LIST, and LIST_ITEM to OrderedMap', () => {
-        const updatedNodes = updateEditorNodes(initialSpecNodes);
+  test('produces schema node specs for every licit node', () => {
+    const schema = getSchema([
+      DocStub,
+      TextStub,
+      ParagraphStub,
+      ...LICIT_NODE_EXTENSIONS,
+    ]);
 
-        expect(updatedNodes.size).toBe(6); // 2 initial nodes + 4 new ones
-        expect(updatedNodes.get(BULLET_LIST)).toBe(BulletListNodeSpec);
-        expect(updatedNodes.get(ORDERED_LIST)).toBe(OrderedListNodeSpec);
-        expect(updatedNodes.get(LIST_ITEM)).toBe(ListItemNodeSpec);
-    });
+    for (const ext of LICIT_NODE_EXTENSIONS) {
+      expect(schema.nodes[ext.name]).toBeDefined();
+    }
 
-    test('should return a new OrderedMap instance', () => {
-        const updatedNodes = updateEditorNodes(initialSpecNodes);
-
-        expect(updatedNodes).not.toBe(initialSpecNodes); // Ensure immutability
-    });
+    expect(schema.nodes[BULLET_LIST].spec.content).toBe('list_item+');
+    expect(schema.nodes[ORDERED_LIST].spec.content).toBe('list_item+');
+    expect(schema.nodes[LIST_ITEM].spec.content).toBe('paragraph block*');
+    expect(schema.nodes[LANDSCAPE_SECTION].spec.isolating).toBe(true);
+    expect(schema.nodes[BOOKMARK].spec.inline).toBe(true);
+  });
 });

@@ -3,9 +3,9 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import type {Node} from 'prosemirror-model';
-import {DOMSerializer} from 'prosemirror-model';
-import type {EditorView, NodeView} from 'prosemirror-view';
+import type {Node} from '@tiptap/pm/model';
+import {DOMSerializer} from '@tiptap/pm/model';
+import type {EditorView, NodeView} from '@tiptap/pm/view';
 import type {CacheInput, IndexItem} from './types';
 import {getGlossaryRuntime, GLOSSARY} from './types';
 import tippy from 'tippy.js';

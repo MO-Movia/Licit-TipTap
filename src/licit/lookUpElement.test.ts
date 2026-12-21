@@ -27,7 +27,10 @@ describe('lookUpElement', () => {
     const parent = new MockElement('SECTION', grandParent);
     const child = new MockElement('P', parent);
 
-    const result = lookUpElement(child as unknown as Element, (el) => el.nodeName === 'DIV');
+    const result = lookUpElement(
+      child as Element,
+      (el) => el.nodeName === 'DIV'
+    );
     expect(result).toBe(grandParent);
   });
 
@@ -35,7 +38,10 @@ describe('lookUpElement', () => {
     const parent = new MockElement('SPAN');
     const child = new MockElement('P', parent);
 
-    const result = lookUpElement(child as unknown as Element, (el) => el.nodeName === 'DIV');
+    const result = lookUpElement(
+      child as Element,
+      (el) => el.nodeName === 'DIV'
+    );
     expect(result).toBeNull();
   });
 

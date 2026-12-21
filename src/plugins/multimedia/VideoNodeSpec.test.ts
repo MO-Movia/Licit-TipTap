@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import type { Node } from 'prosemirror-model';
+import type { Node } from '@tiptap/pm/model';
 import {
   VideoNodeSpec,
   getAlign,

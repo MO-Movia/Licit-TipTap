@@ -3,19 +3,22 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { updateIndentLevel, setNodeIndentMarkup, setListNodeIndent } from './updateIndentLevel';
-import { Mark, Node, Schema } from 'prosemirror-model';
-import { EditorState } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
+import {
+  updateIndentLevel,
+  setNodeIndentMarkup,
+  setListNodeIndent,
+} from './updateIndentLevel';
+import { Mark, Node, Schema } from '@tiptap/pm/model';
+import { EditorState, Transaction } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
 import { BLOCKQUOTE, HEADING, LIST_ITEM, PARAGRAPH } from './NodeNames';
 import * as consolidateListNodes from './consolidateListNodes';
 import * as isListNode from './isListNode';
 import * as clamp from './ui/clamp';
-import { EditorView } from 'prosemirror-view';
-import { CellSelection,tableNodes } from 'prosemirror-tables';
-require('prosemirror-schema-basic');
-
-declare let require;
+import { EditorView } from '@tiptap/pm/view';
+import { CellSelection, tableNodes } from '@tiptap/pm/tables';
+import { CustomstylePlugin } from '../plugins/custom-styles';
+await import('prosemirror-schema-basic');
 
 describe('updateIndentLevel', () => {
   let schema1;
@@ -110,7 +113,7 @@ describe('updateIndentLevel', () => {
     const test = updateIndentLevel(state, tr, sc, 5, view);
     expect(test).toBeTruthy();
   });
-    it('should handle updateIndentLevel when selection instance of cellselection', () => {
+  it('should handle updateIndentLevel when selection instance of cellselection', () => {
     const schema = new Schema({
       nodes: {
         doc: { content: 'block+' },
@@ -124,7 +127,7 @@ describe('updateIndentLevel', () => {
         ...tableNodes({
           tableGroup: 'block',
           cellContent: 'paragraph',
-          cellAttributes: {}
+          cellAttributes: {},
         }),
       },
     });
@@ -143,38 +146,56 @@ describe('updateIndentLevel', () => {
     ]);
 
     const selection = CellSelection.create(doc, 2, 2);
-    const test = updateIndentLevel( {} as unknown as EditorState,
-      { selection: selection, doc: doc } as unknown as Transform,{ nodes: { 'blockquote': null, 'heading': null, 'paragraph': null } } as unknown as Schema
-      ,1,{} as unknown as EditorView
-      );
+    const test = updateIndentLevel(
+      {} as unknown as EditorState,
+      { selection: selection, doc: doc } as unknown as Transform,
+      {
+        nodes: { blockquote: null, heading: null, paragraph: null },
+      } as unknown as Schema,
+      1,
+      {} as unknown as EditorView
+    );
     expect(test).toBeDefined();
   });
   it('should check the condition inside setListNodeIndent function() !listItem', () => {
     const state = {} as unknown as EditorState;
     const tr = {
-      doc: { nodeAt: () => { return { attrs: { indent: '2' } }; } },
+      doc: {
+        nodeAt: () => {
+          return { attrs: { indent: '2' } };
+        },
+      },
       selection: { from: 1, to: 2 },
       getMeta: () => {
         return 'dryrun';
       },
     } as unknown as Transform;
     const sc = {
-      nodes: { paragraph: PARAGRAPH, heading: HEADING, blockquote: BLOCKQUOTE, 'list_item': 'list_item' },
+      nodes: {
+        paragraph: PARAGRAPH,
+        heading: HEADING,
+        blockquote: BLOCKQUOTE,
+        list_item: 'list_item',
+      },
     } as unknown as Schema;
-    jest.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
+    vi.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
     const test = setListNodeIndent(state, tr, sc, 0, 0);
     expect(test).toBeTruthy();
   });
   it('should check the condition inside setNodeIndentMarkup function() !listItem', () => {
     const state = {} as unknown as EditorState;
     const tr = {
-      doc: { nodeAt: () => { return { attrs: { indent: '2' } }; } },
+      doc: {
+        nodeAt: () => {
+          return { attrs: { indent: '2' } };
+        },
+      },
       selection: { from: 1, to: 2 },
       getMeta: () => {
         return 'dryrun';
       },
     } as unknown as Transform;
-    jest.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
+    vi.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
     const test = setNodeIndentMarkup(state, tr, 0, 0);
     expect(test).toBeTruthy();
   });
@@ -192,7 +213,7 @@ describe('updateIndentLevel', () => {
     const tr = {
       doc: dummyDoc,
       selection: { from: 1, to: 2 },
-      getMeta: () => { }
+      getMeta: () => {},
     } as unknown as Transform;
     const sc = {
       nodes: { paragraph: PARAGRAPH, heading: HEADING, blockquote: BLOCKQUOTE },
@@ -216,7 +237,7 @@ describe('updateIndentLevel', () => {
       nodes: { paragraph: PARAGRAPH, heading: HEADING, blockquote: BLOCKQUOTE },
     } as unknown as Schema;
     const view = {} as unknown as EditorView;
-    jest.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
+    vi.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
     const test = updateIndentLevel(state, tr, sc, 5, view);
     expect(test).toBeTruthy();
   });
@@ -242,10 +263,8 @@ describe('updateIndentLevel', () => {
       },
     } as unknown as Schema;
     const view = {} as unknown as EditorView;
-    jest.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
-    jest
-      .spyOn(consolidateListNodes, 'consolidateListNodes')
-      .mockReturnValue(tr);
+    vi.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
+    vi.spyOn(consolidateListNodes, 'consolidateListNodes').mockReturnValue(tr);
     const test = updateIndentLevel(state, tr, sc, 5, view);
     expect(test).toBeTruthy();
   });
@@ -301,10 +320,8 @@ describe('updateIndentLevel', () => {
       },
     } as unknown as Schema;
     const view = {} as unknown as EditorView;
-    jest.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
-    jest
-      .spyOn(consolidateListNodes, 'consolidateListNodes')
-      .mockReturnValue(tr);
+    vi.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
+    vi.spyOn(consolidateListNodes, 'consolidateListNodes').mockReturnValue(tr);
     const test = updateIndentLevel(state, tr, sc, 5, view);
     expect(test).toBeTruthy();
   });
@@ -371,7 +388,7 @@ describe('updateIndentLevel', () => {
         ]),
       ]),
     ]);
-    jest.spyOn(clamp, 'clamp').mockReturnValue(5);
+    vi.spyOn(clamp, 'clamp').mockReturnValue(5);
     const state = {} as unknown as EditorState;
 
     const tr = {
@@ -393,10 +410,8 @@ describe('updateIndentLevel', () => {
       },
     } as unknown as Schema;
     const view = {} as unknown as EditorView;
-    jest.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
-    jest
-      .spyOn(consolidateListNodes, 'consolidateListNodes')
-      .mockReturnValue(tr);
+    vi.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
+    vi.spyOn(consolidateListNodes, 'consolidateListNodes').mockReturnValue(tr);
 
     const test = updateIndentLevel(state, tr, sc, 5, view);
     expect(test).toBeTruthy();
@@ -463,7 +478,7 @@ describe('updateIndentLevel', () => {
         ]),
       ]),
     ]);
-    jest.spyOn(clamp, 'clamp').mockReturnValueOnce(7).mockReturnValueOnce(5);
+    vi.spyOn(clamp, 'clamp').mockReturnValueOnce(7).mockReturnValueOnce(5);
     const state = {} as unknown as EditorState;
 
     const tr = {
@@ -485,10 +500,8 @@ describe('updateIndentLevel', () => {
       },
     } as unknown as Schema;
     const view = {} as unknown as EditorView;
-    jest.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
-    jest
-      .spyOn(consolidateListNodes, 'consolidateListNodes')
-      .mockReturnValue(tr);
+    vi.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
+    vi.spyOn(consolidateListNodes, 'consolidateListNodes').mockReturnValue(tr);
 
     const test = updateIndentLevel(state, tr, sc, 5, view);
     expect(test).toBeTruthy();
@@ -529,7 +542,7 @@ describe('updateIndentLevel', () => {
     } as unknown as Schema;
     const view = {} as unknown as EditorView;
 
-    jest.spyOn(isListNode, 'isListNode').mockReturnValue(false);
+    vi.spyOn(isListNode, 'isListNode').mockReturnValue(false);
     const test = updateIndentLevel(state, tr, sc, 5, view);
     expect(test).toBeTruthy();
   });
@@ -555,10 +568,8 @@ describe('updateIndentLevel', () => {
       },
     } as unknown as Schema;
     const view = {} as unknown as EditorView;
-    jest.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
-    jest
-      .spyOn(consolidateListNodes, 'consolidateListNodes')
-      .mockReturnValue(tr);
+    vi.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
+    vi.spyOn(consolidateListNodes, 'consolidateListNodes').mockReturnValue(tr);
     const test = updateIndentLevel(state, tr, sc, 5, view);
     expect(test).toBeTruthy();
   });
@@ -576,7 +587,7 @@ describe('updateIndentLevel', () => {
       nodes: { paragraph: PARAGRAPH, heading: HEADING, blockquote: BLOCKQUOTE },
     } as unknown as Schema;
     const view = {} as unknown as EditorView;
-    jest.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
+    vi.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
     const test = updateIndentLevel(state, tr, sc, 5, view);
     expect(test).toBeTruthy();
   });
@@ -660,7 +671,7 @@ describe('updateIndentLevel', () => {
           ],
           marks: [{ type: 'link', attrs: { ['overridden']: true } }],
         },
-                {
+        {
           type: 'list_item',
           attrs: { level: 1, styleName: 'Normal' },
           content: [
@@ -674,16 +685,147 @@ describe('updateIndentLevel', () => {
       ],
     });
     const tr1 = {
-      delete:()=>{return {};},
+      delete: () => {
+        return {};
+      },
       doc: mockdoc,
       selection: { from: 1, to: 2 },
       getMeta: () => {
         return 'dryrun';
       },
     } as unknown as Transform;
-    jest.spyOn(tr1.doc, 'nodeAt').mockReturnValue({ type: 'test',attrs:{indent:'1'} } as unknown as Node);
-    jest.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
+    vi.spyOn(tr1.doc, 'nodeAt').mockReturnValue({
+      type: 'test',
+      attrs: { indent: '1' },
+    } as unknown as Node);
+    vi.spyOn(isListNode, 'isListNode').mockReturnValue(true) as unknown as Node;
     const test = setListNodeIndent(state, tr1, mockschema, 0, 1);
     expect(test).toBeTruthy();
+  });
+});
+
+describe('updateIndentLevel - number-typed indent attrs', () => {
+  it('writes indent as a number, not a string', () => {
+    vi.spyOn(clamp, 'clamp').mockReturnValue(2);
+    const schema = new Schema({
+      nodes: {
+        doc: { content: 'block+' },
+        paragraph: {
+          attrs: { indent: { default: 1 } },
+          content: 'text*',
+          group: 'block',
+        },
+        text: { inline: true },
+      },
+    });
+    const p = schema.node('paragraph', { indent: 1 }, schema.text('x'));
+    const doc = schema.node('doc', null, [p]);
+    const state = EditorState.create({
+      doc,
+      schema,
+      plugins: [
+        new CustomstylePlugin({
+          styles: [{ styleName: 'Indented', styles: { indent: '3' } }],
+        }),
+      ],
+    });
+    const result = setNodeIndentMarkup(state, state.tr, 0, 1);
+    expect(result.docChanged).toBe(true);
+    const node = result.tr.doc.nodeAt(0);
+    expect(node.attrs.indent).toBe(2);
+    expect(typeof node.attrs.indent).toBe('number');
+    vi.restoreAllMocks();
+  });
+
+  it('does not return undefined when a cell position has no node', async () => {
+    // The column-cell loop previously used a bare `return`, yielding
+    // undefined from updateIndentLevel and crashing callers that read
+    // trx.docChanged.
+    const selMod = await import('./isNodeSelectionForNodeType');
+    vi.spyOn(selMod, 'isColumnCellSelected').mockReturnValue(true);
+    vi.spyOn(selMod, 'getSelectedCellPositions').mockReturnValue([3]);
+    const schema = new Schema({
+      nodes: {
+        doc: { content: 'block+' },
+        paragraph: {
+          attrs: { indent: { default: 0 } },
+          content: 'text*',
+          group: 'block',
+        },
+        text: { inline: true },
+      },
+    });
+    const doc = schema.node('doc', null, [
+      schema.node('paragraph', { indent: 0 }, schema.text('x')),
+    ]);
+    const state = EditorState.create({ doc, schema });
+    const tr = state.tr;
+    // nodeAt(3) resolves outside any node -> null; continue must keep
+    // looping and eventually return a result object.
+    const result = updateIndentLevel(state, tr, schema, 1, {} as EditorView);
+    expect(result).toBeDefined();
+    vi.restoreAllMocks();
+  });
+
+  it('uses the resolved style indent as the baseline when attrs.indent is unset', () => {
+    // A paragraph with no `indent` attr renders at its style's indent —
+    // indent-more must continue from that level, not from 0.
+    const schema = new Schema({
+      nodes: {
+        doc: { content: 'block+' },
+        paragraph: {
+          attrs: { indent: { default: null }, styleName: { default: null } },
+          content: 'text*',
+          group: 'block',
+        },
+        text: { inline: true },
+      },
+    });
+    const doc = schema.node('doc', null, [
+      schema.node('paragraph', { styleName: 'Indented' }, schema.text('x')),
+    ]);
+    const state = EditorState.create({
+      doc,
+      schema,
+      plugins: [
+        new CustomstylePlugin({
+          styles: [{ styleName: 'Indented', styles: { indent: '3' } }],
+        }),
+      ],
+    });
+    const result = setNodeIndentMarkup(state, state.tr, 0, 1);
+    expect(result.docChanged).toBe(true);
+    const indented = (result.tr as Transaction).doc.nodeAt(0);
+    expect(indented?.attrs.indent).toBe(4);
+  });
+
+  it('uses the resolved style indent as the baseline for indent-less too', () => {
+    const schema = new Schema({
+      nodes: {
+        doc: { content: 'block+' },
+        paragraph: {
+          attrs: { indent: { default: null }, styleName: { default: null } },
+          content: 'text*',
+          group: 'block',
+        },
+        text: { inline: true },
+      },
+    });
+    const doc = schema.node('doc', null, [
+      schema.node('paragraph', { styleName: 'Indented' }, schema.text('x')),
+    ]);
+    const state = EditorState.create({
+      doc,
+      schema,
+      plugins: [
+        new CustomstylePlugin({
+          styles: [{ styleName: 'Indented', styles: { indent: '3' } }],
+        }),
+      ],
+    });
+    const result = setNodeIndentMarkup(state, state.tr, 0, -1);
+    expect(result.docChanged).toBe(true);
+    const indented = (result.tr as Transaction).doc.nodeAt(0);
+    expect(indented?.attrs.indent).toBe(2);
   });
 });

@@ -9,26 +9,25 @@ import {
   PluginKey,
   TextSelection,
   Transaction,
-} from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
-import { Node as PMNode } from 'prosemirror-model';
+} from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
+import { Node as PMNode } from '@tiptap/pm/model';
 import {
   MARK_LINK,
   applyMark,
   findNodesWithSameMark,
-  atAnchorTopCenter,
-  createPopUp,
 } from '../../commands';
+import { getEditorRuntime } from '../../commands/runtimePlugin';
+import { getUiHost } from '../uiHost';
+import type { UiHandle } from '../uiHost';
 import { hideSelectionPlaceholder } from './selectionPlaceholderPlugin';
 import lookUpElement from '../lookUpElement';
-import LinkTooltip from '../ui/linkTooltip';
 import { EditorViewEx } from '../constants';
 import sanitizeURL from '../sanitizeURL';
 import scrollIntoView from 'smooth-scroll-into-view-if-needed';
 import LinkSetURLCommand from '../commands/linkSetURLCommand';
 
 const linkSetURLCommand = new LinkSetURLCommand();
-const LINK_TOOLTIP_SELECTOR = '.czi-link-tooltip-body';
 const LINK_TOOLTIP_CLOSE_DELAY_MS = 1200;
 
 type LinkRangeResult = {
@@ -144,12 +143,11 @@ class LinkTooltipPlugin extends Plugin {
 
 export class LinkTooltipView {
   _anchorEl = null;
-  _popup = null;
+  _popup: UiHandle | null = null;
   _editor = null;
   _view = null;
   _linkSelection = null;
   _closeTimer = null;
-  _tooltipEl = null;
   _isTooltipHovered = false;
 
   constructor(editorView: EditorView) {
@@ -222,17 +220,23 @@ export class LinkTooltipView {
     };
 
     if (popup && anchorEl === this._anchorEl) {
-      popup.update(viewPops);
+      popup.update?.(viewPops);
     } else {
       popup?.close();
       this._anchorEl = anchorEl;
-      this._popup = createPopUp(LinkTooltip, viewPops, {
-        anchor: anchorEl,
-        autoDismiss: false,
-        onClose: this._onClose,
-        position: atAnchorTopCenter,
-      });
-      this._bindTooltipHoverEvents();
+      this._popup =
+        getUiHost(view.state)?.openLinkTooltip?.({
+          anchor: anchorEl instanceof HTMLElement ? anchorEl : null,
+          href: result.mark.attrs.href,
+          selectionId: result.mark.attrs.selectionId,
+          editorView: view,
+          onCancel: this._onCancel,
+          onEdit: this._onEdit,
+          onOpen: this._onOpen,
+          onRemove: this._onRemove,
+          onTooltipEnter: this._handleTooltipMouseEnter,
+          onClose: this._onClose,
+        }) ?? null;
     }
   };
 
@@ -248,18 +252,10 @@ export class LinkTooltipView {
     }
   };
 
-  _bindTooltipHoverEvents = (): void => {
-    this._tooltipEl = document.querySelector(LINK_TOOLTIP_SELECTOR);
-    this._tooltipEl?.addEventListener('mouseenter', this._handleTooltipMouseEnter);
-    this._tooltipEl?.addEventListener('mousemove', this._handleTooltipMouseEnter);
-    this._tooltipEl?.addEventListener('mousedown', this._handleTooltipMouseEnter);
-    this._tooltipEl?.addEventListener('mouseleave', this._scheduleClose);
-  };
-
   _handleLinkMouseOut = (anchorEl: Element, relatedTarget: EventTarget | null): void => {
     if (
       relatedTarget instanceof Node &&
-      (anchorEl.contains(relatedTarget) || this._isTooltipTarget(relatedTarget))
+      anchorEl.contains(relatedTarget)
     ) {
       this._handleTooltipMouseEnter();
       return;
@@ -267,13 +263,6 @@ export class LinkTooltipView {
 
     this._scheduleClose();
   };
-
-  _isTooltipTarget = (target: Node): boolean =>
-    Boolean(this._tooltipEl?.contains(target)) ||
-    (
-      target instanceof Element &&
-      Boolean(target.closest(LINK_TOOLTIP_SELECTOR))
-    );
 
   _handleTooltipMouseEnter = (): void => {
     this._isTooltipHovered = true;
@@ -299,11 +288,6 @@ export class LinkTooltipView {
 
   _closePopup = (): void => {
     this._clearCloseTimer();
-    this._tooltipEl?.removeEventListener('mouseenter', this._handleTooltipMouseEnter);
-    this._tooltipEl?.removeEventListener('mousemove', this._handleTooltipMouseEnter);
-    this._tooltipEl?.removeEventListener('mousedown', this._handleTooltipMouseEnter);
-    this._tooltipEl?.removeEventListener('mouseleave', this._scheduleClose);
-    this._tooltipEl = null;
     this._isTooltipHovered = false;
     this._popup?.close();
   };
@@ -453,8 +437,9 @@ export class LinkTooltipView {
 
   openSelectedSection = (selectionId): void => {
     if (selectionId) {
-      if (this._view?.runtime?.goToInnerLinkSection) {
-        this._view.runtime.goToInnerLinkSection(selectionId);
+      const runtime = this._view ? getEditorRuntime(this._view.state) : undefined;
+      if (runtime?.goToInnerLinkSection) {
+        runtime.goToInnerLinkSection(selectionId);
       }
     }
   };

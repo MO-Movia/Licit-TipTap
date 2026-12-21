@@ -1,31 +1,46 @@
 /**
  * @license MIT
- * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
+ * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import TextSelectionMarkSpec from './textSelectionMarkSpec'; // Adjust the import path as needed
-import {DOMOutputSpec, Mark} from 'prosemirror-model';
+import TextSelectionMark from './textSelectionMarkSpec';
+import { MARK_TEXT_SELECTION } from '../../commands/MarkNames';
+import type { DOMOutputSpec, Mark } from '@tiptap/pm/model';
 
-describe('TextSelectionMarkSpec', () => {
-
-
-  describe('toDOM', () => {
-    it('should generate a <czi-text-selection> element with the correct class', () => {
+describe('TextSelectionMark', () => {
+  describe('renderHTML', () => {
+    it('should generate a <ltt-text-selection> element with the correct class', () => {
       const mockMark: Partial<Mark> = {
-        attrs: {id: ''},
+        attrs: { id: '' },
       };
 
-      const result: DOMOutputSpec = TextSelectionMarkSpec.toDOM(
-        mockMark as unknown as Mark,
-        false
-      );
+      const result: DOMOutputSpec = TextSelectionMark.config.renderHTML?.call(
+        TextSelectionMark.config,
+        {
+          mark: mockMark as Mark,
+          HTMLAttributes: {},
+        }
+      ) as DOMOutputSpec;
 
       expect(result).toEqual([
-        'czi-text-selection',
-        {class: 'czi-text-selection'},
+        'ltt-text-selection',
+        { class: 'ltt-text-selection' },
         0,
       ]);
     });
   });
 
+  describe('extension config', () => {
+    it('is registered under the mark-text-selection mark name', () => {
+      expect(TextSelectionMark.name).toBe(MARK_TEXT_SELECTION);
+      expect(TextSelectionMark.config.group).toBe('inline');
+      expect(
+        TextSelectionMark.config.parseHTML?.call(TextSelectionMark.config)
+      ).toEqual([{ tag: 'ltt-text-selection' }]);
+      expect(
+        TextSelectionMark.config.addAttributes?.call(TextSelectionMark.config)
+          .id?.default
+      ).toBe('');
+    });
+  });
 });

@@ -2,11 +2,11 @@
  * @license MIT
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
-import {Item} from './item';
-import {Compartment} from './compartment';
+import { Item } from './item';
+import { Compartment } from './compartment';
 describe('CapcoCompartment', () => {
   const comp = new Compartment('div');
   it('addItem', () => {
@@ -22,16 +22,16 @@ describe('CapcoCompartment', () => {
     expect(c).toBeUndefined();
   });
 
-    it('getItem returns the matching item by code', () => {
-      const item = new Item('SCI', 'Sensitive Compartmented Information');
-      comp.addItem(item);
+  it('getItem returns the matching item by code', () => {
+    const item = new Item('SCI', 'Sensitive Compartmented Information');
+    comp.addItem(item);
 
-      const result = comp.getItem('SCI');
-      expect(result).toBe(item);
-      expect(result?.code).toBe('SCI');
-    });
+    const result = comp.getItem('SCI');
+    expect(result).toBe(item);
+    expect(result?.code).toBe('SCI');
+  });
 
-    it('getItem returns undefined when code does not exist', () => {
+  it('getItem returns undefined when code does not exist', () => {
     const item = new Item('SCI', 'Sensitive Compartmented Information');
     comp.addItem(item);
 

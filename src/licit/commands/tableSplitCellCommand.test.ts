@@ -3,22 +3,13 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {EditorState} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
-import {Editor} from '@tiptap/react';
+import { EditorState } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { Editor } from '@tiptap/core';
 import tableSplitCellCommand from './tableSplitCellCommand';
-import {Schema} from 'prosemirror-model';
+import { Schema } from '@tiptap/pm/model';
 
 // Mock Editor (used by tableSplitCellCommand)
-jest.mock('@tiptap/react', () => {
-  return {
-    Editor: jest.fn().mockImplementation(() => ({
-      commands: {
-        splitCell: jest.fn(),
-      },
-    })),
-  };
-});
 
 describe('tableSplitCellCommand', () => {
   let command: tableSplitCellCommand;
@@ -29,16 +20,16 @@ describe('tableSplitCellCommand', () => {
     const mySchema = new Schema({
       nodes: {
         doc: {
-          attrs: {lineSpacing: {default: 'test'}},
+          attrs: { lineSpacing: { default: 'test' } },
           content: 'block+',
         },
         paragraph: {
-          attrs: {lineSpacing: {default: 'test'}},
+          attrs: { lineSpacing: { default: 'test' } },
           content: 'text*',
           group: 'block',
         },
         heading: {
-          attrs: {lineSpacing: {default: 'test'}},
+          attrs: { lineSpacing: { default: 'test' } },
           content: 'text*',
           group: 'block',
           defining: true,
@@ -48,12 +39,12 @@ describe('tableSplitCellCommand', () => {
           group: 'block',
         },
         list_item: {
-          attrs: {lineSpacing: {default: 'test'}},
+          attrs: { lineSpacing: { default: 'test' } },
           content: 'paragraph',
           defining: true,
         },
         blockquote: {
-          attrs: {lineSpacing: {default: 'test'}},
+          attrs: { lineSpacing: { default: 'test' } },
           content: 'block+',
           group: 'block',
         },
@@ -63,24 +54,24 @@ describe('tableSplitCellCommand', () => {
       },
     });
     const dummyDoc = mySchema.node('doc', null, [
-      mySchema.node('heading', {marks: []}, [mySchema.text('Heading 1')]),
-      mySchema.node('paragraph', {marks: []}, [
+      mySchema.node('heading', { marks: [] }, [mySchema.text('Heading 1')]),
+      mySchema.node('paragraph', { marks: [] }, [
         mySchema.text('This is a paragraph'),
       ]),
-      mySchema.node('bullet_list', {marks: []}, [
-        mySchema.node('list_item', {marks: []}, [
-          mySchema.node('paragraph', {marks: []}, [
+      mySchema.node('bullet_list', { marks: [] }, [
+        mySchema.node('list_item', { marks: [] }, [
+          mySchema.node('paragraph', { marks: [] }, [
             mySchema.text('List item 1'),
           ]),
         ]),
-        mySchema.node('list_item', {marks: []}, [
-          mySchema.node('paragraph', {marks: []}, [
+        mySchema.node('list_item', { marks: [] }, [
+          mySchema.node('paragraph', { marks: [] }, [
             mySchema.text('List item 2'),
           ]),
         ]),
       ]),
-      mySchema.node('blockquote', {marks: []}, [
-        mySchema.node('paragraph', {marks: []}, [
+      mySchema.node('blockquote', { marks: [] }, [
+        mySchema.node('paragraph', { marks: [] }, [
           mySchema.text('This is a blockquote'),
         ]),
       ]),
@@ -93,7 +84,7 @@ describe('tableSplitCellCommand', () => {
       schema: mySchema,
       selection: {},
       tr: {
-        setSelection: jest.fn().mockReturnThis(),
+        setSelection: vi.fn().mockReturnThis(),
       },
     } as unknown as EditorState;
   });
@@ -107,15 +98,15 @@ describe('tableSplitCellCommand', () => {
             if (depth === 2) {
               // tableCell with colspan
               return {
-                type: {name: 'tableCell'},
-                attrs: {colspan: 2, rowspan: 1},
+                type: { name: 'tableCell' },
+                attrs: { colspan: 2, rowspan: 1 },
               };
             }
             if (depth === 1) {
               // table
-              return {type: {name: 'table'}};
+              return { type: { name: 'table' } };
             }
-            return {type: {name: 'paragraph'}};
+            return { type: { name: 'paragraph' } };
           },
         },
       },
@@ -133,14 +124,14 @@ describe('tableSplitCellCommand', () => {
             if (depth === 2) {
               // tableCell without spans
               return {
-                type: {name: 'tableCell'},
-                attrs: {colspan: 1, rowspan: 1},
+                type: { name: 'tableCell' },
+                attrs: { colspan: 1, rowspan: 1 },
               };
             }
             if (depth === 1) {
-              return {type: {name: 'table'}};
+              return { type: { name: 'table' } };
             }
-            return {type: {name: 'paragraph'}};
+            return { type: { name: 'paragraph' } };
           },
         },
       },
@@ -154,7 +145,7 @@ describe('tableSplitCellCommand', () => {
       selection: {
         $from: {
           depth: 2,
-          node: (_depth: number) => ({type: {name: 'paragraph'}}),
+          node: (_depth: number) => ({ type: { name: 'paragraph' } }),
         },
       },
     };
@@ -164,7 +155,7 @@ describe('tableSplitCellCommand', () => {
 
   it('should call splitCell when execute is called', () => {
     // Mock the splitCell command method
-    const splitCellMock = jest.spyOn(command, 'getEditor').mockReturnValue({
+    const splitCellMock = vi.spyOn(command, 'getEditor').mockReturnValue({
       commands: {
         splitCell: () => {
           return true;
@@ -181,7 +172,7 @@ describe('tableSplitCellCommand', () => {
 
   it('should return the result of splitCell when execute is called', () => {
     // Mock the return value of splitCell
-    jest.spyOn(command, 'getEditor').mockReturnValue({
+    vi.spyOn(command, 'getEditor').mockReturnValue({
       commands: {
         splitCell: () => {
           return true;
@@ -198,7 +189,7 @@ describe('tableSplitCellCommand', () => {
 
   it('should call the getEditor method', () => {
     // Spy on the getEditor method to ensure it is called
-    const getEditorSpy = jest.spyOn(command, 'getEditor');
+    const getEditorSpy = vi.spyOn(command, 'getEditor');
 
     // Call the method
     command.getEditor();

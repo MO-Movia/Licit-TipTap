@@ -3,8 +3,8 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Schema } from 'prosemirror-model';
-import type { NodeSpec } from 'prosemirror-model';
+import { Schema } from '@tiptap/pm/model';
+import type { NodeSpec } from '@tiptap/pm/model';
 import {
   toParagraphDOM,
   getParagraphNodeAttrs,
@@ -152,5 +152,3 @@ function createCapcoNodeAttributes(schema: Schema) {
     createAttribute(content, NEWATTRS, null);
   }
 }
-
-export const applyEffectiveSchema = effectiveSchema;

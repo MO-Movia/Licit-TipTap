@@ -3,9 +3,9 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Node as ProseMirrorNode } from 'prosemirror-model';
-import { TextSelection, Transaction } from 'prosemirror-state';
-import { EditorView, NodeView } from 'prosemirror-view';
+import { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { TextSelection, Transaction } from '@tiptap/pm/state';
+import { EditorView, NodeView } from '@tiptap/pm/view';
 
 import {
   addNotesCommand,
@@ -14,33 +14,18 @@ import {
   isEnhancedTableFigureInLandscape,
 } from './EnhancedTableCommands';
 import { LANDSCAPE_SECTION } from './Constants';
-import {
-  atAnchorBottomLeft,
-  atAnchorTopCenter,
-  createPopUp,
-  PopUpHandle,
-  uuid,
-} from '../../commands';
-import {
-  BlockControlMenu,
-  BlockControlMenuItem,
-  createBlockControlHandle,
-  getBlockControlIcon,
-} from '../../licit/ui/blockControls';
-import { CropDataPropValue, CropImagePopup } from './ui/CropImagePopup';
-import { ImageSizeFitEditor } from '../multimedia/ui/ImageSizeFitEditor';
-import {
-  MAX_SIZE as MAX_IMAGE_SIZE,
-  MIN_SIZE as MIN_IMAGE_SIZE,
-} from '../multimedia/ui/ImageResizeBox';
+import { uuid } from '../../commands';
+import type { CropDataPropValue } from '../multimedia/Types';
 import {
   getMaxResizeWidth,
   MAX_IMAGE_LAYOUT_SIZE,
 } from '../multimedia/ui/ImageNodeView';
 import { openTableStylePicker } from '../../licit/ui/tableStylePicker';
+import { getUiHost } from '../../licit/uiHost';
+import type { UiHandle, UiMenuItem } from '../../licit/uiHost';
 
-const FRAMESET_BODY_CLASSNAME = 'czi-editor-frame-body';
-const FRAMESET_CLASSNAME = 'czi-editor-frameset';
+const MIN_IMAGE_SIZE = 20;
+const MAX_IMAGE_SIZE = 10000;
 const IMAGE_MARGIN_PX = 2;
 
 type ImageSize = {
@@ -84,10 +69,11 @@ export class EnhancedTableFigureView implements NodeView {
   contentDOM: HTMLElement;
   contentScrollDOM: HTMLElement;
   selectHandle: HTMLElement;
-  _menu?: PopUpHandle;
-  _stylePicker?: PopUpHandle;
-  _cropEditor?: PopUpHandle;
-  _sizeEditor?: PopUpHandle;
+  _menu?: UiHandle;
+  _stylePicker?: UiHandle;
+  _handleUi?: UiHandle | null;
+  _cropEditorOpen = false;
+  _sizeEditorOpen = false;
   _originalImageSize?: ImageSize & { src: string };
   _id = uuid();
 
@@ -111,11 +97,17 @@ export class EnhancedTableFigureView implements NodeView {
     this.contentScrollDOM.appendChild(this.contentDOM);
     this.dom.appendChild(this.contentScrollDOM);
 
-    this.selectHandle = createBlockControlHandle({
-      label: 'Enhanced content options',
-      onClick: this.handleMenuClick,
-    });
+    this.selectHandle = document.createElement('span');
+    this.selectHandle.className = 'molm-block-control-handle-slot';
     this.dom.appendChild(this.selectHandle);
+
+    this._handleUi =
+      getUiHost(view.state)?.attachNodeHandle?.({
+        container: this.selectHandle,
+        label: 'Enhanced content options',
+        icon: 'blockControl',
+        onTrigger: (anchor) => this.handleMenuClick(anchor),
+      }) ?? null;
   }
 
   onResizeEnd = (newWidth: number, newHeight: number): void => {
@@ -178,10 +170,10 @@ export class EnhancedTableFigureView implements NodeView {
 
   destroy(): void {
     this.closeMenu();
-    this._cropEditor?.close?.(undefined);
-    this._sizeEditor?.close?.(undefined);
-    this._cropEditor = undefined;
-    this._sizeEditor = undefined;
+    this._cropEditorOpen = false;
+    this._sizeEditorOpen = false;
+    this._handleUi?.close();
+    this._handleUi = null;
     this.selectHandle.remove();
   }
 
@@ -190,35 +182,28 @@ export class EnhancedTableFigureView implements NodeView {
     return target instanceof globalThis.Node && this.selectHandle.contains(target);
   }
 
-  private readonly handleMenuClick = (event: Event): void => {
-    event.preventDefault();
-    event.stopPropagation();
-
+  private readonly handleMenuClick = (anchor: HTMLElement): void => {
     if (this._menu) {
       this.closeMenu();
       return;
     }
 
-    const items = this.getMenuItems();
-    this._menu = createPopUp(
-      BlockControlMenu,
-      {
-        close: this.closeMenu,
-        items,
-      },
-      {
-        anchor: this.selectHandle,
-        autoDismiss: true,
-        container: this.dom.closest(`.${FRAMESET_BODY_CLASSNAME}`),
-        position: atAnchorBottomLeft,
+    const ui = getUiHost(this.view.state);
+    if (!ui?.openMenu) {
+      return;
+    }
+
+    this._menu =
+      ui.openMenu({
+        anchor,
+        items: this.getMenuItems(),
         onClose: () => {
           this._menu = undefined;
         },
-      }
-    );
+      }) ?? undefined;
   };
 
-  private getMenuItems(): BlockControlMenuItem[] {
+  private getMenuItems(): UiMenuItem[] {
     const figureType = this.node.attrs.figureType;
     const image = this.getNestedImage();
     const sizingDisabled = image
@@ -244,7 +229,7 @@ export class EnhancedTableFigureView implements NodeView {
         this.view.state.doc,
         this.getPos()
       );
-    const orientationMenuItem: BlockControlMenuItem | null =
+    const orientationMenuItem: UiMenuItem | null =
       hasLandscapeSchema
         ? {
           id: isInsideLandscape
@@ -253,121 +238,133 @@ export class EnhancedTableFigureView implements NodeView {
           label: isInsideLandscape
             ? 'Convert To Portrait'
             : 'Convert To Landscape',
-          icon: getBlockControlIcon(
-            isInsideLandscape ? 'portrait' : 'landscape',
-            isInsideLandscape
-              ? 'Convert To Portrait'
-              : 'Convert To Landscape'
-          ),
-          action: () => this.handleOrientationConversion(!isInsideLandscape),
+          icon: isInsideLandscape ? 'portrait' : 'landscape',
+          onClick: () => this.handleOrientationConversion(!isInsideLandscape),
         }
         : null;
 
-    return [
-      {
-        id: 'reset-image',
-        label: 'Reset Image',
-        hint: 'Original',
-        icon: getBlockControlIcon('resetImage', 'Reset image'),
-        action: () => this.handleResetImage(),
-        disabled: sizingDisabled || !canResetImage,
-        hidden: figureType === 'table',
-      },
-      {
-        id: 'fit-to-width',
-        label: 'Fit To Width',
-        hint: 'Keep ratio',
-        icon: getBlockControlIcon('fitWidth', 'Fit to width'),
-        action: () => this.handleFitToWidth(),
-        disabled: sizingDisabled,
-        hidden: figureType === 'table',
-      },
-      {
-        id: 'size-fit',
-        label: 'Size & Fit...',
-        hint: 'Exact values',
-        icon: getBlockControlIcon('sizeFit', 'Size & fit'),
-        action: () => this.handleSizeFit(),
-        disabled: sizingDisabled,
-        dividerBefore: true,
-        hidden: figureType === 'table',
-      },
+    const isFigure = figureType !== 'table';
+    const items: UiMenuItem[] = [];
+
+    if (isFigure) {
+      items.push(
+        {
+          id: 'reset-image',
+          label: 'Reset Image',
+          hint: 'Original',
+          icon: 'resetImage',
+          onClick: () => this.handleResetImage(),
+          disabled: sizingDisabled || !canResetImage,
+        },
+        {
+          id: 'fit-to-width',
+          label: 'Fit To Width',
+          hint: 'Keep ratio',
+          icon: 'fitWidth',
+          onClick: () => this.handleFitToWidth(),
+          disabled: sizingDisabled,
+        },
+        {
+          id: 'size-fit',
+          label: 'Size & Fit...',
+          hint: 'Exact values',
+          icon: 'sizeFit',
+          onClick: () => this.handleSizeFit(),
+          disabled: sizingDisabled,
+          separatorBefore: true,
+        }
+      );
+    }
+
+    items.push(
       {
         id: 'insert-above',
         label: 'Insert Paragraph Above',
-        icon: getBlockControlIcon('insertAbove', 'Insert Paragraph Above'),
-        action: () => this.insertParagraphAbove(),
-        dividerBefore: figureType !== 'table',
+        icon: 'insertAbove',
+        onClick: () => this.insertParagraphAbove(),
+        separatorBefore: !isFigure,
       },
       {
         id: 'insert-below',
         label: 'Insert Paragraph Below',
-        icon: getBlockControlIcon('insertBelow', 'Insert Paragraph Below'),
-        action: () => this.insertParagraphBelow(),
-      },
-      ...(orientationMenuItem ? [orientationMenuItem] : []),
-      {
+        icon: 'insertBelow',
+        onClick: () => this.insertParagraphBelow(),
+      }
+    );
+
+    if (orientationMenuItem) {
+      items.push(orientationMenuItem);
+    }
+
+    if (!isFigure) {
+      items.push({
         id: 'apply-style',
         label: 'Apply Style',
-        icon: getBlockControlIcon('style', 'Apply Style'),
-        action: (anchor) => this.openStylePicker(anchor),
-        onHover: (anchor) => this.openStylePicker(anchor),
+        icon: 'style',
+        onClick: () => this.openStylePicker(this.selectHandle),
+        onSecondaryAction: () => this.openStylePicker(this.selectHandle),
         disabled: this.getTablePos() === null,
-        hidden: figureType !== 'table',
-      },
-      {
+      });
+    }
+
+    if (canAddNotes) {
+      items.push({
         id: 'add-notes',
         label: 'Add Notes',
-        icon: getBlockControlIcon('addNotes', 'Add Notes'),
-        action: () => this.addNotes(),
-        hidden: !canAddNotes,
-      },
-      {
+        icon: 'addNotes',
+        onClick: () => this.addNotes(),
+      });
+    }
+    if (hasNotes) {
+      items.push({
         id: 'delete-notes',
         label: 'Delete Notes',
-        icon: getBlockControlIcon('deleteNotes', 'Delete Notes'),
-        action: () => this.deleteNotes(),
-        hidden: !hasNotes,
-      },
-      {
-        id: 'crop',
-        label: 'Crop',
-        icon: getBlockControlIcon('crop', 'Crop'),
-        action: () => this.handleCrop(),
-        disabled: !hasImage,
-        hidden: figureType === 'table',
-      },
-      {
-        id: 'reset-crop',
-        label: 'Reset Crop',
-        icon: getBlockControlIcon('resetCrop', 'Reset Crop'),
-        action: () => this.handleResetCrop(),
-        disabled: !hasImage,
-        hidden: figureType === 'table',
-      },
-      {
-        id: 'choose-file',
-        label: 'Choose File',
-        icon: getBlockControlIcon('file', 'Choose File'),
-        action: () => this.handleChooseFile(),
-        disabled: !hasImage,
-        hidden: figureType === 'table',
-      },
-      {
-        id: 'paste-clipboard',
-        label: 'Paste from Clipboard',
-        icon: getBlockControlIcon('clipboard', 'Paste from Clipboard'),
-        action: () => this.handlePasteFromClipboard(),
-        disabled: !hasImage || !navigator.clipboard?.read,
-        hidden: figureType === 'table',
-      },
-      {
-        id: 'delete',
-        label: 'Delete',
-        icon: getBlockControlIcon('delete', 'Delete'),
-        action: () => this.deleteFigure(),
-      },
-    ];
+        icon: 'deleteNotes',
+        onClick: () => this.deleteNotes(),
+      });
+    }
+
+    if (isFigure) {
+      items.push(
+        {
+          id: 'crop',
+          label: 'Crop',
+          icon: 'crop',
+          onClick: () => this.handleCrop(),
+          disabled: !hasImage,
+        },
+        {
+          id: 'reset-crop',
+          label: 'Reset Crop',
+          icon: 'resetCrop',
+          onClick: () => this.handleResetCrop(),
+          disabled: !hasImage,
+        },
+        {
+          id: 'choose-file',
+          label: 'Choose File',
+          icon: 'file',
+          onClick: () => this.handleChooseFile(),
+          disabled: !hasImage,
+        },
+        {
+          id: 'paste-clipboard',
+          label: 'Paste from Clipboard',
+          icon: 'clipboard',
+          onClick: () => this.handlePasteFromClipboard(),
+          disabled: !hasImage || !navigator.clipboard?.read,
+        }
+      );
+    }
+
+    items.push({
+      id: 'delete',
+      label: 'Delete',
+      icon: 'delete',
+      onClick: () => this.deleteFigure(),
+    });
+
+    return items;
   }
 
   private readonly closeMenu = (): void => {
@@ -490,28 +487,27 @@ export class EnhancedTableFigureView implements NodeView {
       return;
     }
 
-    this._cropEditor = createPopUp(
-      CropImagePopup,
-      {
-        src: imageNode.attrs.src,
-        onConfirm: (cropData: CropDataPropValue) => {
+    if (this._cropEditorOpen) {
+      return;
+    }
+
+    const ui = getUiHost(this.view.state);
+    if (!ui?.promptImageCrop) {
+      return;
+    }
+
+    this._cropEditorOpen = true;
+    void ui
+      .promptImageCrop({ src: imageNode.attrs.src })
+      .then((val) => {
+        const cropData = val as CropDataPropValue | undefined;
+        if (cropData) {
           this.updateImageAttrs(imagePath, { cropData });
-          this._cropEditor?.close(cropData);
-        },
-        onCancel: () => {
-          this._cropEditor?.close(null);
-        },
-        defaultUnit: 'px',
-      },
-      {
-        anchor: document.body,
-        autoDismiss: true,
-        position: atAnchorTopCenter,
-        onClose: () => {
-          this._cropEditor = undefined;
-        },
-      }
-    );
+        }
+      })
+      .finally(() => {
+        this._cropEditorOpen = false;
+      });
   }
 
   private handleResetCrop(): void {
@@ -544,7 +540,7 @@ export class EnhancedTableFigureView implements NodeView {
   }
 
   private handleSizeFit(): void {
-    if (this._sizeEditor) {
+    if (this._sizeEditorOpen) {
       return;
     }
     const image = this.getNestedImage();
@@ -552,42 +548,35 @@ export class EnhancedTableFigureView implements NodeView {
       return;
     }
 
+    const ui = getUiHost(this.view.state);
+    if (!ui?.promptImageSizeFit) {
+      return;
+    }
+
     const currentSize = this.getCurrentImageSize(image.node);
     const resolvedOriginalSize = this.getOriginalImageSize(image.node);
     const originalSize = resolvedOriginalSize || currentSize;
-    this._sizeEditor = createPopUp(
-      ImageSizeFitEditor,
-      {
+    this._sizeEditorOpen = true;
+    void ui
+      .promptImageSizeFit({
         canReset: resolvedOriginalSize !== null,
         height: currentSize.height,
         maxWidth: this.getFitWidth(image.node),
-        onApply: (width: number, height: number) => {
-          this.applyImageSize(width, height);
-          this.closeSizeEditor();
-        },
-        onCancel: this.closeSizeEditor,
         originalHeight: originalSize.height,
         originalWidth: originalSize.width,
         width: currentSize.width,
-      },
-      {
-        autoDismiss: false,
-        container:
-          this.dom.closest(`.${FRAMESET_CLASSNAME}`) || undefined,
-        modal: true,
-        onClose: () => {
-          this._sizeEditor = undefined;
-        },
-      }
-    );
+      })
+      .then((val) => {
+        const size = val as { width: number; height: number } | undefined;
+        if (size) {
+          this.applyImageSize(size.width, size.height);
+        }
+      })
+      .finally(() => {
+        this._sizeEditorOpen = false;
+        this.view.focus();
+      });
   }
-
-  private readonly closeSizeEditor = (): void => {
-    const editor = this._sizeEditor;
-    this._sizeEditor = undefined;
-    editor?.close?.(undefined);
-    this.view.focus();
-  };
 
   private applyImageSize(width: number, height: number): void {
     const size = toBoundedImageSize(width, height);
@@ -693,7 +682,7 @@ export class EnhancedTableFigureView implements NodeView {
   ): HTMLElement | null {
     const src = String(imageNode.attrs.src || '');
     const bodies = this.contentDOM.querySelectorAll<HTMLElement>(
-      '.molm-czi-image-view-body'
+      '.molm-ltt-image-view-body'
     );
     for (const body of bodies) {
       if (body.dataset.originalSrc === src) {
@@ -707,7 +696,7 @@ export class EnhancedTableFigureView implements NodeView {
     imageNode: ProseMirrorNode
   ): HTMLImageElement | null {
     return this.getRenderedImageBody(imageNode)?.querySelector(
-      'img.molm-czi-image-view-body-img'
+      'img.molm-ltt-image-view-body-img'
     ) || null;
   }
 

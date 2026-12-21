@@ -1,39 +1,49 @@
 /**
  * @license MIT
- * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
+ * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {DOMOutputSpec, Mark, Schema} from 'prosemirror-model';
-import CodeMarkSpec from './codeMarkSpec';
+import { DOMOutputSpec, Schema } from '@tiptap/pm/model';
+import CodeMark from './codeMarkSpec';
+import { MARK_CODE } from '../../commands/MarkNames';
 
-describe('CodeMarkSpec', () => {
-  describe('parseDOM', () => {
-    it('should define correct parseDOM rule', () => {
-      expect(CodeMarkSpec.parseDOM).toEqual([{tag: 'code'}]);
+describe('CodeMark', () => {
+  describe('parseHTML', () => {
+    it('should define correct parseHTML rule', () => {
+      expect(CodeMark.config.parseHTML?.call(CodeMark.config)).toEqual([
+        { tag: 'code' },
+      ]);
     });
   });
 
-  describe('toDOM', () => {
-    it('should return the correct DOMOutputSpec when given a mock Mark', () => {
+  describe('renderHTML', () => {
+    it('should return the correct DOMOutputSpec when given a Mark', () => {
       const schema = new Schema({
-        nodes: {doc: {content: 'text*'}, text: {}},
-        marks: {code: CodeMarkSpec},
+        nodes: { doc: { content: 'text*' }, text: {} },
+        marks: {
+          code: { parseDOM: [{ tag: 'code' }], toDOM: () => ['code', 0] },
+        },
       });
 
-      const mark: Mark = schema.marks.code.create();
+      const mark = schema.marks.code.create();
 
-      const result: DOMOutputSpec = CodeMarkSpec.toDOM(mark, false);
+      const result: DOMOutputSpec = CodeMark.config.renderHTML?.call(
+        CodeMark.config,
+        {
+          mark,
+          HTMLAttributes: {},
+        }
+      ) as DOMOutputSpec;
 
       expect(result).toEqual(['code', 0]);
     });
   });
 
-  describe('MarkSpec properties', () => {
-    it('should have the correct structure for a MarkSpec', () => {
-      expect(CodeMarkSpec).toHaveProperty('parseDOM');
-      expect(CodeMarkSpec).toHaveProperty('toDOM');
-      expect(typeof CodeMarkSpec.toDOM).toBe('function');
-      expect(Array.isArray(CodeMarkSpec.parseDOM)).toBe(true);
+  describe('extension config', () => {
+    it('is registered under the code mark name', () => {
+      expect(CodeMark.name).toBe(MARK_CODE);
+      expect(typeof CodeMark.config.parseHTML).toBe('function');
+      expect(typeof CodeMark.config.renderHTML).toBe('function');
     });
   });
 });

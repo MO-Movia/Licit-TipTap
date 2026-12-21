@@ -3,10 +3,10 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState } from 'prosemirror-state';
+import { EditorState } from '@tiptap/pm/state';
 import HistoryUndoCommand from './historyUndoCommand';
-import { Editor } from '@tiptap/react';
-import { Transform } from 'prosemirror-transform';
+import { Editor } from '@tiptap/core';
+import { Transform } from '@tiptap/pm/transform';
 import { UICommand } from '../../core';
 
 describe('HistoryRedoCommand', () => {
@@ -31,7 +31,7 @@ describe('HistoryRedoCommand', () => {
   it('should call the getEditor method', () => {
     UICommand.prototype.editor = {
       view: { focus: () => {}, dispatch: () => {} },
-      commands: { redo: jest.fn() },
+      commands: { redo: vi.fn() },
     } as unknown as Editor;
     // Call the method
     const result = hisrdcommand.getEditor();
@@ -40,9 +40,9 @@ describe('HistoryRedoCommand', () => {
     expect(result).toHaveProperty('view');
   });
   it('should handle execute', () => {
-    jest
-      .spyOn(hisrdcommand, 'getEditor')
-      .mockReturnValue({ commands: { undo: () => {} } } as unknown as Editor);
+    vi.spyOn(hisrdcommand, 'getEditor').mockReturnValue({
+      commands: { undo: () => {} },
+    } as unknown as Editor);
     expect(
       hisrdcommand.execute({
         history$: { undone: { eventCount: 1 } },

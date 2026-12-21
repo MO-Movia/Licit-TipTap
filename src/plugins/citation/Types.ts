@@ -3,9 +3,9 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { DecorationSet, EditorView } from 'prosemirror-view';
+import { EditorView } from '@tiptap/pm/view';
 import { CapcoService, Marking } from './Constants';
-import { PluginKey } from 'prosemirror-state';
+import { PluginKey } from '@tiptap/pm/state';
 
 export type NodeSpec = {
   attrs?: { [key: string]: unknown };
@@ -85,38 +85,6 @@ export type CitationProps = Citation & {
   capcoService: CapcoService<Marking>;
 };
 
-export type CitationUseObject = {
-  align?: string;
-  boldNumbering?: boolean;
-  boldPartial?: boolean;
-  boldSentence?: boolean;
-  fontName?: string;
-  fontSize?: string;
-  strong?: boolean;
-  em?: boolean;
-  underline?: boolean;
-  color?: string;
-  textHighlight?: string;
-  hasNumbering?: boolean;
-  paragraphSpacingAfter?: string;
-  paragraphSpacingBefore?: string;
-  styleLevel?: string;
-  lineHeight?: string;
-  isLevelbased?: boolean;
-  indent?: string;
-};
-
-export type HtmlCitationUseObject = {
-  overallCitationCAPCO: string;
-  pageTitle: string;
-  extractedInfoCAPCO: string;
-  descriptionCAPCO: string;
-  description: string;
-  citationObjectRefId: string;
-  pageStart: string;
-  pageEnd: string;
-};
-
 export type CitableMaterial = {
   id: string;
   title: string;
@@ -147,7 +115,6 @@ export interface CitationPluginOptions {
 }
 
 export interface CitationPluginState extends CitationPluginOptions {
-  decorations: DecorationSet;
   loaded: boolean;
 }
 export const pluginKey = new PluginKey('CitationPlugin');

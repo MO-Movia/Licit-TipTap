@@ -3,8 +3,8 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {EditorState} from 'prosemirror-state';
-import {Schema} from 'prosemirror-model';
+import { EditorState } from '@tiptap/pm/state';
+import { Schema } from '@tiptap/pm/model';
 import {
   blankDocumentFromEditor,
   blankDocumentFromSchema,
@@ -13,9 +13,9 @@ import {
 describe('licit-gen-pm', () => {
   const schema = new Schema({
     nodes: {
-      doc: {content: 'paragraph+'},
-      paragraph: {content: 'text*', group: 'block'},
-      text: {group: 'inline'},
+      doc: { content: 'paragraph+' },
+      paragraph: { content: 'text*', group: 'block' },
+      text: { group: 'inline' },
     },
     marks: {},
   });
@@ -27,7 +27,7 @@ describe('licit-gen-pm', () => {
   });
 
   it('creates a blank document from editor state', () => {
-    const state = EditorState.create({schema});
+    const state = EditorState.create({ schema });
     const doc = blankDocumentFromEditor(state);
     expect(doc.type.name).toBe('doc');
   });
@@ -37,7 +37,7 @@ describe('licit-gen-pm', () => {
       topNodeType: {
         createAndFill: () => null,
       },
-    } as unknown as Schema;
+    } as Schema;
     expect(() => blankDocumentFromSchema(fakeSchema)).toThrow(
       'Invalid schema. Ensure schema topNodeType is defined.'
     );

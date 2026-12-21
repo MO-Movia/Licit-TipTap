@@ -2,7 +2,7 @@
  * @license MIT
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 import {
@@ -16,10 +16,13 @@ import {
 
 import browser from './browser';
 
+import type { Mock } from 'vitest';
 // Mock browser detection
-jest.mock('./browser', () => ({
-  isMac: jest.fn(),
-}));
+vi.mock('./browser', () =>
+  mockModule(() => ({
+    isMac: vi.fn(),
+  }))
+);
 
 describe('shortcut utility functions', () => {
   const mockKeymap = {
@@ -29,7 +32,7 @@ describe('shortcut utility functions', () => {
   };
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   // ------------------------------------------------------
@@ -39,7 +42,7 @@ describe('shortcut utility functions', () => {
   });
 
   test('tooltip() formats Mac shortcuts with symbols', () => {
-    (browser.isMac as jest.Mock).mockReturnValue(true);
+    (browser.isMac as Mock).mockReturnValue(true);
 
     const result = tooltip(mockKeymap);
 
@@ -47,7 +50,7 @@ describe('shortcut utility functions', () => {
   });
 
   test('tooltip() returns windows shortcut text when not mac', () => {
-    (browser.isMac as jest.Mock).mockReturnValue(false);
+    (browser.isMac as Mock).mockReturnValue(false);
 
     const result = tooltip(mockKeymap);
 
@@ -57,13 +60,13 @@ describe('shortcut utility functions', () => {
   // ------------------------------------------------------
 
   test('findShortcutByKeymap() returns mac shortcut on mac', () => {
-    (browser.isMac as jest.Mock).mockReturnValue(true);
+    (browser.isMac as Mock).mockReturnValue(true);
 
     expect(findShortcutByKeymap(mockKeymap)).toBe('Cmd-Shift-B');
   });
 
   test('findShortcutByKeymap() returns windows shortcut on windows', () => {
-    (browser.isMac as jest.Mock).mockReturnValue(false);
+    (browser.isMac as Mock).mockReturnValue(false);
 
     expect(findShortcutByKeymap(mockKeymap)).toBe('Ctrl-B');
   });
@@ -89,7 +92,7 @@ describe('shortcut utility functions', () => {
   // ------------------------------------------------------
 
   test('findShortcutByDescription returns the shortcut when found', () => {
-    (browser.isMac as jest.Mock).mockReturnValue(false);
+    (browser.isMac as Mock).mockReturnValue(false);
 
     const shortcut = findShortcutByDescription('Split list item');
 

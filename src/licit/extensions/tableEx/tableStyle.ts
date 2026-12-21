@@ -3,21 +3,18 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState, Plugin, PluginKey, Transaction } from 'prosemirror-state';
-import { Mark, Node } from 'prosemirror-model';
-import { Transform } from 'prosemirror-transform';
-import { TableMap } from 'prosemirror-tables';
+import { EditorState, Plugin, PluginKey, Transaction } from '@tiptap/pm/state';
+import { Mark, Node } from '@tiptap/pm/model';
+import { Transform } from '@tiptap/pm/transform';
+import { TableMap } from '@tiptap/pm/tables';
 import {
   applyStyleForTableColumnCell,
-  getMarkByStyleName,
 } from '../../../plugins/custom-styles/CustomStyleCommand';
-import { getCustomStyleByName } from '../../../plugins/custom-styles/customStyle';
-import { RESERVED_STYLE_NONE } from '../../../plugins/custom-styles/CustomStyleNodeSpec';
+import { getCustomStyleByName, getDefaultStyleName } from '../../../plugins/custom-styles/customStyle';
+import { MARK_COMBINED_STYLE } from '../../../commands/MarkNames';
 
 export const TABLE_STYLE_NAME_ATTRIBUTE = 'tableStyleName';
-export {
-  RESERVED_STYLE_NONE as DEFAULT_TABLE_STYLE_NAME,
-} from '../../../plugins/custom-styles/CustomStyleNodeSpec';
+export const DEFAULT_TABLE_STYLE_NAME = getDefaultStyleName();
 export const PENDING_TABLE_MARKS_ATTRIBUTE = 'pendingMarks';
 
 type TableAtPosition = {
@@ -50,46 +47,27 @@ type RectLike = {
 };
 
 const FORMAT_MARK_NAMES = new Set([
-  'em',
+  MARK_COMBINED_STYLE,
   'mark-font-size',
   'mark-font-type',
   'mark-text-color',
   'mark-text-highlight',
-  'strike',
-  'strong',
   'sub',
   'super',
-  'underline',
-  'override',
 ]);
 
-const DIRECT_PARAGRAPH_OVERRIDE_ATTRS = [
-  'marginBottom',
-  'marginLeft',
-  'marginRight',
-  'marginTop',
-  'paddingBottom',
-  'paddingTop',
+// Per-paragraph formatting attrs carried to new cells on table operations:
+// `styleName` is the paragraph's style assignment; the rest are plain
+// user-override attrs (null/absent = inherit from style). The legacy
+// `overridden*` flag/value pairs and the margin*/padding* attrs no longer
+// exist in the paragraph spec.
+const PARAGRAPH_OVERRIDE_ATTRS = [
+  'styleName',
+  'align',
+  'indent',
+  'lineSpacing',
   'paragraphSpacingAfter',
   'paragraphSpacingBefore',
-];
-
-const OVERRIDDEN_PARAGRAPH_ATTRS = [
-  {
-    flag: 'overriddenAlign',
-    value: 'overriddenAlignValue',
-    attrs: ['align'],
-  },
-  {
-    flag: 'overriddenIndent',
-    value: 'overriddenIndentValue',
-    attrs: ['indent'],
-  },
-  {
-    flag: 'overriddenLineSpacing',
-    value: 'overriddenLineSpacingValue',
-    attrs: ['lineSpacing'],
-  },
 ];
 
 function isStylableNode(node: Node): boolean {
@@ -104,10 +82,6 @@ function isVignetteTable(node: Node): boolean {
 }
 function hasValue(value: unknown): boolean {
   return value !== null && value !== undefined && value !== '';
-}
-
-function isOverrideFlag(value: unknown): boolean {
-  return value === true || value === 'true' || hasValue(value);
 }
 
 function getSelectedRect(state: EditorState, tablePos: number): RectLike | null {
@@ -156,10 +130,18 @@ function getSelectedRect(state: EditorState, tablePos: number): RectLike | null 
 }
 
 function isSupportedOverrideMark(mark: Mark): boolean {
-  return (
-    FORMAT_MARK_NAMES.has(mark.type.name) &&
-    (mark.type.name === 'override' || mark.attrs?.overridden === true)
-  );
+  if (!FORMAT_MARK_NAMES.has(mark.type.name)) {
+    return false;
+  }
+  if (mark.type.name === MARK_COMBINED_STYLE) {
+    // The legacy `override` mark and the `overridden` mark attr are gone —
+    // a combinedStyle mark carrying any boolean flag (true = user-applied,
+    // false = explicit-off/suppressed) is an override worth copying.
+    return Object.values(mark.attrs ?? {}).some(
+      (value) => typeof value === 'boolean'
+    );
+  }
+  return true;
 }
 
 function sameMark(left: Mark, right: Mark): boolean {
@@ -198,34 +180,11 @@ function deserializeMarks(
   return marks;
 }
 
-function getStyleMarksForNode(state: EditorState, node: Node): Mark[] {
-  const styleName = node.attrs?.styleName;
-  return typeof styleName === 'string' && styleName
-    ? getMarkByStyleName(styleName, state.schema)
-    : [];
-}
-
 function getEffectivePendingMarks(state: EditorState, node: Node): Mark[] {
-  const styleMarks = getStyleMarksForNode(state, node);
-  const pendingMarks = deserializeMarks(
-    state,
-    node.attrs?.[PENDING_TABLE_MARKS_ATTRIBUTE]
-  );
-
-  if (!styleMarks.length) {
-    return pendingMarks;
-  }
-
-  const marksByType = new Map(
-    styleMarks.map((mark) => [mark.type.name, mark])
-  );
-  for (const mark of pendingMarks) {
-    if (mark.type.name === 'override' || mark.attrs?.overridden === true) {
-      marksByType.set(mark.type.name, mark);
-    }
-  }
-
-  return [...marksByType.values()];
+  // Pending marks are user-formatting snapshots copied across table
+  // operations — styles never produce marks (they render via `styleName`
+  // attrs + CSS).
+  return deserializeMarks(state, node.attrs?.[PENDING_TABLE_MARKS_ATTRIBUTE]);
 }
 
 function getWholeParagraphOverrideMarks(paragraph: Node): Mark[] {
@@ -253,21 +212,7 @@ function getWholeParagraphOverrideMarks(paragraph: Node): Mark[] {
 function getParagraphOverrideAttrs(node: Node): Record<string, unknown> {
   const attrs: Record<string, unknown> = {};
 
-  for (const group of OVERRIDDEN_PARAGRAPH_ATTRS) {
-    const flag = node.attrs[group.flag];
-    const value = node.attrs[group.value];
-    if (!isOverrideFlag(flag) && !hasValue(value)) {
-      continue;
-    }
-
-    attrs[group.flag] = flag;
-    attrs[group.value] = value;
-    for (const attrName of group.attrs) {
-      attrs[attrName] = node.attrs[attrName];
-    }
-  }
-
-  for (const attrName of DIRECT_PARAGRAPH_OVERRIDE_ATTRS) {
+  for (const attrName of PARAGRAPH_OVERRIDE_ATTRS) {
     if (hasValue(node.attrs[attrName])) {
       attrs[attrName] = node.attrs[attrName];
     }
@@ -591,7 +536,7 @@ function applyOverrideCopies(tr: Transform, copies: OverrideCopy[]): Transform {
   return tr;
 }
 export function normalizeTableStyleName(styleName: string): string {
-  return styleName === 'Default' ? RESERVED_STYLE_NONE : styleName;
+  return styleName === 'Default' ? getDefaultStyleName() : styleName;
 }
 
 export function findTableAtSelection(
@@ -636,8 +581,7 @@ export function applyTableStyle(
   });
 
   const tableEnd = tablePos + table.nodeSize;
-  const style = getCustomStyleByName(normalizedStyleName);
-  const styleMarks = getMarkByStyleName(normalizedStyleName, state.schema);
+  const style = getCustomStyleByName(normalizedStyleName, state);
   tr.doc.nodesBetween(tablePos + 1, tableEnd - 1, (node, pos) => {
     if (isStylableNode(node)) {
       tr = tr.setNodeMarkup(pos, undefined, {
@@ -658,15 +602,6 @@ export function applyTableStyle(
         }
 
       );
-      const tableStyleNode = tr.doc.nodeAt(pos);
-      if (tableStyleNode && !tableStyleNode.content.size) {
-        tr = tr.setNodeMarkup(pos, undefined, {
-          ...tableStyleNode.attrs,
-          [PENDING_TABLE_MARKS_ATTRIBUTE]: styleMarks.length
-            ? serializeMarks(styleMarks)
-            : null,
-        });
-      }
     }
   });
 

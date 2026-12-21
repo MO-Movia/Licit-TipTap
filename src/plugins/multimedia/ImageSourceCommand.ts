@@ -3,17 +3,16 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Fragment, Schema} from 'prosemirror-model';
-import {EditorState, Transaction, TextSelection} from 'prosemirror-state';
-import {Transform} from 'prosemirror-transform';
-import {EditorView} from 'prosemirror-view';
-import React from 'react';
+import {Fragment, Schema} from '@tiptap/pm/model';
+import {EditorState, Transaction, TextSelection} from '@tiptap/pm/state';
+import {Transform} from '@tiptap/pm/transform';
+import {EditorView} from '@tiptap/pm/view';
 import {
   hideCursorPlaceholder,
   showCursorPlaceholder,
 } from './CursorPlaceholderPlugin';
 import { UICommand } from '../../core';
-import { createPopUp, PopUpHandle } from '../../commands';
+import { getUiHost } from '../../licit/uiHost';
 
 import type {ImageLike} from './Types';
 
@@ -70,9 +69,15 @@ export function getImageSize(
 }
 
 export class ImageSourceCommand extends UICommand {
-  _popUp?: PopUpHandle;
+  _pending = false;
 
-  getEditor(): typeof React.Component {
+  /**
+   * Runs the host prompt that collects the image input. Subclasses provide
+   * the concrete host method (URL entry, upload, ...).
+   * @param _view - The editor view, when available.
+   * @returns The prompt result, or `undefined` on cancel.
+   */
+  promptUserInput(_view?: EditorView): Promise<unknown> {
     throw new Error('Not implemented');
   }
 
@@ -84,9 +89,13 @@ export class ImageSourceCommand extends UICommand {
     state: EditorState,
     dispatch: (tr: Transform) => void,
     view: EditorView,
-    _event?: React.SyntheticEvent
+    _event?: Event
   ): Promise<unknown> => {
-    if (this._popUp) {
+    if (this._pending) {
+      return Promise.resolve(undefined);
+    }
+
+    if (!getUiHost(view?.state ?? state)) {
       return Promise.resolve(undefined);
     }
 
@@ -94,17 +103,9 @@ export class ImageSourceCommand extends UICommand {
       dispatch(showCursorPlaceholder(state));
     }
 
-    return new Promise((resolve) => {
-      const props = {runtime: view ? view['runtime'] : null};
-      this._popUp = createPopUp(this.getEditor(), props, {
-        modal: true,
-        onClose: (val) => {
-          if (this._popUp) {
-            this._popUp = undefined;
-            resolve(val);
-          }
-        },
-      });
+    this._pending = true;
+    return this.promptUserInput(view).finally(() => {
+      this._pending = false;
     });
   };
 

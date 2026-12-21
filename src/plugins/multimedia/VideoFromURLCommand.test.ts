@@ -3,8 +3,8 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Transform} from 'prosemirror-transform';
-import {VideoFromURLCommand} from './VideoFromURLCommand';
+import { Transform } from '@tiptap/pm/transform';
+import { VideoFromURLCommand } from './VideoFromURLCommand';
 
 describe('VideoFromURLCommand', () => {
   it('should noop executeCustom', () => {
@@ -25,8 +25,8 @@ describe('VideoFromURLCommand', () => {
     const command = new VideoFromURLCommand();
     expect(command.renderLabel()).toBeNull();
   });
-  it('should return VideoEditor for getEditor', () => {
+  it('should resolve undefined when no host UI is registered', async () => {
     const command = new VideoFromURLCommand();
-    expect(command.getEditor()).toBeDefined();
+    await expect(command.promptUserInput()).resolves.toBeUndefined();
   });
 });

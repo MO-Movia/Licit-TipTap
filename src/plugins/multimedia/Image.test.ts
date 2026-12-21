@@ -3,44 +3,54 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-jest.mock('./ui/Icon', () => ({
-  __esModule: true,
-  Icon: {
-    get: jest.fn(() => null),
-  },
-}));
+vi.mock('./ui/Icon', () =>
+  mockModule(() => ({
+    __esModule: true,
+    Icon: {
+      get: vi.fn(() => null),
+    },
+  }))
+);
 
-import {createEditor, doc, p} from 'jest-prosemirror';
+import { createEditor, doc, p } from '../../test-utils/prosemirrorTestEnv';
 import {
   EditorState,
   TextSelection,
   Plugin,
   PluginKey,
-  Transaction,
-} from 'prosemirror-state';
-import {MultimediaPlugin} from './index';
-import {resolveImage} from './ui/resolveImage';
+} from '@tiptap/pm/state';
+import { createMultimediaPMPlugin } from './index';
+import { resolveImage } from './ui/resolveImage';
 import * as resolveImageMod from './ui/resolveImage';
-import {ImageSourceCommand, insertImage} from './ImageSourceCommand';
-import {ImageNodeView} from './ui/ImageNodeView';
-import {Schema, Node} from 'prosemirror-model';
-import {schema} from 'prosemirror-test-builder';
+import { ImageSourceCommand } from './ImageSourceCommand';
+import { ImageNodeView } from './ui/ImageNodeView';
+import { Schema, Node } from '@tiptap/pm/model';
+import { schema } from 'prosemirror-test-builder';
 import {
   ImageUploadPlaceholderPlugin,
   uploadImageFiles,
   customEditorView,
 } from './ImageUploadPlaceholderPlugin';
-import {
-  ImageEditorState,
-  ImageEditorProps,
-  ImageURLEditor,
-} from './ui/ImageURLEditor';
-import {ImageInlineEditor} from './ui/ImageInlineEditor';
-import {EditorView} from 'prosemirror-view';
-import {ImageNodeSpec, getAttrs} from './ImageNodeSpec';
+import { EditorView } from '@tiptap/pm/view';
+import { ImageNodeSpec, getAttrs } from './ImageNodeSpec';
+import { VideoNodeSpec } from './VideoNodeSpec';
 
-import React from 'react';
-import {EditorFocused} from './ui/CustomNodeView';
+/**
+ * Builds a schema with the `image`/`video` node specs appended — mirrors
+ * the node contribution {@link MultimediaExtension} makes through the
+ * extension path.
+ */
+function multimediaSchema(base: Schema): Schema {
+  return new Schema({
+    nodes: base.spec.nodes.append({
+      video: VideoNodeSpec,
+      image: ImageNodeSpec,
+    }),
+    marks: base.spec.marks,
+  });
+}
+
+import { EditorFocused } from './ui/CustomNodeView';
 
 class TestPlugin extends Plugin {
   constructor() {
@@ -50,11 +60,11 @@ class TestPlugin extends Plugin {
   }
 }
 
-const plugin = new MultimediaPlugin();
+const plugin = createMultimediaPMPlugin();
 const editor = createEditor(doc(p('<cursor>')), {
   plugins: [plugin],
 });
-const view = editor.view as unknown as EditorView;
+const view = editor.view;
 
 const ImageArgs = {
   height: 400,
@@ -66,38 +76,31 @@ const ImageArgs = {
 const state: EditorState = EditorState.create({
   schema: schema,
   selection: editor.selection,
-  plugins: [new MultimediaPlugin()],
+  plugins: [createMultimediaPMPlugin()],
 });
 const newstate: EditorState = EditorState.create({
   schema: schema,
   selection: undefined,
-  plugins: [new MultimediaPlugin()],
+  plugins: [createMultimediaPMPlugin()],
 });
 
 const selection = TextSelection.create(view.state.doc, 0, 0);
 const tr = view.state.tr.setSelection(selection);
-view.updateState(view.state.reconfigure({plugins: [plugin, new TestPlugin()]}));
+view.updateState(
+  view.state.reconfigure({ plugins: [plugin, new TestPlugin()] })
+);
 
 view.dispatch(tr);
 const newstate1: EditorState = EditorState.create({
   schema: schema,
   selection: selection,
-  plugins: [new MultimediaPlugin()],
+  plugins: [createMultimediaPMPlugin()],
 });
-const srcevent = {
-  target: {value: 'https://www.youtube.com/embed/ru60J99ojJw'},
-} as React.ChangeEvent<HTMLInputElement>;
-
 describe('MultimediaPlugin', () => {
   it('should handle Image', () => {
     const ImgSrcCmd = new ImageSourceCommand();
 
-    ImgSrcCmd.executeWithUserInput(
-      state,
-      view.dispatch,
-      view,
-      ImageArgs
-    );
+    ImgSrcCmd.executeWithUserInput(state, view.dispatch, view, ImageArgs);
     const enabled = ImgSrcCmd.__isEnabled(state);
     const enabledWithoutSelection = ImgSrcCmd.__isEnabled(newstate);
     const enabledWithSelection = ImgSrcCmd.__isEnabled(newstate1);
@@ -112,7 +115,7 @@ describe('MultimediaPlugin', () => {
     const img = document.createElement('img');
     img.src = '1200x800';
     img.setAttribute('align', 'left');
-    const attrs = getAttrs(img) as {align?: string | null};
+    const attrs = getAttrs(img) as { align?: string | null };
     expect(attrs?.align).toBe('left');
   });
 
@@ -120,7 +123,7 @@ describe('MultimediaPlugin', () => {
     const img = document.createElement('img');
     img.src = '1200x800';
     img.style.cssFloat = 'left';
-    const attrs = getAttrs(img) as {align?: string | null};
+    const attrs = getAttrs(img) as { align?: string | null };
     expect(attrs?.align).toBe('left');
   });
 
@@ -128,7 +131,7 @@ describe('MultimediaPlugin', () => {
     const img = document.createElement('img');
     img.src = '1200x800';
     img.style.cssFloat = 'right';
-    const attrs = getAttrs(img) as {align?: string | null};
+    const attrs = getAttrs(img) as { align?: string | null };
     expect(attrs?.align).toBe('right');
   });
 
@@ -136,7 +139,7 @@ describe('MultimediaPlugin', () => {
     const img = document.createElement('img');
     img.src = '1200x800';
     img.style.display = 'block';
-    const attrs = getAttrs(img) as {align?: string | null};
+    const attrs = getAttrs(img) as { align?: string | null };
     expect(attrs?.align).toBe('block');
   });
 
@@ -174,18 +177,18 @@ describe('MultimediaPlugin', () => {
 
 describe('Image Node View', () => {
   it('should handle View', () => {
-    const MMplugin = new MultimediaPlugin();
+    const MMplugin = createMultimediaPMPlugin();
     const editor = createEditor(doc(p('<cursor>')), {
       plugins: [MMplugin],
     });
 
-    const schema = MMplugin.getEffectiveSchema(editor.schema);
+    const schema = multimediaSchema(editor.schema);
 
     const modSchema = new Schema({
       nodes: schema.spec.nodes,
     });
 
-    const effSchema = MMplugin.getEffectiveSchema(modSchema);
+    const effSchema = multimediaSchema(modSchema);
     const newNode = effSchema.node(effSchema.nodes.paragraph);
     const newruntime = {} as EditorFocused['runtime'];
     const foc = {
@@ -226,7 +229,7 @@ describe('resolveImage (img instance)', () => {
       width: 200,
     };
 
-    const isImgInsMock = jest.spyOn(resolveImageMod, 'isImgInstance');
+    const isImgInsMock = vi.spyOn(resolveImageMod, 'isImgInstance');
     isImgInsMock.mockReturnValue(true);
     globalThis.document.createElement = (function (create) {
       return function (...args) {
@@ -234,7 +237,7 @@ describe('resolveImage (img instance)', () => {
 
         if (element.tagName === 'IMG') {
           setTimeout(() => {
-            element.onload(new Event('load'));
+            element.dispatchEvent(new Event('load'));
           }, 100);
         }
         return element as HTMLElement;
@@ -247,42 +250,6 @@ describe('resolveImage (img instance)', () => {
 });
 
 describe('ImageEditor', () => {
-  const attrs = {
-    id: '',
-    align: null,
-    alt: '',
-    crop: null,
-    height: 200,
-    rotate: null,
-    src: 'https://images.pexels.com/photos/132472/pexels-photo-132472.jpeg?auto=compress&cs=tinysrgb&dpr=1&w=200&h=400',
-
-    title: '',
-    width: 400,
-  };
-  const ImgState: ImageEditorState = {
-    id: attrs.id,
-    src: attrs.src,
-    width: attrs.width,
-    height: attrs.height,
-    validValue: {},
-  };
-  const properties: ImageEditorProps = {
-    initialValue: {},
-    close: (_val?) => undefined,
-  };
-  const newState = state.apply(
-    insertImage(state.tr, schema, ImgState.src) as Transaction
-  );
-  const ImgeditorIns = new ImageURLEditor(properties, newState);
-  ImgeditorIns._didSrcChange();
-
-  it('should change on src Change Event', () => {
-    expect(() => ImgeditorIns._onSrcChange(srcevent)).not.toThrow();
-  });
-  it('should check on src Change Event', () => {
-    expect(() => ImgeditorIns._didSrcChange()).not.toThrow();
-  });
-
   it('should handle image placeholder plugin (case 2)', () => {
     const plugin = new ImageUploadPlaceholderPlugin();
     const editor = createEditor(doc(p('<cursor>')), {
@@ -297,28 +264,18 @@ describe('ImageEditor', () => {
     expect(state.plugins).toContain(plugin);
   });
 
-  it('Image Inline Editor', () => {
-    const props = {
-      onSelect: (_val: 'RIGHT') => undefined,
-      value: {align: 'RIGHT'},
-    };
-    const ImgInlinEdtr = new ImageInlineEditor(props);
-    const x = ImgInlinEdtr.render();
-    expect(x).toBeDefined();
-  });
-
   it('should upload image files readonly and disabled true and runtime.canuploadimage true', () => {
     const state: EditorState = EditorState.create({
       schema: schema,
       selection: editor.selection,
-      plugins: [new MultimediaPlugin()],
+      plugins: [createMultimediaPMPlugin()],
     });
     const view1 = new EditorView(document.querySelector('#editor'), {
       state,
     });
     const cusEdtView = {
       ...view1,
-      runtime: {canUploadImage: () => true},
+      runtime: { canUploadImage: () => true },
       readOnly: false,
       disabled: false,
     };
@@ -326,14 +283,14 @@ describe('ImageEditor', () => {
 
     const filex: File = new File([], 'NEW FILE');
 
-    expect(uploadImageFiles(view, [filex], {x: 1, y: 2})).toBeDefined();
+    expect(uploadImageFiles(view, [filex], { x: 1, y: 2 })).toBeDefined();
   });
 
   it('should upload image files readonly and disabled true and runtime.canuploadimage true (case 2)', () => {
     const state: EditorState = EditorState.create({
       schema: schema,
       selection: editor.selection,
-      plugins: [new MultimediaPlugin()],
+      plugins: [createMultimediaPMPlugin()],
     });
     const view1 = new EditorView(document.querySelector('#editor'), {
       state,
@@ -347,7 +304,7 @@ describe('ImageEditor', () => {
     const view: customEditorView = cusEdtView as customEditorView;
     const filex: File = new File([], 'NEW FILE');
 
-    expect(uploadImageFiles(view, [filex], {x: 1, y: 2})).toBeDefined();
+    expect(uploadImageFiles(view, [filex], { x: 1, y: 2 })).toBeDefined();
   });
 });
 
@@ -385,18 +342,18 @@ describe('resolveImage (group 2)', () => {
 
 describe('Image Node View (group 2)', () => {
   it('should change attrs', () => {
-    const MMplugin = new MultimediaPlugin();
+    const MMplugin = createMultimediaPMPlugin();
     const editor = createEditor(doc(p('<cursor>')), {
       plugins: [MMplugin],
     });
 
-    const schema = MMplugin.getEffectiveSchema(editor.schema);
+    const schema = multimediaSchema(editor.schema);
 
     const modSchema = new Schema({
       nodes: schema.spec.nodes,
     });
 
-    const effSchema = MMplugin.getEffectiveSchema(modSchema);
+    const effSchema = multimediaSchema(modSchema);
     const newNode = effSchema.node(effSchema.nodes.paragraph, {
       active: true,
       crop: false,
@@ -406,7 +363,7 @@ describe('Image Node View (group 2)', () => {
     const dom = document.createElement('div');
     document.body.appendChild(dom);
     const view = new EditorView(
-      {mount: dom},
+      { mount: dom },
       {
         state: state,
       }
@@ -415,7 +372,7 @@ describe('Image Node View (group 2)', () => {
     const newState = EditorState.create({
       doc: schema.nodeFromJSON({
         type: 'doc',
-        attrs: {layout: null, padding: null, width: null, counterFlags: null},
+        attrs: { layout: null, padding: null, width: null, counterFlags: null },
         content: [
           {
             type: 'paragraph',
@@ -447,12 +404,12 @@ describe('Image Node View (group 2)', () => {
           },
         ],
       }),
-      plugins: [new MultimediaPlugin()],
+      plugins: [createMultimediaPMPlugin()],
     });
 
     view.updateState(newState);
 
-    const spyresolveImage = jest.spyOn(resolveImageMod, 'resolveImage');
+    const spyresolveImage = vi.spyOn(resolveImageMod, 'resolveImage');
     spyresolveImage.mockResolvedValue({
       complete: true,
       height: 200,
@@ -462,28 +419,30 @@ describe('Image Node View (group 2)', () => {
       width: 150,
     });
 
-    jest.mock('./ui/ImageNodeView', () => ({
-      myFunction: jest.fn().mockReturnValue(true),
-    }));
+    vi.doMock('./ui/ImageNodeView', () =>
+      mockModule(() => ({
+        myFunction: vi.fn().mockReturnValue(true),
+      }))
+    );
     const foc = {
       focused: true,
       readOnly: false,
       // Image Proxy
       canProxyImageSrc: (_src: string) => true,
-      getProxyImageSrc: jest
+      getProxyImageSrc: vi
         .fn()
         .mockReturnValue(Promise.resolve('http:image.png')),
 
       // Image Upload
       canUploadImage: () => true,
-      uploadImage: jest.fn().mockResolvedValue({
+      uploadImage: vi.fn().mockResolvedValue({
         height: 200,
         id: 'Test-1',
         src: '',
         width: 150,
       }),
     };
-    const editFoc = {...editor.view, ...foc} as unknown as EditorFocused;
+    const editFoc = { ...editor.view, ...foc } as unknown as EditorFocused;
     const ImageNdView = new ImageNodeView(newNode, editFoc, () => 10, []);
     expect(ImageNdView).toBeTruthy();
   });

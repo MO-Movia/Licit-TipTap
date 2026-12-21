@@ -4,10 +4,10 @@
  */
 
 import { HeadingCommand } from './HeadingCommand';
-import { EditorState } from 'prosemirror-state';
+import { EditorState } from '@tiptap/pm/state';
 import { MARK_FONT_TYPE } from './MarkNames';
-import { Transform } from 'prosemirror-transform';
-import { Schema } from 'prosemirror-model';
+import { Transform } from '@tiptap/pm/transform';
+import { Schema } from '@tiptap/pm/model';
 import { schema } from 'prosemirror-test-builder';
 import * as toggleHeading from './toggleHeading';
 describe('HeadingCommand', () => {
@@ -76,9 +76,9 @@ describe('HeadingCommand', () => {
         },
       },
     } as unknown as EditorState;
-    jest
-      .spyOn(toggleHeading, 'toggleHeading')
-      .mockReturnValue({ docChanged: false } as unknown as Transform);
+    vi.spyOn(toggleHeading, 'toggleHeading').mockReturnValue({
+      docChanged: false,
+    } as unknown as Transform);
     const test = plugin.execute(state);
     expect(test).toBeFalsy();
   });
@@ -88,11 +88,6 @@ describe('HeadingCommand', () => {
   });
 
   it('should execute custom', () => {
-    expect(
-      command.executeCustom(
-        null,
-        null,
-      )
-    ).toBeNull();
+    expect(command.executeCustom(null, null)).toBeNull();
   });
 });

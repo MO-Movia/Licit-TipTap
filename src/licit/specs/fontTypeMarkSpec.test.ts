@@ -1,24 +1,34 @@
 /**
  * @license MIT
- * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
+ * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Mark, ParseRule} from 'prosemirror-model';
-import FontTypeMarkSpec, {FONT_TYPE_NAMES} from './fontTypeMarkSpec';
+import type { Mark, ParseRule, DOMOutputSpec } from '@tiptap/pm/model';
+import type { Attributes } from '@tiptap/core';
+import FontTypeMark, {
+  FONT_TYPE_NAMES,
+  FontTypeMarkSpec,
+} from './fontTypeMarkSpec';
+import { MARK_FONT_TYPE } from '../../commands/MarkNames';
 
 interface FontAttrs {
   name: string;
-  overridden: boolean;
 }
 
-describe('FontTypeMarkSpec', () => {
-  describe('parseDOM', () => {
+const parseRules =
+  FontTypeMark.config.parseHTML?.call(FontTypeMark.config) ?? [];
+const renderHTML = (mark: Mark): DOMOutputSpec =>
+  FontTypeMark.config.renderHTML?.call(FontTypeMark.config, {
+    mark,
+    HTMLAttributes: {},
+  }) as DOMOutputSpec;
+
+describe('FontTypeMark', () => {
+  describe('parseHTML', () => {
     function getFontRule(): ParseRule {
-      const rule = FontTypeMarkSpec.parseDOM?.find(
-        (r) => r.tag === 'span[style*=font-family]'
-      );
-      if (!rule) throw new Error('parseDOM rule for font-family not found');
-      return rule;
+      const rule = parseRules.find((r) => r.tag === 'span[style*=font-family]');
+      if (!rule) throw new Error('parseHTML rule for font-family not found');
+      return rule as ParseRule;
     }
 
     it('should return Arial as default when both font and parent font are empty', () => {
@@ -30,7 +40,6 @@ describe('FontTypeMarkSpec', () => {
 
       expect(result).toEqual({
         name: 'Arial',
-        overridden: false,
       });
     });
 
@@ -44,7 +53,6 @@ describe('FontTypeMarkSpec', () => {
 
       expect(result).toEqual({
         name: 'Times New Roman',
-        overridden: false,
       });
     });
 
@@ -60,15 +68,13 @@ describe('FontTypeMarkSpec', () => {
 
       expect(result).toEqual({
         name: 'Verdana',
-        overridden: false,
       });
     });
 
-    it('should mark overridden true when element and parent fonts are different and parent overridden is true', () => {
+    it('should prefer the element font when element and parent fonts differ', () => {
       const rule = getFontRule();
       const parentEl = document.createElement('span');
       parentEl.style.fontFamily = '"Courier New"';
-      parentEl.setAttribute('overridden', 'true');
 
       const spanEl = document.createElement('span');
       spanEl.style.fontFamily = '"Arial"';
@@ -79,7 +85,6 @@ describe('FontTypeMarkSpec', () => {
 
       expect(result).toEqual({
         name: 'Arial',
-        overridden: true,
       });
     });
 
@@ -95,27 +100,21 @@ describe('FontTypeMarkSpec', () => {
     });
   });
 
-  describe('toDOM', () => {
+  describe('renderHTML', () => {
     it('should return correct DOM structure when name is provided', () => {
-      const mark = {attrs: {name: 'Tahoma'}} as unknown as Mark;
-      if (!FontTypeMarkSpec.toDOM) {
-        throw new Error('SubMarkSpec.toDOM is not defined');
-      }
-      expect(FontTypeMarkSpec.toDOM(mark, false)).toEqual([
+      const mark = { attrs: { name: 'Tahoma' } } as unknown as Mark;
+      expect(renderHTML(mark)).toEqual([
         'span',
-        {style: 'font-family: Tahoma'},
+        { style: 'font-family: Tahoma' },
         0,
       ]);
     });
 
     it('should return correct DOM structure when name is empty', () => {
-      const mark = {attrs: {name: ''}} as unknown as Mark;
-      if (!FontTypeMarkSpec.toDOM) {
-        throw new Error('SubMarkSpec.toDOM is not defined');
-      }
-      expect(FontTypeMarkSpec.toDOM(mark, false)).toEqual([
+      const mark = { attrs: { name: '' } } as unknown as Mark;
+      expect(renderHTML(mark)).toEqual([
         'span',
-        {style: ''},
+        { style: '' },
         0,
       ]);
     });
@@ -126,6 +125,30 @@ describe('FontTypeMarkSpec', () => {
       expect(FONT_TYPE_NAMES).toContain('Arial');
       expect(FONT_TYPE_NAMES).toContain('Times New Roman');
       expect(FONT_TYPE_NAMES).toContain('Verdana');
+    });
+  });
+
+  describe('extension config', () => {
+    it('is registered under the mark-font-type mark name', () => {
+      expect(FontTypeMark.name).toBe(MARK_FONT_TYPE);
+      expect(FontTypeMark.config.group).toBe('inline');
+    });
+
+    it('declares the name attribute default', () => {
+      const attrs = FontTypeMark.config.addAttributes?.call(
+        FontTypeMark.config
+      ) as Attributes;
+      expect(attrs?.name?.default).toBe('Arial');
+    });
+  });
+
+  describe('FontTypeMarkSpec (raw ProseMirror spec)', () => {
+    it('exposes the same parse rule and serializer for OrderedMap consumers', () => {
+      expect(FontTypeMarkSpec.parseDOM?.[0]?.tag).toBe(
+        'span[style*=font-family]'
+      );
+      const mark = { attrs: { name: 'Tahoma' } } as unknown as Mark;
+      expect(FontTypeMarkSpec.toDOM?.(mark, false)).toEqual(renderHTML(mark));
     });
   });
 });

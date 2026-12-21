@@ -3,40 +3,44 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
-import { ContentNodeWithPos  } from 'prosemirror-utils';
+import { EditorState } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { ContentNodeWithPos } from 'prosemirror-utils';
 import { ListToggleCommand, hasImageNode } from './listToggleCommand';
 import { toggleList, isNodeSelectionForNodeType } from '../../commands';
 
-import { Editor } from '@tiptap/react';
+import { Editor } from '@tiptap/core';
 import { UICommand } from '../../core';
 
-jest.mock('../../commands', () => ({
-  toggleList: jest.fn(),
-  isNodeSelectionForNodeType: jest.fn(),
-  noop: jest.fn(),
-  ORDERED_LIST: 'ordered_list',
-  BULLET_LIST: 'bullet_list',
-  IMAGE: 'image',
-  editor: {} as Editor,
-}));
+import type { Mock } from 'vitest';
+vi.mock('../../commands', () =>
+  mockModule(() => ({
+    toggleList: vi.fn(),
+    isNodeSelectionForNodeType: vi.fn(),
+    noop: vi.fn(),
+    ORDERED_LIST: 'ordered_list',
+    BULLET_LIST: 'bullet_list',
+    IMAGE: 'image',
+    editor: {} as Editor,
+  }))
+);
 
-jest.mock('prosemirror-utils', () => {
-  const actual = jest.requireActual<typeof import('prosemirror-utils')>('prosemirror-utils');
+vi.mock('prosemirror-utils', () =>
+  mockModule(async () => {
+    const actual = await vi.importActual('prosemirror-utils');
 
-  return {
-    ...actual,
-    findParentNodeOfType: jest
-      .fn()
-      .mockImplementation(() => jest.fn().mockReturnValue(true)),
-  };
-});
-
+    return {
+      ...actual,
+      findParentNodeOfType: vi
+        .fn()
+        .mockImplementation(() => vi.fn().mockReturnValue(true)),
+    };
+  })
+);
 
 describe('ListToggleCommand', () => {
   let command: ListToggleCommand;
-  const mockDispatch = jest.fn();
+  const mockDispatch = vi.fn();
   const mockState = {
     schema: {
       nodes: {
@@ -47,12 +51,12 @@ describe('ListToggleCommand', () => {
     },
     selection: {},
     tr: {
-      setSelection: jest.fn().mockReturnThis(),
+      setSelection: vi.fn().mockReturnThis(),
     },
   } as unknown as EditorState;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     command = new ListToggleCommand(true, 'ordered');
   });
 
@@ -62,14 +66,12 @@ describe('ListToggleCommand', () => {
 
   describe('isActive', () => {
     it('should return true if the ordered list is active', () => {
-      jest
-        .spyOn(command, '_findList')
-        .mockReturnValue({} as ContentNodeWithPos);
+      vi.spyOn(command, '_findList').mockReturnValue({} as ContentNodeWithPos);
       expect(command.isActive(mockState)).toBe(true);
     });
 
     it('should return false if the ordered list is not active', () => {
-      jest.spyOn(command, '_findList').mockReturnValue(undefined);
+      vi.spyOn(command, '_findList').mockReturnValue(undefined);
       expect(command.isActive(mockState)).toBe(false);
     });
 
@@ -88,20 +90,20 @@ describe('ListToggleCommand', () => {
 
   describe('isEnabled', () => {
     it('should return false if an image node is selected', () => {
-      jest.spyOn(command, 'getEditor').mockReturnValue(null);
-      (isNodeSelectionForNodeType as jest.Mock).mockReturnValue(true);
+      vi.spyOn(command, 'getEditor').mockReturnValue(null);
+      (isNodeSelectionForNodeType as Mock).mockReturnValue(true);
       expect(command.isEnabled(mockState)).toBe(false);
     });
 
     it('should return true if no image node is selected', () => {
-      (isNodeSelectionForNodeType as jest.Mock).mockReturnValue(false);
+      (isNodeSelectionForNodeType as Mock).mockReturnValue(false);
       expect(command.isEnabled(mockState)).toBe(true);
     });
   });
 
   describe('execute', () => {
     it('should call toggleList and dispatch when docChanged is true', () => {
-      (toggleList as jest.Mock).mockReturnValue({ docChanged: true });
+      (toggleList as Mock).mockReturnValue({ docChanged: true });
       const result = command.execute(mockState, mockDispatch);
 
       expect(mockState.tr.setSelection).toHaveBeenCalledWith(
@@ -119,7 +121,7 @@ describe('ListToggleCommand', () => {
 
     it('should not call dispatch when docChanged is false', () => {
       command = new ListToggleCommand(false, 'bullet_list');
-      (toggleList as jest.Mock).mockReturnValue({ docChanged: false });
+      (toggleList as Mock).mockReturnValue({ docChanged: false });
       const result = command.execute(mockState, mockDispatch);
 
       expect(mockState.tr.setSelection).toHaveBeenCalledWith(
@@ -132,7 +134,7 @@ describe('ListToggleCommand', () => {
 
     it('should return tr if nodeType is empty', () => {
       const mocktr = {
-        setSelection: jest.fn().mockReturnThis(),
+        setSelection: vi.fn().mockReturnThis(),
       };
       const dummyState = {
         schema: {
@@ -142,7 +144,7 @@ describe('ListToggleCommand', () => {
         tr: mocktr,
       } as unknown as EditorState;
 
-      (toggleList as jest.Mock).mockReturnValue({ docChanged: false });
+      (toggleList as Mock).mockReturnValue({ docChanged: false });
 
       command.execute(dummyState, mockDispatch);
 
@@ -152,13 +154,13 @@ describe('ListToggleCommand', () => {
 
   describe('hasImageNode', () => {
     it('should return true if the selection is an image node', () => {
-      (isNodeSelectionForNodeType as jest.Mock).mockReturnValue(true);
+      (isNodeSelectionForNodeType as Mock).mockReturnValue(true);
       const result = hasImageNode(mockState);
       expect(result).toBe(true);
     });
 
     it('should return false if the selection is not an image node', () => {
-      (isNodeSelectionForNodeType as jest.Mock).mockReturnValue(false);
+      (isNodeSelectionForNodeType as Mock).mockReturnValue(false);
       const result = hasImageNode(mockState);
       expect(result).toBe(false);
     });

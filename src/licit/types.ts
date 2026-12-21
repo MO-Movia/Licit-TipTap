@@ -3,9 +3,9 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
-import { UICommand } from '../core';
+import { EditorState } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import type { EditorUiHost } from './uiHost';
 
 export type NodeSpec = {
   attrs?: Record<string, unknown>;
@@ -50,14 +50,6 @@ export type ImageLike = {
   width: number;
 };
 
-export type ToolbarMenuConfig = {
-  menuPosition: number;
-  key: string;
-  menuCommand: UICommand;
-  isPlugin?: boolean;
-  group: string;
-
-}
 export type RecentColor = {
   id: number,
   color: string
@@ -71,4 +63,19 @@ export type EditorRuntime = {
   // Image Upload
   canUploadImage?: () => boolean;
   uploadImage?: (obj: Blob) => Promise<{ src: string }>;
+
+  // Video
+  canUploadVideo?: () => boolean;
+  uploadVideo?: (obj: Blob) => Promise<{ src: string }>;
+  getVideoSrc?: (id: string) => Promise<string>;
+
+  // Document
+  fetchCompleteDoc?: () => unknown;
+
+  // Navigation
+  goToInnerLinkSection?: (selectionId: unknown) => void;
+
+  // Host-provided UI surfaces — see {@link EditorUiHost}. Absent surfaces
+  // are no-ops, which is what keeps the editor headless.
+  ui?: EditorUiHost;
 };

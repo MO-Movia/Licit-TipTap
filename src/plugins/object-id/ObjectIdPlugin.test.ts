@@ -1,1384 +1,674 @@
 /**
  * @license MIT
- * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
+ * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { ObjectIdPlugin, validateAttr } from './ObjectIdPlugin';
-import { createEditor, doc, p, schema } from 'jest-prosemirror';
-import { EditorView } from 'prosemirror-view';
-import { EditorState, Transaction, TextSelection } from 'prosemirror-state';
-import { Node, ResolvedPos, Schema, Slice } from 'prosemirror-model';
+import { Fragment, Node as PMNode, Schema, Slice } from '@tiptap/pm/model';
+import { EditorState, Plugin, TextSelection } from '@tiptap/pm/state';
+import type { Transaction } from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
+import {
+  getDeletedObjectIds,
+  getObjectId,
+  isDirty,
+  ObjectIdExtension,
+  objectIdPluginKey,
+  validateAttr,
+} from './index';
+import type { IdGenerator, ObjectIdExtensionOptions } from './index';
 
-describe('Object ID plugin', () => {
-  it('should return effective schema', () => {
-    const effectiveSchema = new ObjectIdPlugin().getEffectiveSchema(schema);
-    expect(effectiveSchema).toHaveProperty('marks');
+const objectIdAttrs = {
+  objectId: { default: null },
+  objectMetaData: { default: null },
+  dirty: { default: null },
+  selectionId: { default: null },
+};
+
+// Test schema that mirrors what `addGlobalAttributes` produces: every
+// non-text node type carries the object-identity attributes, and the
+// doc node additionally carries `deletedObjectIds`.
+const testSchema = new Schema({
+  nodes: {
+    doc: {
+      content: 'block+',
+      attrs: { ...objectIdAttrs, deletedObjectIds: { default: [] } },
+    },
+    paragraph: {
+      content: 'text*',
+      group: 'block',
+      attrs: objectIdAttrs,
+      toDOM: () => ['p', 0],
+    },
+    section: {
+      content: 'block+',
+      group: 'block',
+      attrs: { objectId: { default: null } },
+      toDOM: () => ['section', 0],
+    },
+    text: { group: 'inline' },
+  },
+});
+
+/**
+ * Produces sequential ids so minted ids are distinguishable in tests.
+ */
+function idSequence(prefix = 'gen'): IdGenerator {
+  let n = 0;
+  return () => `${prefix}-${++n}`;
+}
+
+/**
+ * Extracts the ProseMirror plugin the extension registers, so tests can
+ * drive it through a plain `EditorState`/`EditorView`.
+ */
+function getPmPlugin(idGenerator: IdGenerator = idSequence()): Plugin {
+  const addPmPlugins = ObjectIdExtension.config
+    .addProseMirrorPlugins as (this: {
+    options: ObjectIdExtensionOptions;
+  }) => Plugin[];
+  return addPmPlugins.call({ options: { idGenerator } })[0] as Plugin;
+}
+
+function para(
+  text: string,
+  objectId: string | null = null,
+  objectMetaData: unknown = null
+): PMNode {
+  return testSchema.nodes.paragraph.create(
+    { objectId, objectMetaData },
+    text ? testSchema.text(text) : undefined
+  );
+}
+
+function section(objectId: string, ...children: PMNode[]): PMNode {
+  return testSchema.nodes.section.create({ objectId }, children);
+}
+
+function sliceOf(...nodes: PMNode[]): Slice {
+  return new Slice(Fragment.fromArray(nodes), 0, 0);
+}
+
+function paraIds(view: EditorView): (string | null)[] {
+  const ids: (string | null)[] = [];
+  view.state.doc.forEach((node) => {
+    ids.push((node.attrs.objectId as string) ?? null);
+  });
+  return ids;
+}
+
+function createMockNode(attrs: Record<string, unknown>): PMNode {
+  return { attrs } as unknown as PMNode;
+}
+
+// `PluginKey.key` exists at runtime (getState reads `state[this.key]`)
+// but is not part of the declared type surface.
+const pluginKeyName = (objectIdPluginKey as unknown as { key: string }).key;
+
+describe('validateAttr', () => {
+  it('accepts null, undefined, strings and numbers', () => {
+    expect(validateAttr(null)).toBe(true);
+    expect(validateAttr(undefined)).toBe(true);
+    expect(validateAttr('null')).toBe(true);
+    expect(validateAttr(0)).toBe(true);
   });
 
-  it('should handle object id plugin new attribute', () => {
-    const editor = createEditor(doc('<cursor>', p('Hello')), {
-      plugins: [new ObjectIdPlugin()],
-    });
-    const content = editor.insertText('World').press('Enter');
+  it('rejects objects and arrays', () => {
+    expect(validateAttr(['script', 'badstuff'])).toBe(false);
+    expect(validateAttr({})).toBe(false);
+  });
+});
 
-    expect(content.state.doc.attrs).toHaveProperty('objectId');
+describe('objectIdPluginKey', () => {
+  it('has the correct name', () => {
+    expect(pluginKeyName).toBe('objectId$');
+  });
+});
+
+describe('getObjectId', () => {
+  it('returns string objectId when set', () => {
+    expect(getObjectId(createMockNode({ objectId: 'obj-1' }))).toBe('obj-1');
   });
 
-  it('should handle createNewId', () => {
-    const dummyNode = {
-      type: { name: 'citationnote' },
-    } as unknown as Node;
-    const objid = '{}';
-    const objids = [];
-    const dummyView = { lastKeyCode: 13 } as unknown as EditorView;
-    const mockprevState = { selection: { from: 4 } } as unknown as EditorState;
-    const mocknextState = { selection: { from: 6 } } as unknown as EditorState;
-    const plugin = new ObjectIdPlugin();
+  it('returns null when objectId is null or undefined', () => {
+    expect(getObjectId(createMockNode({ objectId: null }))).toBeNull();
+    expect(getObjectId(createMockNode({}))).toBeNull();
+  });
+
+  it('returns null when objectId is not a string', () => {
+    expect(getObjectId(createMockNode({ objectId: 123 }))).toBeNull();
+  });
+});
+
+describe('isDirty', () => {
+  it('returns true when dirty is true', () => {
+    expect(isDirty(createMockNode({ dirty: true }))).toBe(true);
+  });
+
+  it('returns false when dirty is falsy or unset', () => {
+    expect(isDirty(createMockNode({ dirty: false }))).toBe(false);
+    expect(isDirty(createMockNode({}))).toBe(false);
+  });
+});
+
+describe('getDeletedObjectIds', () => {
+  it('returns array when deletedObjectIds is set', () => {
     expect(
-      plugin.createNewId(
-        dummyNode,
-        objid,
-        objids,
-        dummyView,
-        mockprevState,
-        mocknextState,
-        3
-      )
-    ).toBeFalsy();
+      getDeletedObjectIds(createMockNode({ deletedObjectIds: ['id-1'] }))
+    ).toEqual(['id-1']);
   });
 
-  it('should handle createNewId when this.isNewParagraph(prevState, nextState, pos, view is true', () => {
-    const dummyNode = {
-      type: { name: 'citationnote' },
-    } as unknown as Node;
-    const objid = '{}';
-    const objids = [];
-    const dummyView = { lastKeyCode: 13 } as unknown as EditorView;
-    const mockprevState = { selection: { from: 4 } } as unknown as EditorState;
-    const mocknextState = { selection: { from: 6 } } as unknown as EditorState;
-    const plugin = new ObjectIdPlugin();
-    jest.spyOn(plugin, 'isNewParagraph').mockReturnValue(true);
+  it('returns empty array otherwise', () => {
+    expect(getDeletedObjectIds(createMockNode({}))).toEqual([]);
     expect(
-      plugin.createNewId(
-        dummyNode,
-        objid,
-        objids,
-        dummyView,
-        mockprevState,
-        mocknextState,
-        3
-      )
-    ).toBeTruthy();
+      getDeletedObjectIds(createMockNode({ deletedObjectIds: 'nope' }))
+    ).toEqual([]);
+  });
+});
+
+describe('ObjectIdExtension', () => {
+  it('has the correct name and type', () => {
+    expect(ObjectIdExtension.name).toBe('objectId');
+    expect(ObjectIdExtension.type).toBe('extension');
   });
 
-  it('should handle createNewId when isCut is true', () => {
-    const dummyNode = {
-      type: { name: 'paragraph' },
-      attrs: { objectId: '123' },
-    } as unknown as Node;
-    const objid = '123';
-    const objids = [];
-    const dummyView = { lastKeyCode: 13 } as unknown as EditorView;
-    const mockprevState = { selection: { from: 4 } } as unknown as EditorState;
-    const mocknextState = { selection: { from: 6 } } as unknown as EditorState;
-    const plugin = new ObjectIdPlugin();
-    plugin.isCut = true;
-    jest.spyOn(plugin, 'getState').mockReturnValue({
-      cutObjectIds: [
-        {
-          objectId: '123',
-          objectMetaData: null,
-          selectionId: 'selectionId123',
-        },
-      ],
-    });
-    expect(
-      plugin.createNewId(
-        dummyNode,
-        objid,
-        objids,
-        dummyView,
-        mockprevState,
-        mocknextState,
-        0
-      )
-    ).toBe(true);
-  });
-
-  it('should handle getObjectMetaDataFromCutObj when isCut is true', () => {
-    const plugin = new ObjectIdPlugin();
-    plugin.isCut = true;
-    const cutObjectIds = [
-      {
-        objectId: '123',
-        objectMetaData: {
-          lastEditedBy: 'qauser',
-          creationDate: '2025-02-18T06:10:22.429+00:00',
-          lastEditedOn: '2025-02-18T06:11:55.000+00:00',
-          capco: { system: 'US', joint: false },
-          name: '9c 2f 8107 F 4b 7 403e A 0ae 2b 55e 79885ff',
-        } as Record<string, unknown>,
-        selectionId: 'selectionId123'
-      },
-      { objectId: 'abc', objectMetaData: null, selectionId: 'selectionId123' },
-
-    ];
-    const result = plugin.getObjectMetaDataFromCutObj('123', cutObjectIds);
-    expect(result).toEqual({
-      lastEditedBy: 'qauser',
-      creationDate: '2025-02-18T06:10:22.429+00:00',
-      lastEditedOn: '2025-02-18T06:11:55.000+00:00',
-      capco: { system: 'US', joint: false },
-      name: '9c 2f 8107 F 4b 7 403e A 0ae 2b 55e 79885ff',
-    });
-  });
-
-  it('SHOULD HANDLE keydown', () => {
-    const plugin = new ObjectIdPlugin();
-    const boundkeydown = plugin?.props?.handleDOMEvents?.keydown?.bind(plugin);
-    const dummyView = { lastKeyCode: 13 } as unknown as EditorView;
-    expect(boundkeydown(dummyView, {})).toBeFalsy();
-  });
-
-  it('SHOULD HANDLE paste with cutObjectIds.length 1', () => {
-    const plugin = new ObjectIdPlugin();
-    const mockschema = new Schema({
-      nodes: {
-        doc: {
-          content: 'paragraph+',
-        },
-        paragraph: {
-          content: 'text*',
-          attrs: {
-            styleName: { default: 'test' },
-          },
-          toDOM() {
-            return ['p', 0];
-          },
-        },
-        heading: {
-          attrs: { level: { default: 1 }, styleName: { default: '' } },
-          content: 'inline*',
-          marks: '',
-          toDOM(node) {
-            return [
-              'h' + node.attrs.level,
-              { 'data-style-name': node.attrs.styleName },
-              0,
-            ];
-          },
-        },
-        text: {
-          group: 'inline',
-        },
-      },
-    });
-
-    const mockdoc = mockschema.nodeFromJSON({
-      type: 'doc',
-      content: [
-        {
-          type: 'heading',
-          attrs: { level: 1, styleName: 'test' },
-          content: [
-            {
-              type: 'text',
-              text: 'Hello, ProseMirror!',
-            },
-          ],
-        },
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'text',
-              text: 'This is a mock dummy document.',
-              attrs: { styleName: 'test' },
-            },
-          ],
-        },
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'text',
-              text: 'It demonstrates the structure of a ProseMirror document.',
-            },
-          ],
-        },
-      ],
-    });
-    mockdoc.nodeAt = () => {
-      return {} as unknown as Node;
+  it('addOptions returns a default idGenerator', () => {
+    const opts = ObjectIdExtension.config.addOptions?.call({}) as {
+      idGenerator: () => string;
     };
-    const mockselection = {
-      $from: {
-        before: (x: number) => {
-          return x - 1;
-        },
-      },
-      $to: {
-        after: (x: number) => {
-          return x + 1;
-        },
-      },
-    };
-    const tr = {
-      doc: mockdoc,
-      setNodeMarkup: jest.fn(() => tr),
-      setMeta: jest.fn(() => tr),
-      selection: mockselection,
-    } as unknown as Transaction;
-
-    const mockeditorstate = {
-      schema: mockschema,
-      doc: mockdoc,
-      selection: mockselection,
-      tr: tr,
-    };
-    const editorview = {
-      state: mockeditorstate,
-      dispatch: jest.fn(),
-    };
-    jest.spyOn(plugin, 'getState').mockReturnValue({
-      cutObjectIds: [
-        {
-          objectId: '123',
-          objectMetaData: {
-            lastEditedBy: 'qauser',
-            creationDate: '2025-02-18T06:10:22.429+00:00',
-            lastEditedOn: '2025-02-18T06:11:55.000+00:00',
-            capco: { system: 'US', joint: false },
-            name: '9c 2f 8107 F 4b 7 403e A 0ae 2b 55e 79885ff',
-          },
-          selectionId: 'selectionId123',
-        },
-      ],
-    });
-    const boundHandlePaste = plugin?.props?.handlePaste?.bind(plugin);
-    expect(
-      boundHandlePaste(
-        editorview,
-        {},
-        {
-          content: {
-            childCount: 2,
-            content: [
-              {
-                attrs: {
-                  objectId: '123',
-                  objectMetaData: {
-                    lastEditedBy: 'qauser',
-                    creationDate: '2025-02-18T06:10:22.429+00:00',
-                    lastEditedOn: '2025-02-18T06:11:55.000+00:00',
-                    capco: { system: 'US', joint: false },
-                    name: '9c 2f 8107 F 4b 7 403e A 0ae 2b 55e 79885ff',
-                  },
-                  dirty: true,
-                },
-              },
-            ],
-          },
-        }
-      )
-    ).toBeFalsy();
+    expect(typeof opts.idGenerator).toBe('function');
+    expect(typeof opts.idGenerator()).toBe('string');
   });
 
-  it('SHOULD HANDLE paste1', () => {
-    const plugin = new ObjectIdPlugin();
-    jest.spyOn(plugin, 'getState').mockReturnValue({
-      cutObjectIds: [
-        {
-          objectId: '123',
-          objectMetaData: {
-            lastEditedBy: 'qauser',
-            creationDate: '2025-02-18T06:10:22.429+00:00',
-            lastEditedOn: '2025-02-18T06:11:55.000+00:00',
-            capco: { system: 'US', joint: false },
-            name: '9c 2f 8107 F 4b 7 403e A 0ae 2b 55e 79885ff',
-          },
-          selectionId: 'selectionId123',
-        },
-        {
-          objectId: 'abc',
-          objectMetaData: null,
-          selectionId: 'selectionId124',
-        },
-      ],
-    });
-    const mockschema = new Schema({
-      nodes: {
-        doc: {
-          content: 'paragraph+',
-        },
-        paragraph: {
-          content: 'text*',
-          attrs: {
-            styleName: { default: 'test' },
-          },
-          toDOM() {
-            return ['p', 0];
-          },
-        },
-        heading: {
-          attrs: { level: { default: 1 }, styleName: { default: '' } },
-          content: 'inline*',
-          marks: '',
-          toDOM(node) {
-            return [
-              'h' + node.attrs.level,
-              { 'data-style-name': node.attrs.styleName },
-              0,
-            ];
-          },
-        },
-        text: {
-          group: 'inline',
-        },
-      },
-    });
-
-    const mockdoc = mockschema.nodeFromJSON({
-      type: 'doc',
-      content: [
-        {
-          type: 'heading',
-          attrs: { level: 1, styleName: 'test' },
-          content: [
-            {
-              type: 'text',
-              text: 'Hello, ProseMirror!',
-            },
-          ],
-        },
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'text',
-              text: 'This is a mock dummy document.',
-              attrs: { styleName: 'test' },
-            },
-          ],
-        },
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'text',
-              text: 'It demonstrates the structure of a ProseMirror document.',
-            },
-          ],
-        },
-      ],
-    });
-    mockdoc.nodeAt = () => {
-      return {} as unknown as Node;
-    };
-    const mockselection = {
-      $from: {
-        before: (x: number) => {
-          return x - 1;
-        },
-      },
-      $to: {
-        after: (x: number) => {
-          return x + 1;
-        },
-      },
-    };
-    const tr = {
-      doc: mockdoc,
-      setNodeMarkup: jest.fn(() => tr),
-      setMeta: jest.fn(() => tr),
-      selection: mockselection,
-    } as unknown as Transaction;
-
-    const mockeditorstate = {
-      schema: mockschema,
-      doc: mockdoc,
-      selection: mockselection,
-      tr: tr,
-    };
-    const editorview = {
-      state: mockeditorstate,
-      dispatch: jest.fn(),
-    };
-
-    const boundHandlePaste = plugin?.props?.handlePaste?.bind(plugin);
-    expect(
-      boundHandlePaste(
-        editorview,
-        {},
-        {
-          content: {
-            childCount: 2,
-            content: [
-              {
-                attrs: {
-                  objectId: '123',
-                  objectMetaData: {
-                    lastEditedBy: 'qauser',
-                    creationDate: '2025-02-18T06:10:22.429+00:00',
-                    lastEditedOn: '2025-02-18T06:11:55.000+00:00',
-                    capco: { system: 'US', joint: false },
-                    name: '9c 2f 8107 F 4b 7 403e A 0ae 2b 55e 79885ff',
-                  },
-                  dirty: true,
-                },
-              },
-            ],
-          },
-        }
-      )
-    ).toBeFalsy();
-  });
-
-  it('Should handle paste2', () => {
-    const plugin = new ObjectIdPlugin();
-    jest.spyOn(plugin, 'getState').mockReturnValue({
-      cutObjectIds: [
-        {
-          objectId: '123',
-          objectMetaData: {
-            lastEditedBy: 'qauser',
-            creationDate: '2025-02-18T06:10:22.429+00:00',
-            lastEditedOn: '2025-02-18T06:11:55.000+00:00',
-            capco: { system: 'US', joint: false },
-            name: '9c 2f 8107 F 4b 7 403e A 0ae 2b 55e 79885ff',
-          },
-          selectionId: 'selectionId123',
-        },
-      ],
-    });
-    const boundHandlePaste = plugin?.props?.handlePaste?.bind(plugin);
-    const dummyView = {
-      dispatch: () => {
-        return null;
-      },
-      lastKeyCode: 13,
-      state: {
-        selection: { from: 0, to: 1 },
-        tr: {
-          setMeta: () => {
-            return {};
-          },
-          setNodeMarkup: () => {
-            return {
-              setMeta: () => {
-                return {};
-              },
-            };
-          },
-          doc: {
-            nodeAt: () => {
-              return {};
-            },
-          },
-        },
-      },
-    } as unknown as EditorView;
-    expect(
-      boundHandlePaste(
-        dummyView,
-        {},
-        { content: { content: [{ attrs: true }] } }
-      )
-    ).toBeFalsy();
-  });
-
-  it('Should handle cut DOM event', () => {
-    const plugin = new ObjectIdPlugin();
-    const spy = jest.spyOn(plugin, 'getState');
-    const boundHandleCut = plugin?.props?.handleDOMEvents?.cut?.bind(plugin);
-
-    const schema1 = new Schema({
-      nodes: {
-        doc: {
-          content: 'paragraph+',
-        },
-        paragraph: {
-          attrs: {
-            align: { default: 'left' },
-            objectId: { default: 1 },
-          },
-          content: 'text*',
-          toDOM(node) {
-            const attrs = {
-              style: `text-align: ${node.attrs.align}`,
-            };
-            return ['p', attrs, 0];
-          },
-          parseDOM: [
-            {
-              tag: 'p',
-              getAttrs(dom) {
-                const element = dom;
-                return {
-                  align: element.getAttribute('align') || 'left',
-                  objectId: element.getAttribute('objectId'),
-                };
-              },
-            },
-          ],
-        },
-        text: {
-          group: 'inline',
-        },
-      },
-    });
-    const editorState = {
-      schema: schema1,
-      doc: schema1.nodeFromJSON({
-        type: 'doc',
-        attrs: {
-          layout: null,
-          padding: null,
-          width: null,
-          counterFlags: null,
-          capcoMode: 0,
-        },
-        content: [
-          {
-            type: 'paragraph',
-            attrs: {
-              align: 'left',
-              color: null,
-              id: null,
-              indent: null,
-              objectId: '123',
-              lineSpacing: null,
-              paddingBottom: null,
-              paddingTop: null,
-              capco: null,
-              styleName: 'AFDP Bullet',
-            },
-            content: [
-              {
-                type: 'text',
-                marks: [],
-                text: 'Your text here previous',
-              },
-            ],
-          },
-        ],
-      }),
-      selection: { from: 0, to: 10 },
-    };
-    const dummyView = {
-      input: { lastKeyCode: '13' },
-      state: editorState,
-    } as unknown as EditorView;
-
-    boundHandleCut(dummyView, {});
-    expect(spy).toHaveBeenCalled();
-  });
-
-  it('should handle createNewId when isNewParagraph is not true', () => {
-    const dummyNode = {
-      type: { name: 'citationnote' },
-    } as unknown as Node;
-    const objid = '{}';
-    const objids = [];
-    const dummyView = { lastKeyCode: 13 } as unknown as EditorView;
-    const mockprevState = { selection: { from: 4 } } as unknown as EditorState;
-    const mocknextState = { selection: { from: 6 } } as unknown as EditorState;
-    const plugin = new ObjectIdPlugin();
-    expect(
-      plugin.createNewId(
-        dummyNode,
-        objid,
-        objids,
-        dummyView,
-        mockprevState,
-        mocknextState,
-        2
-      )
-    ).toBeFalsy();
-  });
-
-  it('should handle createNewId when isNewParagraph is not true and when typeof objId is object', () => {
-    const dummyNode = {
-      type: { name: 'citationnote' },
-    } as unknown as Node;
-    const objid = {} as unknown as string;
-    const objids = [];
-    const dummyView = { lastKeyCode: 13 } as unknown as EditorView;
-    const mockprevState = { selection: { from: 4 } } as unknown as EditorState;
-    const mocknextState = { selection: { from: 6 } } as unknown as EditorState;
-    const plugin = new ObjectIdPlugin();
-    expect(
-      plugin.createNewId(
-        dummyNode,
-        objid,
-        objids,
-        dummyView,
-        mockprevState,
-        mocknextState,
-        2
-      )
-    ).toBeTruthy();
-  });
-
-  it('should handle createNewId when isNewParagraph is true', () => {
-    const dummyNode = {
-      type: { name: 'citationnote' },
-    } as unknown as Node;
-    const objid = {} as unknown as string;
-    const objids = [];
-    const dummyView = { input: { lastKeyCode: '13' } } as unknown as EditorView;
-    const mockprevState = { selection: { from: 4 } } as unknown as EditorState;
-    const mocknextState = { selection: { from: 6 } } as unknown as EditorState;
-    const plugin = new ObjectIdPlugin();
-    expect(
-      plugin.createNewId(
-        dummyNode,
-        objid,
-        objids,
-        dummyView,
-        mockprevState,
-        mocknextState,
-        2
-      )
-    ).toBeTruthy();
-  });
-
-  it('should handle nodeAssignment', () => {
-    const plugin = new ObjectIdPlugin();
-    jest.spyOn(plugin, 'isTargetNodeAllowed').mockReturnValue(true);
-
-    const schema1 = new Schema({
-      nodes: {
-        doc: {
-          content: 'paragraph+',
-        },
-        paragraph: {
-          attrs: {
-            align: { default: 'left' },
-            objectId: { default: 1 },
-          },
-          content: 'text*',
-          toDOM(node) {
-            const attrs = {
-              style: `text-align: ${node.attrs.align}`,
-            };
-            return ['p', attrs, 0];
-          },
-          parseDOM: [
-            {
-              tag: 'p',
-              getAttrs(dom) {
-                const element = dom;
-                return {
-                  align: element.getAttribute('align') || 'left',
-                  objectId: element.getAttribute('objectId'),
-                };
-              },
-            },
-          ],
-        },
-        text: {
-          group: 'inline',
-        },
-      },
-    });
-    const editorState = EditorState.create({
-      doc: schema1.node('doc', null, [
-        schema1.node('paragraph', { align: 'center', objectId: 1 }, [
-          schema1.text('Firmusoft'),
-        ]),
-      ]),
-    });
-
-    expect(plugin.nodeAssignment(editorState)).toBeDefined();
-  });
-
-  it('should handle isRequiredNewId', () => {
-    const mockResolvedPos = {
-      pos: 3,
-      parent: {
-        type: { name: 'paragraph' },
-      },
-      depth: 1,
-      nodeBefore: {},
-      min: () => {
-        return '';
-      },
-      max: () => {
-        return '';
-      },
-    } as unknown as ResolvedPos;
-
-    const dummyNode = {
-      type: { name: 'citationnote' },
-      attrs: { objectId: '1' },
-    } as unknown as Node;
-    const objids = ['1'];
-    const dummyView = { lastKeyCode: 13 } as unknown as EditorView;
-    const mockselection = new TextSelection(mockResolvedPos);
-    const mockprevState = {
-      selection: mockselection,
-      doc: {
-        resolve: () => {
-          return { type: 'paragraph' };
-        },
-      },
-    } as unknown as EditorState;
-    const mocknextState = {
-      selection: mockselection,
-      schema: { nodes: { paragraph: 'paragraph' } },
-      doc: {
-        resolve: () => {
-          return { type: 'paragraph' };
-        },
-      },
-      tr: {
-        key: 'nextstate-tr',
-        setNodeMarkup: () => {
-          return { key: 'mockTransaction-nextstate' };
-        },
-      },
-    } as unknown as EditorState;
-    const plugin = new ObjectIdPlugin();
-    expect(
-      plugin.isRequiredNewId(
-        dummyNode,
-        objids,
-        dummyView,
-        mockprevState,
-        mocknextState,
-        1
-      )
-    ).toBeTruthy();
-  });
-
-  it('should handle trackDeletedObjectId when prevState.doc = nextState.doc', () => {
-    const plugin = new ObjectIdPlugin();
-    expect(
-      plugin.trackDeletedObjectId(
-        { doc: 'doc' } as unknown as EditorState,
-        { doc: 'doc' } as unknown as EditorState,
-        {} as unknown as Transaction
-      )
-    ).toBeTruthy();
-  });
-
-  it('should handle applyEffectiveSchema when schema.spec not prsent', () => {
-    const plugin = new ObjectIdPlugin();
-    expect(
-      plugin.applyEffectiveSchema({ spec: null } as unknown as Schema)
-    ).toStrictEqual({ spec: null });
-  });
-
-  it('should set dirty flag if conditions are met', () => {
-    const tr = { setNodeMarkup: jest.fn() } as unknown as Transaction;
-    const nextState = {
-      tr: { setNodeMarkup: jest.fn() },
-    } as unknown as EditorState;
-    const mockSelection = { $cursor: { pos: 10 } };
-    const plugin = new ObjectIdPlugin();
-    const prevState = {
-      selection: mockSelection,
-      doc: { resolve: () => mockSelection },
-    } as unknown as EditorState;
-
-    plugin.setDirtyFlagOnChange(prevState, nextState, tr, true, 0);
-
-    expect(tr.setNodeMarkup).toBeDefined();
-  });
-
-  it('should set dirty flag if cursor is null', () => {
-    const tr = { setNodeMarkup: jest.fn() } as unknown as Transaction;
-    const nextState = {
-      selection: {
-        $from: {
-          before: () => {
-            return 0;
-          },
-          $start: () => {
-            return 1;
-          },
-          $end: () => {
-            return 1;
-          },
-        },
-        $to: {
-          after: () => {
-            return 1;
-          },
-          pos: 0,
-        },
-      },
-      tr: { setNodeMarkup: jest.fn() },
-    } as unknown as EditorState;
-    const mockSelection = { $cursor: { pos: 10 } };
-    const plugin = new ObjectIdPlugin();
-    const prevState = {
-      selection: mockSelection,
-      doc: { resolve: () => mockSelection },
-    } as unknown as EditorState;
-
-    plugin.setDirtyFlagOnChange(prevState, nextState, tr, true, 0);
-
-    expect(tr.setNodeMarkup).toBeDefined();
-  });
-
-  it('should not set dirty flag if conditions are not met', () => {
-    const tr = { setNodeMarkup: jest.fn() } as unknown as Transaction;
-    const nextState = {
-      tr: { setNodeMarkup: jest.fn() },
-    } as unknown as EditorState;
-    const mockSelection = { $cursor: { pos: 10 } };
-    const plugin = new ObjectIdPlugin();
-    const prevState = {
-      selection: mockSelection,
-      doc: { resolve: () => mockSelection },
-    } as unknown as EditorState;
-
-    plugin.setDirtyFlagOnChange(prevState, nextState, tr, true, 0);
-
-    expect(tr.setNodeMarkup).not.toHaveBeenCalled();
-  });
-
-  it('should handle appendTransaction and apply steps correctly when selection.$cursor is null', () => {
-    const testSchema = new Schema({
-      nodes: {
-        doc: {
-          content: 'paragraph+',
-        },
-        paragraph: {
-          content: 'text*',
-          group: 'block',
-        },
-        text: {
-          group: 'inline',
-        },
-      },
-      marks: {},
-    });
-
-    const docMock = testSchema.node('doc', null, [
-      testSchema.node('paragraph', null, [testSchema.text('Hello')]),
-    ]);
-    const fromPos = docMock.resolve(1).pos;
-    const toPos = docMock.resolve(docMock.content.size).pos;
-
-    const nextState = EditorState.create({
-      schema: testSchema,
-      doc: testSchema.node('doc', null, [
-        testSchema.node('paragraph', null, [testSchema.text('Hello World')]),
-      ]),
-      selection: TextSelection.create(docMock, fromPos, toPos),
-    });
-
-    const prevState = EditorState.create({
-      schema: testSchema,
-      doc: testSchema.node('doc', null, [
-        testSchema.node('paragraph', null, [testSchema.text('Hello')]),
-      ]),
-      selection: TextSelection.create(docMock, fromPos, toPos),
-    });
-
-    const plugin = new ObjectIdPlugin();
-    const appendTransaction = plugin.spec.appendTransaction || (() => null);
-    const result = appendTransaction([], prevState, nextState);
-
-    expect(result).toBeDefined();
-  });
-
-  it('should handle appendTransaction and apply steps correctly', () => {
-    const testSchema = new Schema({
-      nodes: {
-        doc: {
-          content: 'paragraph+',
-        },
-        paragraph: {
-          content: 'text*',
-          group: 'block',
-        },
-        text: {
-          group: 'inline',
-        },
-      },
-      marks: {},
-    });
-
-    const prevState = EditorState.create({
-      schema: testSchema,
-      doc: testSchema.node('doc', null, [
-        testSchema.node('paragraph', null, [testSchema.text('Hello')]),
-      ]),
-    });
-
-    const nextState = EditorState.create({
-      schema: testSchema,
-      doc: testSchema.node('doc', null, [
-        testSchema.node('paragraph', null, [testSchema.text('Hello World')]),
-      ]),
-    });
-    const plugin = new ObjectIdPlugin();
-    const appendTransaction = plugin.spec.appendTransaction || (() => null);
-    const result = appendTransaction([], prevState, nextState);
-
-    expect(result).toBeDefined();
-  });
-
-  it('should handle appendTransaction for undo/redo transactions', () => {
-    const testSchema = new Schema({
-      nodes: {
-        doc: { content: 'paragraph+' },
-        paragraph: { content: 'text*', group: 'block' },
-        text: { group: 'inline' },
-      },
-    });
-
-    const prevDoc = testSchema.node('doc', null, [
-      testSchema.node('paragraph', null, [testSchema.text('Before')]),
-    ]);
-
-    const nextDoc = testSchema.node('doc', null, [
-      testSchema.node('paragraph', null, [testSchema.text('After')]),
-    ]);
-
-    const prevState = EditorState.create({ schema: testSchema, doc: prevDoc });
-    const nextState = EditorState.create({ schema: testSchema, doc: nextDoc });
-
-    // Create a mock transaction with undo meta
-    const undoTr = nextState.tr.setMeta('history', { undo: true });
-
-    const plugin = new ObjectIdPlugin();
-    const appendTransaction = plugin.spec.appendTransaction || (() => null);
-
-    // Pass the undo transaction in the array
-    const result = appendTransaction([undoTr], prevState, nextState);
-    expect(result === null || result instanceof nextState.tr.constructor).toBe(true);
-  });
-
-  it('should validate attrs', () => {
-    expect(validateAttr(null)).toBeTruthy();
-    expect(validateAttr(undefined)).toBeTruthy();
-    expect(validateAttr('null')).toBeTruthy();
-    expect(validateAttr(0)).toBeTruthy();
-    expect(validateAttr(['script', 'badstuff'])).toBeFalsy();
-  });
-  it('should handle isNewParagraph', () => {
-    const plugin = new ObjectIdPlugin();
-    expect(
-      plugin.isNewParagraph(
-        {
-          selection: {
-            $from: {
-              after: () => {
-                return 1;
-              },
-              start: () => {
-                return 0;
-              },
-              pos: 0,
-            },
-            from: 1,
-          },
-        } as unknown as EditorState,
-        { selection: { from: 3 } } as unknown as EditorState,
-        0,
-        { input: { lastKeyCode: 13 } } as unknown as EditorView
-      )
-    ).toBeTruthy();
-  });
-  it('should handle assignSameObjectMetaDataForCutPastePara', () => {
-    const schema = new Schema({
-      nodes: {
-        doc: { content: 'paragraph+' },
-        paragraph: {
-          content: 'text*',
-          attrs: {
-            objectId: { default: '123' },
-            objectMetaData: { default: null },
-          },
-          toDOM: () => ['p', 0],
-          parseDOM: [{ tag: 'p' }],
-        },
-        text: { group: 'inline' },
-      },
-    });
-
-    const jsonDoc = {
-      type: 'doc',
-      content: [
-        {
-          type: 'paragraph',
-          attrs: { objectId: '123', objectMetaData: null },
-          content: [{ type: 'text', text: 'Hello, ProseMirror!' }],
-        },
-      ],
-    };
-    const mockdoc = schema.nodeFromJSON(jsonDoc);
-    const plugin = new ObjectIdPlugin();
-    plugin.pastedPara = { content: { childCount: 2 } } as unknown as Slice;
-    jest.spyOn(plugin, 'getState').mockReturnValue({
-      cutObjectIds: [
-        {
-          objectId: '123',
-          objectMetaData: null,
-          selectionId: 'selectionId123',
-        },
-        {
-          objectId: '123',
-          objectMetaData: null,
-          selectionId: 'selectionId124',
-        },
-      ],
-    });
-    const Mocktr = {
-      setNodeMarkup: () => {
-        return {};
-      },
-      doc: mockdoc,
-    } as unknown as Transaction;
-    const Mockstate = { tr: Mocktr, doc: mockdoc } as unknown as EditorState;
-    expect(
-      plugin.assignSameObjectMetaDataForCutPastePara(
-        Mockstate,
-        undefined as unknown as Transaction
-      )
-    ).toBeDefined();
-  });
-  it('should return false when isCut is true but objectId not found in cutObjectIds', () => {
-    const plugin = new ObjectIdPlugin();
-    plugin.isCut = true;
-    const node = {
-      type: { name: 'paragraph' },
-      attrs: { objectId: 'not-found' }
-    } as unknown as Node;
-
-    jest.spyOn(plugin, 'getState').mockReturnValue({
-      cutObjectIds: [
-        { objectId: '123', objectMetaData: {}, selectionId: 'sel1' }
-      ]
-    });
-
-    const result = plugin.createNewId(
-      node,
-      'not-found',
-      [],
-      {} as EditorView,
-      {} as EditorState,
-      {} as EditorState,
-      0
+  it('addGlobalAttributes targets all node types with the four identity attrs', () => {
+    const attrs = ObjectIdExtension.config.addGlobalAttributes?.call({}) as {
+      types: string;
+      attributes: Record<string, { default: unknown; rendered: boolean }>;
+    }[];
+    expect(attrs).toHaveLength(1);
+    expect(attrs[0].types).toBe('nodes');
+    expect(Object.keys(attrs[0].attributes).sort()).toEqual(
+      ['dirty', 'objectId', 'objectMetaData', 'selectionId'].sort()
     );
-    expect(result).toBeFalsy();
+    for (const attr of Object.values(attrs[0].attributes)) {
+      expect(attr.default).toBeNull();
+      // The legacy plugin never serialized these attrs to the DOM.
+      expect(attr.rendered).toBe(false);
+    }
   });
 
-  it('should return tr unchanged when no IDs are deleted', () => {
-    const plugin = new ObjectIdPlugin();
-
-    const schema = new Schema({
-      nodes: {
-        doc: { content: 'paragraph+' },
-        paragraph: {
-          content: 'text*',
-          attrs: { objectId: { default: null } }
-        },
-        text: {}
-      }
-    });
-
-    const doc = schema.node('doc', null, [
-      schema.node('paragraph', { objectId: '123' }, [schema.text('test')])
-    ]);
-
-    const prevState = EditorState.create({ schema, doc });
-    const nextState = EditorState.create({ schema, doc });
-    const tr = nextState.tr;
-
-    const result = plugin.trackDeletedObjectId(prevState, nextState, tr);
-    expect(result).toBe(tr);
+  it('addProseMirrorPlugins returns a plugin with the correct key', () => {
+    const plugins = getPmPlugin();
+    expect(plugins.spec.key).toBe(objectIdPluginKey);
   });
 
-  it('should merge new deleted IDs with existing ones', () => {
-    const plugin = new ObjectIdPlugin();
-
-    const schema = new Schema({
-      nodes: {
-        doc: {
-          content: 'paragraph+',
-          attrs: { deletedObjectIds: { default: [] } }
-        },
-        paragraph: {
-          content: 'text*',
-          attrs: { objectId: { default: null } }
-        },
-        text: {}
-      }
-    });
-
-    const prevDoc = schema.node('doc', { deletedObjectIds: ['old-id'] }, [
-      schema.node('paragraph', { objectId: '123' }, [schema.text('test')]),
-      schema.node('paragraph', { objectId: '456' }, [schema.text('test2')])
-    ]);
-
-    const nextDoc = schema.node('doc', { deletedObjectIds: ['old-id'] }, [
-      schema.node('paragraph', { objectId: '123' }, [schema.text('test')])
-    ]);
-
-    const prevState = EditorState.create({ schema, doc: prevDoc });
-    const nextState = EditorState.create({ schema, doc: nextDoc });
-    const tr = nextState.tr;
-
-    const result = plugin.trackDeletedObjectId(prevState, nextState, tr);
-    expect(result).toBeDefined();
+  it('plugin init state has loaded false and empty cutObjectIds', () => {
+    const plugin = getPmPlugin() as Plugin<{
+      loaded: boolean;
+      cutObjectIds: unknown[];
+    }>;
+    const initState = plugin.spec.state.init({}, {} as EditorState);
+    expect(initState.loaded).toBe(false);
+    expect(initState.cutObjectIds).toEqual([]);
   });
 
-  it('should return tr when selection is not TextSelection', () => {
-    const plugin = new ObjectIdPlugin();
-    const tr = {} as Transaction;
-
-    const prevState = {
-      selection: { type: 'node' }
+  it('plugin apply carries the loaded flag through transaction meta', () => {
+    const plugin = getPmPlugin() as Plugin<{
+      loaded: boolean;
+      cutObjectIds: unknown[];
+    }>;
+    const initialValue = plugin.spec.state.init({}, {} as EditorState);
+    const fakeTr = {
+      getMeta: (key: string): unknown =>
+        key === 'objectIdLoaded' ? true : undefined,
+    };
+    // PluginKey.getState reads `state[key]`, so the mock exposes the
+    // plugin state under the key's string property name.
+    const oldState = {
+      [pluginKeyName]: initialValue,
     } as unknown as EditorState;
-
-    const nextState = {
-      selection: { type: 'node' },
-      schema: { nodes: {} }
-    } as unknown as EditorState;
-
-    const result = plugin.setDirtyFlagOnChange(prevState, nextState, tr, true, 0);
-    expect(result).toBe(tr);
-  });
-
-  it('should return tr when paragraph is not found', () => {
-    const plugin = new ObjectIdPlugin();
-    const schema = new Schema({
-      nodes: {
-        doc: { content: 'text*' },
-        text: {}
-      }
-    });
-
-    const doc = schema.node('doc', null, [schema.text('test')]);
-    const state = EditorState.create({ schema, doc });
-
-    const result = plugin.setDirtyFlagOnChange(
-      state,
-      state,
-      null,
-      true,
-      state.doc.content.size
+    const result = plugin.spec.state.apply(
+      fakeTr as never,
+      initialValue,
+      oldState,
+      oldState
     );
-    expect(result).toBeNull();
+    expect(result.loaded).toBe(true);
+    expect(result.cutObjectIds).toBe(initialValue.cutObjectIds);
+  });
+});
+
+describe('ObjectIdExtension.configure', () => {
+  it('honours an injected idGenerator', () => {
+    const ext = ObjectIdExtension.configure({
+      idGenerator: () => 'fixed-id',
+    });
+    expect(ext.options.idGenerator()).toBe('fixed-id');
+  });
+});
+
+describe('objectId insert rules', () => {
+  let views: EditorView[] = [];
+
+  afterEach(() => {
+    for (const view of views) {
+      view.destroy();
+    }
+    views = [];
   });
 
-  it('should set dirty flag for every capco position', () => {
-    const plugin = new ObjectIdPlugin();
-    const testSchema = new Schema({
-      nodes: {
-        doc: { content: 'paragraph+' },
-        paragraph: {
-          content: 'text*',
-          attrs: { dirty: { default: false } }
-        },
-        text: {}
-      }
-    });
-    const testDoc = testSchema.node('doc', null, [
-      testSchema.node('paragraph', { dirty: false }, [testSchema.text('a')]),
-      testSchema.node('paragraph', { dirty: false }, [testSchema.text('b')])
-    ]);
+  function createView(plugin: Plugin, ...nodes: PMNode[]): EditorView {
     const state = EditorState.create({
       schema: testSchema,
-      doc: testDoc,
-      selection: TextSelection.create(testDoc, 1, 4)
+      doc: testSchema.nodes.doc.create(null, nodes),
+      plugins: [plugin],
     });
-    const tr = { setNodeMarkup: jest.fn().mockReturnThis() } as unknown as Transaction;
+    const view = new EditorView(document.createElement('div'), { state });
+    views.push(view);
+    return view;
+  }
 
-    plugin.setDirtyFlagOnChange(state, state, tr, true, [0, 3]);
+  it('assigns a doc-level objectId and keeps paragraph ids when typing', () => {
+    const view = createView(getPmPlugin(), para('text', 'id-a'));
+    view.dispatch(view.state.tr.insertText('!', 2));
 
-    expect(tr.setNodeMarkup).toHaveBeenCalledTimes(2);
-    expect(tr.setNodeMarkup).toHaveBeenNthCalledWith(
-      1,
-      0,
-      null,
-      expect.objectContaining({ dirty: true })
-    );
-    expect(tr.setNodeMarkup).toHaveBeenNthCalledWith(
-      2,
-      3,
-      null,
-      expect.objectContaining({ dirty: true })
-    );
+    expect(view.state.doc.attrs.objectId).toBeTruthy();
+    expect(view.state.doc.attrs.objectMetaData).toBeNull();
+    expect(paraIds(view)[0]).toBe('id-a');
   });
 
-  it('should set dirty flag on parent table', () => {
-    const plugin = new ObjectIdPlugin();
-    const schema = new Schema({
-      nodes: {
-        doc: { content: 'table+' },
-        table: {
-          content: 'table_row+',
-          attrs: { dirty: { default: false } }
-        },
-        table_row: { content: 'table_cell+' },
-        table_cell: {
-          content: 'paragraph+',
-          attrs: { dirty: { default: false } }
-        },
-        paragraph: {
-          content: 'text*',
-          attrs: { dirty: { default: false } }
-        },
-        text: {}
-      }
-    });
-
-    const doc = schema.node('doc', null, [
-      schema.node('table', { dirty: false }, [
-        schema.node('table_row', null, [
-          schema.node('table_cell', { dirty: false }, [
-            schema.node('paragraph', { dirty: false }, [schema.text('test')])
-          ])
-        ])
-      ])
-    ]);
-
-    const state = EditorState.create({ schema, doc });
-    const result = plugin.setDirtyFlagOnChange(state, state, null, true, 0);
-    expect(result).toBeDefined();
-  });
-
-  it('should skip invalid ranges in assignIDsForMissing', () => {
-    const plugin = new ObjectIdPlugin();
-    const schema = new Schema({
-      nodes: {
-        doc: { content: 'paragraph+', attrs: { objectId: { default: null } } },
-        paragraph: {
-          content: 'text*',
-          attrs: { objectId: { default: null } }
-        },
-        text: {}
-      }
-    });
-
-    const doc = schema.node('doc', null, [
-      schema.node('paragraph', { objectId: null }, [schema.text('test')])
-    ]);
-
-    const state = EditorState.create({ schema, doc });
-
-    // Mock getChangedRanges to return invalid range
-    jest.spyOn(plugin, 'getChangedRanges').mockReturnValue([
-      { from: 100, to: 50 } // Invalid: from > to
-    ]);
-
-    const result = plugin.assignIDsForMissing(
-      [],
-      state,
-      state,
-      {} as EditorView
+  it('assigns an objectId to an inserted node that lacks one', () => {
+    const view = createView(getPmPlugin(), para('a', 'id-a'));
+    view.dispatch(
+      view.state.tr.insert(view.state.doc.content.size, para('fresh'))
     );
 
-    expect(result).toBeDefined();
+    const ids = paraIds(view);
+    expect(ids[0]).toBe('id-a');
+    expect(ids[1]).toBeTruthy();
   });
 
-  it('should add objectId to document when missing', () => {
-    const plugin = new ObjectIdPlugin({ prefix: 'test-', suffix: '-end' });
-    const schema = new Schema({
-      nodes: {
-        doc: {
-          content: 'paragraph+',
-          attrs: { objectId: { default: null }, objectMetaData: { default: null } }
-        },
-        paragraph: { content: 'text*' },
-        text: {}
-      }
-    });
+  it('copy -> paste mints a fresh objectId and keeps the source id', () => {
+    const view = createView(getPmPlugin(), para('Source', 'src-1'));
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.atEnd(view.state.doc))
+    );
+    view.dispatch(
+      view.state.tr.replaceSelection(sliceOf(para('Source', 'src-1')))
+    );
 
-    const doc = schema.node('doc', { objectId: null, objectMetaData: null }, [
-      schema.node('paragraph', null, [schema.text('test')])
+    const ids = paraIds(view);
+    expect(ids.filter((id) => id === 'src-1')).toHaveLength(1);
+    const pasted = view.state.doc.lastChild;
+    expect(pasted.attrs.objectId).toBeTruthy();
+    expect(pasted.attrs.objectId).not.toBe('src-1');
+    expect(new Set(ids).size).toBe(ids.filter(Boolean).length);
+  });
+
+  it('a second insertion of the same id rewrites again', () => {
+    const view = createView(getPmPlugin(), para('Source', 'src-1'));
+    const source = sliceOf(para('Source', 'src-1'));
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.atEnd(view.state.doc))
+    );
+    view.dispatch(view.state.tr.replaceSelection(source));
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.atEnd(view.state.doc))
+    );
+    view.dispatch(view.state.tr.replaceSelection(source));
+
+    const ids = paraIds(view);
+    expect(ids).toHaveLength(3);
+    expect(ids[0]).toBe('src-1');
+    expect(ids.filter((id) => id === 'src-1')).toHaveLength(1);
+    expect(ids[1]).toBeTruthy();
+    expect(ids[2]).toBeTruthy();
+    expect(ids[1]).not.toBe(ids[2]);
+  });
+
+  it('cut -> paste keeps ids pending a cutObjectIds restore', () => {
+    const plugin = getPmPlugin();
+    const view = createView(plugin, para('text', 't-1'));
+    const state = objectIdPluginKey.getState(view.state);
+    state.cutObjectIds.push(
+      { objectId: 'cut-a', objectMetaData: { m: 1 }, selectionId: 's1' },
+      { objectId: 'cut-b', objectMetaData: null, selectionId: 's2' }
+    );
+
+    view.dispatch(
+      view.state.tr.replaceSelection(
+        sliceOf(para('A', 'cut-a'), para('B', 'cut-b'))
+      )
+    );
+
+    const ids = paraIds(view);
+    expect(ids).toContain('cut-a');
+    expect(ids).toContain('cut-b');
+  });
+
+  it('cut -> paste restores objectMetaData on pasted nodes', () => {
+    const plugin = getPmPlugin();
+    const view = createView(plugin, para('text', 't-1'));
+    const state = objectIdPluginKey.getState(view.state);
+    state.cutObjectIds.push(
+      { objectId: 'cut-a', objectMetaData: { m: 1 }, selectionId: 's1' },
+      { objectId: 'cut-b', objectMetaData: { m: 2 }, selectionId: 's2' }
+    );
+
+    view.dispatch(
+      view.state.tr.replaceSelection(
+        sliceOf(para('A', 'cut-a'), para('B', 'cut-b'))
+      )
+    );
+
+    const nodes: PMNode[] = [];
+    view.state.doc.forEach((n) => nodes.push(n));
+    const restored = nodes.filter((n) =>
+      ['cut-a', 'cut-b'].includes(n.attrs.objectId as string)
+    );
+    expect(restored).toHaveLength(2);
+    expect(
+      restored.find((n) => n.attrs.objectId === 'cut-a').attrs.objectMetaData
+    ).toEqual({ m: 1 });
+    expect(
+      restored.find((n) => n.attrs.objectId === 'cut-b').attrs.objectMetaData
+    ).toEqual({ m: 2 });
+  });
+
+  it('container nodes get objectIds too (no ALLOWED_NODES list)', () => {
+    const view = createView(getPmPlugin(), para('a', 'id-a'));
+    view.dispatch(
+      view.state.tr.insert(
+        view.state.doc.content.size,
+        section('sec-9', para('inner', 'in-9'))
+      )
+    );
+
+    const inserted = view.state.doc.lastChild;
+    expect(inserted.type.name).toBe('section');
+    // Foreign ids are rewritten on every inserted node, containers
+    // included — object identity now covers all node types.
+    expect(inserted.attrs.objectId).toBeTruthy();
+    expect(inserted.attrs.objectId).not.toBe('sec-9');
+    const inner = inserted.child(0);
+    expect(inner.attrs.objectId).toBeTruthy();
+    expect(inner.attrs.objectId).not.toBe('in-9');
+  });
+
+  it('in-doc move keeps the moved node objectId', () => {
+    const view = createView(
+      getPmPlugin(),
+      para('One', 'id-a'),
+      para('Two', 'id-b')
+    );
+    const moved = view.state.doc.child(0);
+    const tr = view.state.tr.delete(0, moved.nodeSize);
+    tr.insert(tr.doc.content.size, moved);
+    view.dispatch(tr);
+
+    expect(paraIds(view)).toEqual(['id-b', 'id-a']);
+  });
+
+  it('undo/redo transactions keep restored objectIds', () => {
+    const view = createView(getPmPlugin(), para('a', 'id-a'));
+    const tr = view.state.tr
+      .insert(view.state.doc.content.size, para('restored', 'id-undo'))
+      .setMeta('history', { undo: true });
+    view.dispatch(tr);
+
+    expect(paraIds(view)).toContain('id-undo');
+  });
+
+  it('whole-document replacement preserves stored objectIds', () => {
+    const view = createView(getPmPlugin(), para('old', 'old-1'));
+    const content = Fragment.fromArray([
+      para('S1', 'stored-1'),
+      para('S2', 'stored-2'),
     ]);
+    view.dispatch(
+      view.state.tr.replace(
+        0,
+        view.state.doc.content.size,
+        new Slice(content, 0, 0)
+      )
+    );
 
-    const state = EditorState.create({ schema, doc });
-
-    const result = plugin.assignIDsForMissing([], state, state, {} as EditorView);
-    expect(result).toBeDefined();
+    expect(paraIds(view)).toEqual(['stored-1', 'stored-2']);
   });
 
-  it('should add objectMetaData to document when missing', () => {
-    const plugin = new ObjectIdPlugin();
-    const schema = new Schema({
-      nodes: {
-        doc: {
-          content: 'paragraph+',
-          attrs: { objectId: { default: '123' }, objectMetaData: { default: null } }
-        },
-        paragraph: { content: 'text*' },
-        text: {}
-      }
+  it('initial style normalization preserves stored objectIds', () => {
+    const view = createView(
+      getPmPlugin(),
+      para('One', 'id-a'),
+      para('Two', 'id-b')
+    );
+    const first = view.state.doc.child(0);
+    const tr = view.state.tr
+      .replace(0, first.nodeSize, sliceOf(para('One', 'id-a')))
+      .setMeta('styleInitialLoad', true);
+    view.dispatch(tr);
+
+    expect(paraIds(view)).toEqual(['id-a', 'id-b']);
+  });
+
+  it('preserveObjectIds meta preserves foreign ids on load', () => {
+    const view = createView(getPmPlugin(), para('a', 'id-a'));
+    const tr = view.state.tr
+      .insert(view.state.doc.content.size, para('loaded', 'load-7'))
+      .setMeta('preserveObjectIds', true);
+    view.dispatch(tr);
+
+    expect(paraIds(view)).toContain('load-7');
+  });
+
+  it('foreign insertion outside paste paths gets a fresh id', () => {
+    const view = createView(getPmPlugin(), para('a', 'id-a'));
+    view.dispatch(
+      view.state.tr.insert(
+        view.state.doc.content.size,
+        para('new', 'foreign-9')
+      )
+    );
+
+    const ids = paraIds(view);
+    expect(ids[0]).toBe('id-a');
+    expect(ids[1]).toBeTruthy();
+    expect(ids[1]).not.toBe('foreign-9');
+  });
+
+  it('a paragraph split mints a fresh id on the second half', () => {
+    const view = createView(getPmPlugin(), para('splitme', 'id-x'));
+    view.dispatch(view.state.tr.split(4));
+
+    const ids = paraIds(view);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBe('id-x');
+    expect(ids[1]).toBeTruthy();
+    expect(ids[1]).not.toBe('id-x');
+  });
+
+  it('marks a changed textblock dirty', () => {
+    const view = createView(getPmPlugin(), para('text', 'id-a'));
+    view.dispatch(view.state.tr.insertText('!', 2));
+
+    expect(view.state.doc.child(0).attrs.dirty).toBe(true);
+  });
+
+  it('only the first paste after a cut restores ids; later pastes mint', () => {
+    const plugin = getPmPlugin();
+    const view = createView(plugin, para('text', 't-1'));
+    const state = objectIdPluginKey.getState(view.state);
+    state.cutObjectIds.push({
+      objectId: 'cut-a',
+      objectMetaData: { m: 1 },
+      selectionId: 's1',
     });
+    const source = sliceOf(para('A', 'cut-a'));
+    const paste = (tr: Transaction): Transaction =>
+      tr.setMeta('uiEvent', 'paste').setMeta('paste', true);
 
-    const doc = schema.node('doc', { objectId: '123', objectMetaData: null }, [
-      schema.node('paragraph', null, [schema.text('test')])
-    ]);
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.atEnd(view.state.doc))
+    );
+    view.dispatch(paste(view.state.tr.replaceSelection(source)));
 
-    const state = EditorState.create({ schema, doc });
-    jest.spyOn(plugin, 'isNodeHasAttribute').mockReturnValue(false);
+    expect(paraIds(view)).toContain('cut-a');
 
-    const result = plugin.assignIDsForMissing([], state, state, {} as EditorView);
-    expect(result).toBeDefined();
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.atEnd(view.state.doc))
+    );
+    view.dispatch(paste(view.state.tr.replaceSelection(source)));
+
+    const ids = paraIds(view);
+    expect(ids).toHaveLength(3);
+    expect(ids.filter((id) => id === 'cut-a')).toHaveLength(1);
+    expect(ids[2]).toBeTruthy();
+    expect(ids[2]).not.toBe('cut-a');
   });
 
-  it('should handle getContent when node type not found', () => {
-    const plugin = new ObjectIdPlugin();
-    const mockSchema = {
-      spec: {
-        nodes: {
-          get: jest.fn(() => null)
-        }
-      }
-    } as unknown as Schema;
+  it('an in-doc move does not mark the moved id as deleted', () => {
+    const view = createView(
+      getPmPlugin(),
+      para('One', 'id-a'),
+      para('Two', 'id-b')
+    );
+    const moved = view.state.doc.child(0);
+    const tr = view.state.tr.delete(0, moved.nodeSize);
+    tr.insert(tr.doc.content.size, moved);
+    view.dispatch(tr);
 
-    const result = plugin.getContent('nonexistent', mockSchema);
-    expect(result).toBeNull();
+    expect(paraIds(view)).toEqual(['id-b', 'id-a']);
+    expect(getDeletedObjectIds(view.state.doc)).not.toContain('id-a');
   });
 
-  it('should return false when cutObjectIds is empty', () => {
-    const plugin = new ObjectIdPlugin();
-    jest.spyOn(plugin, 'getState').mockReturnValue({
-      cutObjectIds: []
+  it('a truncated surviving node is not marked deleted', () => {
+    const view = createView(
+      getPmPlugin(),
+      para('abcdef', 'id-a'),
+      para('tail', 'id-b')
+    );
+    view.dispatch(
+      view.state.tr.delete(3, view.state.doc.content.size)
+    );
+
+    expect(paraIds(view)).toEqual(['id-a']);
+    const deleted = getDeletedObjectIds(view.state.doc);
+    expect(deleted).toContain('id-b');
+    expect(deleted).not.toContain('id-a');
+  });
+
+  it('a different node reusing a deleted id still mints a fresh id', () => {
+    const view = createView(
+      getPmPlugin(),
+      para('One', 'id-a'),
+      para('Two', 'id-b')
+    );
+    const tr = view.state.tr.delete(0, view.state.doc.child(0).nodeSize);
+    tr.insert(tr.doc.content.size, para('Different', 'id-a'));
+    view.dispatch(tr);
+
+    const ids = paraIds(view);
+    expect(ids[0]).toBe('id-b');
+    expect(ids[1]).toBeTruthy();
+    expect(ids[1]).not.toBe('id-a');
+    expect(getDeletedObjectIds(view.state.doc)).toContain('id-a');
+  });
+
+  it('tracks deleted objectIds on the doc node', () => {
+    const view = createView(
+      getPmPlugin(),
+      para('a', 'id-a'),
+      para('b', 'id-b')
+    );
+    view.dispatch(view.state.tr.delete(0, view.state.doc.child(0).nodeSize));
+
+    expect(view.state.doc.attrs.deletedObjectIds).toContain('id-a');
+    expect(paraIds(view)).toEqual(['id-b']);
+  });
+});
+
+describe('cut/paste DOM handlers', () => {
+  let views: EditorView[] = [];
+
+  afterEach(() => {
+    for (const view of views) {
+      view.destroy();
+    }
+    views = [];
+  });
+
+  function createView(plugin: Plugin, ...nodes: PMNode[]): EditorView {
+    const state = EditorState.create({
+      schema: testSchema,
+      doc: testSchema.nodes.doc.create(null, nodes),
+      plugins: [plugin],
     });
+    const view = new EditorView(document.createElement('div'), { state });
+    views.push(view);
+    return view;
+  }
 
-    const view = {
-      state: {}
-    } as unknown as EditorView;
+  it('records cut node identities in plugin state', () => {
+    const plugin = getPmPlugin();
+    const view = createView(plugin, para('hello', 'id-1'));
+    view.dispatch(
+      view.state.tr.setSelection(
+        TextSelection.between(
+          view.state.doc.resolve(1),
+          view.state.doc.resolve(6)
+        )
+      )
+    );
 
-    const boundHandlePaste = plugin?.props?.handlePaste?.bind(plugin);
-    const result = boundHandlePaste(view, {}, {});
-    expect(result).toBeFalsy();
+    plugin.props.handleDOMEvents.cut.call(plugin, view, new Event('cut'));
+
+    const state = objectIdPluginKey.getState(view.state);
+    expect(state.cutObjectIds).toHaveLength(1);
+    expect(state.cutObjectIds[0]).toEqual({
+      objectId: 'id-1',
+      objectMetaData: null,
+      selectionId: null,
+    });
   });
 
-  it('should skip assignSameObjectMetaDataForCutPastePara when childCount <= 1', () => {
-    const plugin = new ObjectIdPlugin();
-    plugin.loaded = true;
-    plugin.pastedPara = { content: { childCount: 1 } } as Slice;
-
-    const schema = new Schema({
-      nodes: {
-        doc: { content: 'paragraph+' },
-        paragraph: { content: 'text*' },
-        text: {}
-      }
+  it('handlePaste restores the cut objectId and objectMetaData', () => {
+    const plugin = getPmPlugin();
+    const view = createView(plugin, para('target', 't-1'));
+    const state = objectIdPluginKey.getState(view.state);
+    state.cutObjectIds.push({
+      objectId: 'cut-1',
+      objectMetaData: { restored: true },
+      selectionId: 's1',
     });
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))
+    );
 
-    const doc = schema.node('doc', null, [
-      schema.node('paragraph', null, [schema.text('test')])
-    ]);
+    const handled = plugin.props.handlePaste.call(
+      plugin,
+      view,
+      new Event('paste'),
+      Slice.empty
+    );
 
-    const state = EditorState.create({ schema, doc });
-    const tr = state.tr.setMeta('docChanged', true);
+    expect(handled).toBe(false);
+    const node = view.state.doc.child(0);
+    expect(node.attrs.objectId).toBe('cut-1');
+    expect(node.attrs.objectMetaData).toEqual({ restored: true });
+    expect(state.cutObjectIds).toHaveLength(0);
+  });
 
-    const appendTransaction = plugin.spec.appendTransaction;
-    const result = appendTransaction([tr], state, state);
+  it('handlePaste is a no-op without pending cutObjectIds', () => {
+    const plugin = getPmPlugin();
+    const view = createView(plugin, para('target', 't-1'));
 
-    // Should not call assignSameObjectMetaDataForCutPastePara
-    expect(result).toBeDefined();
+    const handled = plugin.props.handlePaste.call(
+      plugin,
+      view,
+      new Event('paste'),
+      Slice.empty
+    );
+
+    expect(handled).toBe(false);
+    expect(view.state.doc.child(0).attrs.objectId).toBe('t-1');
   });
 });

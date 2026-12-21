@@ -16,7 +16,7 @@ describe('browser', () => {
 
   it('should return false when isMac is mocked to return false', () => {
     // Mock the isMac method to return false
-    jest.spyOn(browser, 'isMac').mockReturnValue(false);
+    vi.spyOn(browser, 'isMac').mockReturnValue(false);
 
     // Call the isMac method after mocking
     const result = browser.isMac();

@@ -3,12 +3,12 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState, TextSelection } from 'prosemirror-state';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
 
 import { MARK_FONT_TYPE } from '../commands/MarkNames';
 import findActiveMark from './findActiveMark';
 
-// This should map to `--czi-content-font-size` at `czi-editor.css`.
+// This should map to `--ltt-content-font-size` at `ltt-editor.css`.
 export const FONT_TYPE_NAME_DEFAULT = 'Arial';
 
 function normalizeFontFamily(value: unknown): string | null {

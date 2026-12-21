@@ -4,11 +4,11 @@
  */
 
 import { UICommand } from '../core';
-import { Transaction, EditorState, Selection } from 'prosemirror-state';
+import { Transaction, EditorState, Selection } from '@tiptap/pm/state';
 import { BLOCKQUOTE, HEADING, LIST_ITEM, PARAGRAPH } from './NodeNames';
-import { EditorView } from 'prosemirror-view';
-import { Node, NodeType, Schema } from 'prosemirror-model';
-import { Transform } from 'prosemirror-transform';
+import { EditorView } from '@tiptap/pm/view';
+import { Node, NodeType, Schema } from '@tiptap/pm/model';
+import { Transform } from '@tiptap/pm/transform';
 import {
   DOUBLE_LINE_SPACING,
   SINGLE_LINE_SPACING,
@@ -16,7 +16,6 @@ import {
   LINE_SPACING_150,
 } from './ui/toCSSLineSpacing';
 import { getSelectionRange, isColumnCellSelected, getSelectedCellPositions } from './isNodeSelectionForNodeType';
-import * as React from 'react';
 
 type TextLineSpacingTask = {
   node: Node;
@@ -101,24 +100,12 @@ function collectSelectionTextLineSpacingTasks(
 }
 
 function getTextLineSpacingAttrs(node: Node, lineSpacing?: string) {
-  const lineSpacingValue = lineSpacing || null;
   const { attrs } = node;
-
-  if (lineSpacingValue) {
-    return {
-      ...attrs,
-      lineSpacing: lineSpacingValue,
-      overriddenLineSpacing: true,
-      overriddenLineSpacingValue: lineSpacing
-    };
-  }
-
-  const isOverriddenLineSpacing = attrs.overriddenLineSpacing ?? null;
+  // `lineSpacing` is a plain user-override attr: a user-set value goes into
+  // it directly, and null/absent inherits from the paragraph's style.
   return {
     ...attrs,
-    lineSpacing: isOverriddenLineSpacing ? attrs.lineSpacing : SINGLE_LINE_SPACING,
-    overriddenLineSpacing: isOverriddenLineSpacing ? attrs.overriddenLineSpacing : null,
-    overriddenLineSpacingValue: isOverriddenLineSpacing ? attrs.overriddenLineSpacingValue : null
+    lineSpacing: lineSpacing || null
   };
 }
 
@@ -217,7 +204,7 @@ export class TextLineSpacingCommand extends UICommand {
     _state: EditorState,
     _dispatch?: (tr: Transform) => void,
     _view?: EditorView,
-    _event?: React.SyntheticEvent
+    _event?: Event
   ): Promise<undefined> => {
     return Promise.resolve(undefined);
   };
@@ -241,28 +228,15 @@ export class TextLineSpacingCommand extends UICommand {
     _view?: EditorView
   ): boolean => {
     const { schema, selection } = state;
-    let tr = setTextLineSpacing(
+    const tr = setTextLineSpacing(
       state.tr.setSelection(selection),
       schema,
       this._lineSpacing
     );
     if (tr.docChanged) {
-      // set the value of overriddenLineSpacing to true if the user override the line spacing style.
-      if (
-        selection.$head?.parent?.attrs?.lineSpacing !== this._lineSpacing
-      ) {
-        const nodePos = Math.max(0, selection.head - selection.$head.parentOffset - 1);
-        const node = tr.doc.nodeAt(nodePos);
-        if (node) {
-          const newAttrs = {
-            ...node.attrs,
-            overriddenLineSpacing: true,
-            overriddenLineSpacingValue: this._lineSpacing
-          };
-          tr = tr.setNodeMarkup(nodePos, null, newAttrs);
-        }
-        dispatch?.(tr);
-      }
+      // The user-set value is already in the plain `lineSpacing` attr —
+      // the `overriddenLineSpacing*` attrs no longer exist.
+      dispatch?.(tr);
       return true;
     } else {
       return false;

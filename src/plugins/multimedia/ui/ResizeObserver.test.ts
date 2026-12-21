@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {observe, unobserve} from './ResizeObserver';
+import { observe, unobserve } from './ResizeObserver';
 
 describe('Resize observer', () => {
   it('should handle observe', () => {
@@ -40,28 +40,28 @@ describe('Resize observer', () => {
   });
   it('should handle unobserve when callbacks length > 0', () => {
     const element = document.createElement('div');
-    const callback1 = jest.fn();
-    const callback2 = jest.fn();
+    const callback1 = vi.fn();
+    const callback2 = vi.fn();
     observe(element, callback1);
     observe(element, callback2);
     expect(unobserve(element, callback1)).toBeUndefined();
   });
   it('should handle unobserve when callbacks length becomes 0', () => {
     const element = document.createElement('div');
-    const callback = jest.fn();
+    const callback = vi.fn();
     observe(element, callback);
     expect(unobserve(element, callback)).toBeUndefined();
   });
   it('should handle unobserve when nodesObserving size becomes 0', () => {
     const element = document.createElement('div');
-    const callback = jest.fn();
+    const callback = vi.fn();
     observe(element, callback);
     expect(unobserve(element, callback)).toBeUndefined();
   });
   it('should handle observe with multiple callbacks on same element', () => {
     const element = document.createElement('div');
-    const callback1 = jest.fn();
-    const callback2 = jest.fn();
+    const callback1 = vi.fn();
+    const callback2 = vi.fn();
     observe(element, callback1);
     observe(element, callback2);
     expect(unobserve(element, callback1)).toBeUndefined();

@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {clamp} from './clamp';
+import { clamp } from './clamp';
 
 describe('clamp', () => {
   it('should clamp on max', () => {

@@ -10,7 +10,7 @@ describe('nullthrows', () => {
     expect(nullthrows(0)).toBe(0);
     expect(nullthrows('')).toBe('');
     expect(nullthrows(false)).toBe(false);
-    const obj = {a: 1};
+    const obj = { a: 1 };
     expect(nullthrows(obj)).toBe(obj);
   });
 

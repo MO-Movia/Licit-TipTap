@@ -3,12 +3,12 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Editor} from '@tiptap/core';
-import {StarterKit} from '@tiptap/starter-kit';
-import {Table} from '@tiptap/extension-table';
-import {TableHeader} from '@tiptap/extension-table-header';
-import {TableCell} from '@tiptap/extension-table-cell';
-import {TableRowEx} from './tableRowEx';
+import { Editor } from '@tiptap/core';
+import { StarterKit } from '@tiptap/starter-kit';
+import { Table } from '@tiptap/extension-table';
+import { TableHeader } from '@tiptap/extension-table-header';
+import { TableCell } from '@tiptap/extension-table-cell';
+import { TableRowEx } from './tableRowEx';
 
 describe('TableRowEx Extension', () => {
   let editor: Editor;
@@ -42,4 +42,3 @@ describe('TableRowEx Extension', () => {
     expect(html).toContain('width: 240px');
   });
 });
-

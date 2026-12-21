@@ -3,14 +3,14 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { DOMSerializer, Fragment, Node } from 'prosemirror-model';
-import { EditorView, NodeView } from 'prosemirror-view';
-import { HamBurgerIcon, HamBurgerIconProps } from './Dropdown';
-import { createPopUp, PopUpHandle, atAnchorTopCenter } from '../../commands';
+import { DOMSerializer, Fragment, Node } from '@tiptap/pm/model';
+import { EditorView, NodeView } from '@tiptap/pm/view';
+import { getUiHost } from '../../licit/uiHost';
+import type { UiHandle } from '../../licit/uiHost';
 import { getFragment } from './Types';
 
 // There should only be one copy of this popup anywhere.
-let _popUp_subMenu: PopUpHandle | undefined;
+let _popUp_subMenu: UiHandle | undefined;
 
 export class ReferenceView implements NodeView {
   readonly dom: HTMLElement;
@@ -158,18 +158,29 @@ export class ReferenceView implements NodeView {
     }
     const anchorEl = (e.currentTarget as globalThis.Node) ?? this.dom;
     this.destroyPopup();
-    const viewPops: HamBurgerIconProps = {
-      onMouseOut: this.destroyPopup,
-      options: [
-        { label: 'Go to doc', command: () => this.goToRef() },
-        { label: 'Delete', command: () => this.delete() },
-      ],
-    };
-    _popUp_subMenu = createPopUp(HamBurgerIcon, viewPops, {
-      anchor: anchorEl,
-      autoDismiss: false,
-      position: atAnchorTopCenter,
-    });
+    const ui = getUiHost(this.view.state);
+    if (!ui?.openMenu) {
+      return;
+    }
+    _popUp_subMenu =
+      ui.openMenu({
+        anchor: anchorEl instanceof HTMLElement ? anchorEl : null,
+        items: [
+          {
+            id: 'go-to-doc',
+            label: 'Go to doc',
+            onClick: () => this.goToRef(),
+          },
+          {
+            id: 'delete',
+            label: 'Delete',
+            onClick: () => this.delete(),
+          },
+        ],
+        onClose: () => {
+          _popUp_subMenu = undefined;
+        },
+      }) ?? undefined;
   }
 
   hideIcon(e: Event): void {

@@ -8,15 +8,13 @@ import {
   TextSelection,
   Selection,
   Transaction,
-} from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
-import { CellSelection } from 'prosemirror-tables';
-import { EditorView } from 'prosemirror-view';
-import { Mark, Node, Fragment, Schema, MarkType } from 'prosemirror-model';
+} from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { CellSelection } from '@tiptap/pm/tables';
+import { EditorView } from '@tiptap/pm/view';
+import { Node, Fragment } from '@tiptap/pm/model';
 import { UICommand } from '../../core';
 import {
-  atViewportCenter,
-  createPopUp,
   MarkToggleCommand,
   TextColorCommand,
   TextHighlightCommand,
@@ -25,47 +23,31 @@ import {
   TextLineSpacingCommand,
   TextAlignCommand,
   IndentCommand,
-  getLineSpacingValue,
   isColumnCellSelected,
   getSelectedCellPositions,
   findParagraphsInNode,
 } from '../../commands';
-import { AlertInfo } from './ui/AlertInfo';
-import { CustomStyleEditor } from './ui/CustomStyleEditor';
+import { getUiHost } from '../../licit/uiHost';
 import { ParagraphSpacingCommand } from './ParagraphSpacingCommand';
 import {
   removeTextAlignAndLineSpacing,
-  clearCustomStyleAttribute,
 } from './clearCustomStyleMarks';
 import {
   getCustomStyleByName,
   getCustomStyleByLevel,
   isPreviousLevelExists,
-  setStyles,
-  saveStyle,
-  getStylesAsync,
+  getCustomStylesFromState,
   addStyleToList,
   registerStyleCacheInvalidator,
 } from './customStyle';
+import type { CustomStyleSource } from './customStyle';
+import { createSetCustomStylesTransaction } from './SetCustomStylesCommand';
 import type { Style } from './StyleRuntime';
-import {
-  MARKSTRONG,
-  MARKEM,
-  MARKTEXTCOLOR,
-  MARKFONTSIZE,
-  MARKFONTTYPE,
-  MARKSTRIKE,
-  MARKSUPER,
-  MARKSUB,
-  MARKTEXTHIGHLIGHT,
-  MARKUNDERLINE,
-} from './MarkNames';
 import { PARAGRAPH } from './NodeNames';
 import {
   RESERVED_STYLE_NONE,
   RESERVED_STYLE_NONE_NUMBERING,
 } from './CustomStyleNodeSpec';
-import JSONEditor from './ui/JSONEditor';
 export const STRONG = 'strong';
 export const EM = 'em';
 export const COLOR = 'color';
@@ -79,7 +61,6 @@ export const ALIGN = 'align';
 export const LHEIGHT = 'lineHeight';
 export const SAFTER = 'paragraphSpacingAfter';
 export const SBEFORE = 'paragraphSpacingBefore';
-export const ATTR_OVERRIDDEN = 'overridden';
 export const INDENT = 'indent';
 export const NUMBERING = 'hasNumbering';
 export const LEVELBASEDINDENT = 'isLevelbased';
@@ -107,10 +88,8 @@ const selectedNodes: NodeWithPos[] = [];
 // Per-styleName caches for commands and marks. Cleared via
 // registerStyleCacheInvalidator when the style list changes.
 let styleCommandsCache = new Map<string, UICommand[]>();
-let styleMarksCache = new Map<string, Mark[]>();
 registerStyleCacheInvalidator(() => {
   styleCommandsCache = new Map<string, UICommand[]>();
-  styleMarksCache = new Map<string, Mark[]>();
 });
 
 function getCachedStyleCommands(
@@ -128,21 +107,6 @@ function getCachedStyleCommands(
   return commands;
 }
 
-function getCachedMarksByStyleName(
-  styleName: string,
-  schema: Schema
-): Mark[] {
-  if (!styleName) {
-    return getMarkByStyleName(styleName, schema);
-  }
-  let marks = styleMarksCache.get(styleName);
-  if (!marks) {
-    marks = getMarkByStyleName(styleName, schema);
-    styleMarksCache.set(styleName, marks);
-  }
-  return marks;
-}
-
 // Shallow attribute equality check — used to detect no-op style rewrites.
 function shallowAttrsEqual(
   a: Record<string, unknown>,
@@ -158,36 +122,6 @@ function shallowAttrsEqual(
   }
   return true;
 }
-
-// Check if a paragraph node's text children already have exactly the
-// expected marks (plus any preserved link/override/spacer marks). If so,
-// the remove-all-marks + re-add cycle can be skipped entirely.
-function nodeAlreadyStyled(node: Node, expectedMarks: Mark[]): boolean {
-  let hasTextChildren = false;
-  let allCorrect = true;
-  node.forEach((child) => {
-    if (!child.isText || !allCorrect) return;
-    hasTextChildren = true;
-    const relevant = (child.marks || []).filter(
-      (m) =>
-        m.type.name !== 'link' &&
-        m.type.name !== 'override' &&
-        m.type.name !== 'spacer'
-    );
-    if (relevant.length !== expectedMarks.length) {
-      allCorrect = false;
-      return;
-    }
-    for (const em of expectedMarks) {
-      if (!relevant.some((rm) => rm.eq(em))) {
-        allCorrect = false;
-        return;
-      }
-    }
-  });
-  return !hasTextChildren || allCorrect;
-}
-
 function getCustomStyleCommandsEx(
   customStyle,
   property: string,
@@ -335,7 +269,7 @@ export class CustomStyleCommand extends UICommand {
   _customStyleName: string;
   _customStyle;
   _styleNameToCreate;
-  _popUp = null;
+  _pending = false;
   _level = 0;
 
   constructor(
@@ -399,7 +333,10 @@ export class CustomStyleCommand extends UICommand {
     selection?: Selection
   ) {
     let done = false;
-    let tr = this.clearCustomStyles(state.tr.setSelection(selection), state);
+    let tr = this.clearCustomStyles(
+      state.tr.setSelection(selection),
+      state
+    );
 
     hasMismatchHeirarchy(state, tr, node, startPos, endPos);
     // [FS] IRAD-1480 2021-06-25
@@ -409,14 +346,8 @@ export class CustomStyleCommand extends UICommand {
     if (newAttrs) {
       newAttrs['styleName'] = RESERVED_STYLE_NONE;
       newAttrs['id'] = '';
-      // [FS] IRAD-1414 2021-07-12
-      // FIX: Applied number/bullet list removes when 'Clear Style'
-      const isOverriddenIndent = newAttrs.overriddenIndent ?? null;
-      newAttrs['indent'] = isOverriddenIndent ? newAttrs.indent : 0;
-      newAttrs['overriddenIndent'] = isOverriddenIndent;
-      newAttrs['overriddenIndentValue'] = isOverriddenIndent
-        ? newAttrs.overriddenIndentValue
-        : null;
+      // `indent` is now a plain user-override attr — it survives a
+      // clear-style because it no longer carries style-provided values.
       tr = tr.setNodeMarkup(startPos, undefined, newAttrs);
     }
 
@@ -462,7 +393,7 @@ export class CustomStyleCommand extends UICommand {
       endPos
     );
     if (!isValidated) {
-      this.showAlert();
+      void this.showAlert(state);
       return false;
     }
 
@@ -482,13 +413,13 @@ export class CustomStyleCommand extends UICommand {
     const newattrs = { ...(node ? node.attrs : {}) };
 
     if ('newstyle' === this._customStyle) {
-      this.editWindow(state, view, 0);
+      void this.editWindow(state, view, 0);
       return false;
     } else if ('editall' === this._customStyle) {
       if (event?.ctrlKey) {
-        this.jsonEditor(view);
+        void this.jsonEditor(view);
       } else {
-        this.editWindow(state, view, 3);
+        void this.editWindow(state, view, 3);
       }
       return false;
     }
@@ -530,7 +461,7 @@ export class CustomStyleCommand extends UICommand {
       endPos,
       this._customStyle ? this._customStyle.styleName : ''
     );
-    return hasMismatch ? checkLevlsAvailable() : true;
+    return hasMismatch ? checkLevlsAvailable(state) : true;
   }
 
   applySelectedStyle(
@@ -542,7 +473,7 @@ export class CustomStyleCommand extends UICommand {
     tr = applyStyle(
       this._customStyle,
       'Default' === this._customStyle.styleName
-        ? 'Normal'
+        ? RESERVED_STYLE_NONE
         : this._customStyle.styleName,
       state,
       tr
@@ -560,25 +491,12 @@ export class CustomStyleCommand extends UICommand {
     return true;
   }
 
-  showAlert() {
-    const anchor = null;
-    this._popUp = createPopUp(
-      AlertInfo,
-      {
-        content:
-          'This Numberings breaks heirarchy, Previous levels are missing ',
-        title: 'Style Error!!!',
-      },
-      {
-        anchor,
-        position: atViewportCenter,
-        onClose: () => {
-          if (this._popUp) {
-            this._popUp = null;
-          }
-        },
-      }
-    );
+  showAlert(state?: EditorState) {
+    return getUiHost(state)?.promptAlert?.({
+      content:
+        'This Numberings breaks heirarchy, Previous levels are missing ',
+      title: 'Style Error!!!',
+    });
   }
 
   // [FS] IRAD-1053 2020-12-17
@@ -591,10 +509,14 @@ export class CustomStyleCommand extends UICommand {
       selection.$from.depth === 0 ? 1 : selection.$from.depth
     );
     const to = selection.$to?.end();
-    const range = { from, to };
-    doc.nodesBetween(from, to, (node) => {
+    doc.nodesBetween(from, to, (node, pos) => {
       if (this.hasCustomStyle(node)) {
-        tr = this.removeNodeStyleMarks(node, tr, range);
+        // Styles are rendered from the `styleName` attr — clearing means
+        // resetting the attr. Marks are user-applied and are preserved.
+        tr = tr.setNodeMarkup(pos, undefined, {
+          ...node.attrs,
+          styleName: RESERVED_STYLE_NONE,
+        });
       }
     });
     return tr;
@@ -606,113 +528,70 @@ export class CustomStyleCommand extends UICommand {
     );
   }
 
-  removeNodeStyleMarks(
-    node: Node,
-    tr: Transform,
-    range: { from: number; to: number }
-  ): Transform {
-    // Check for overridden marks in text nodes inside the paragraph
-    for (let i = 0; i < node.childCount; i++) {
-      const child = node.child(i);
-      if (!this.hasRemovableTextMarks(child)) {
-        continue;
-      }
-
-      range.to = range.from + child.nodeSize;
-      tr = this.removeEligibleMarks(
-        child.marks,
-        tr,
-        node,
-        range.from,
-        range.to
-      );
-      range.from = range.to;
+  // shows the create style prompt via the host UI
+  editWindow(state: EditorState, view: EditorView | undefined, mode: number) {
+    const ui = getUiHost(view?.state ?? state);
+    if (!view || this._pending || !ui?.promptStyleEditor) {
+      return Promise.resolve(undefined);
     }
-    return tr;
-  }
-
-  hasRemovableTextMarks(node: Node): boolean {
-    return node.isText && node.marks.length > 0;
-  }
-
-  removeEligibleMarks(
-    marks: readonly Mark[],
-    tr: Transform,
-    node: Node,
-    from: number,
-    to: number
-  ): Transform {
-    const marksToRemove = marks.filter(
-      (mark) => mark.attrs.overridden !== true
-    );
-    for (const mark of marksToRemove) {
-      if ('link' !== mark.type.name) {
-        tr = this.removeMarks(mark, tr, node, from, to);
-      }
-    }
-    return tr;
-  }
-
-  removeMarks(mark, tr: Transform, node: Node, from: number, to: number) {
-    // reset the custom style name to NONE after remove the styles
-    clearCustomStyleAttribute(node);
-    tr = tr.removeMark(from, to, mark.type);
-    return tr;
-  }
-
-  // shows the create style popup
-  editWindow(state: EditorState, view: EditorView, mode: number) {
     const { dispatch } = view;
     const tr = state.tr;
     const doc = state.doc;
 
-    this._popUp = createPopUp(
-      CustomStyleEditor,
-      this.createCustomObject(view, mode),
-      {
-        autoDismiss: false,
-        position: atViewportCenter,
-        onClose: (val) => {
-          if (this._popUp) {
-            this._popUp = null;
-            //handle save style object part here
-            if (undefined !== val) {
-              // [FS] IRAD-1231 2021-03-02
-              // Issue fix: The edited styles are not affected the document
-              if (3 === mode) {
-                // edit All
-                for (const style of val) {
-                  this.getCustomStyles(style, view);
-                }
-              } else {
-                // new style
-                this.createNewStyle(val, tr, state, dispatch, doc);
-              }
-            }
-          }
-          view.focus();
-        },
-      }
-    );
-  }
-  jsonEditor(view: EditorView) {
-    this._popUp = createPopUp(
-      JSONEditor,
-      {
+    this._pending = true;
+    return ui
+      .promptStyleEditor({
+        mode: 0 === mode ? 'create' : 'edit',
+        styleName: this._styleNameToCreate,
+        style: this._customStyle,
+        styles: getCustomStylesFromState(state),
         editorView: view,
-      },
-      {
-        autoDismiss: false,
-        modal: true,
-        position: atViewportCenter,
-        onClose: () => {
-          if (this._popUp) {
-            this._popUp = null;
-            view.focus();
+      })
+      .then((val) => {
+        //handle save style object part here
+        if (undefined !== val) {
+          // [FS] IRAD-1231 2021-03-02
+          // Issue fix: The edited styles are not affected the document
+          if (3 === mode) {
+            // edit All
+            for (const style of val as string[]) {
+              this.getCustomStyles(style, view);
+            }
+          } else {
+            // new style
+            this.createNewStyle(val, tr, state, dispatch, doc);
           }
-        },
-      }
-    );
+        }
+      })
+      .finally(() => {
+        this._pending = false;
+        view.focus();
+      });
+  }
+  jsonEditor(view: EditorView | undefined) {
+    const ui = getUiHost(view?.state);
+    if (!view || this._pending || !ui?.promptJsonEditor) {
+      return Promise.resolve(undefined);
+    }
+    this._pending = true;
+    return ui
+      .promptJsonEditor?.({
+        json: getCustomStylesFromState(view.state),
+      })
+      .then((val) => {
+        if (undefined !== val) {
+          const styles = (
+            'string' === typeof val ? JSON.parse(val) : val
+          ) as Style[];
+          view.dispatch(createSetCustomStylesTransaction(view.state, styles));
+        }
+        return undefined;
+      })
+      .catch(console.warn)
+      .finally(() => {
+        this._pending = false;
+        view.focus();
+      });
   }
   createNewStyle(
     val,
@@ -726,41 +605,32 @@ export class CustomStyleCommand extends UICommand {
     // Issue: Allow to create custom style numbering level 2 without level 1
     if (
       styleHasNumbering(val) &&
-      !isValidHeirarchy(val.styleName, Number.parseInt(val.styles.styleLevel))
+      !isValidHeirarchy(
+        val.styleName,
+        Number.parseInt(val.styles.styleLevel),
+        state
+      )
     ) {
-      this.showAlert();
+      void this.showAlert(state);
     } else {
-      saveStyle(val)
-        .then((result) => {
-          //in bladelicitruntime, the response of the saveStyle() changed from list to a object
-          //so need to add that style object to the current style list
-          if (!Array.isArray(result)) {
-            result = addStyleToList(result);
-          }
-          setStyles(result);
-          tr = tr.setSelection(TextSelection.create(doc, 0, 0));
-          // Apply created styles to document
-          const { selection } = state;
-          const startPos = selection.$from.before(1);
-          const endPos = selection.$to.after(1);
-          const node = getNode(state, startPos, endPos, tr);
-          // Fix: Shows alert message 'This Numberings breaks hierarchy, Previous levels are missing' on create styles
-          // if a numbering applied in editor.
-          if (!styleHasNumbering(val) || isValidHeirarchy(val.styleName, 0)) {
-            // to add previous hierarchy levels
-            hasMismatchHeirarchy(
-              state,
-              tr,
-              node,
-              startPos,
-              endPos,
-              val.styleName
-            );
-            tr = applyStyle(val, val.styleName, state, tr) as Transaction;
-            dispatch(tr);
-          }
-        })
-        .catch(console.warn);
+      const nextStyles = addStyleToList(val, state);
+      if (nextStyles) {
+        dispatch(createSetCustomStylesTransaction(state, nextStyles));
+      }
+      tr = tr.setSelection(TextSelection.create(doc, 0, 0));
+      // Apply created styles to document
+      const { selection } = state;
+      const startPos = selection.$from.before(1);
+      const endPos = selection.$to.after(1);
+      const node = getNode(state, startPos, endPos, tr);
+      // Fix: Shows alert message 'This Numberings breaks hierarchy, Previous levels are missing' on create styles
+      // if a numbering applied in editor.
+      if (!styleHasNumbering(val) || isValidHeirarchy(val.styleName, 0, state)) {
+        // to add previous hierarchy levels
+        hasMismatchHeirarchy(state, tr, node, startPos, endPos, val.styleName);
+        tr = applyStyle(val, val.styleName, state, tr) as Transaction;
+        dispatch(tr);
+      }
     }
   }
 
@@ -772,7 +642,13 @@ export class CustomStyleCommand extends UICommand {
   ) {
     let tr = state.tr;
     if (newattrs) {
-      newattrs['reset'] = 'true';
+      // "Restart Numbering" is a toggle: when the selected paragraph
+      // already carries the `reset` flag, clear it back to inherit;
+      // otherwise set it so the `[reset='true']` counter-set rules
+      // re-seed the list counters for this paragraph and its descendants.
+      const isReset =
+        newattrs['reset'] === true || newattrs['reset'] === 'true';
+      newattrs['reset'] = isReset ? null : true;
       tr = tr.setNodeMarkup(startPos, undefined, newattrs);
     }
     if (dispatch) {
@@ -783,150 +659,28 @@ export class CustomStyleCommand extends UICommand {
   // [FS] IRAD-1231 2021-03-02
   // update the document with the edited styles list.
   getCustomStyles(styleName: string, editorView: EditorView) {
-    getStylesAsync()
-      .then((result) => {
-        if (styleName) {
-          const { dispatch, state } = editorView;
-          let tr;
-          for (const obj of result) {
-            if (styleName === obj.styleName) {
-              tr = updateDocument(state, state.tr, styleName, obj);
-            }
-          }
-          if (tr) {
-            dispatch(tr);
-          }
-        }
-      })
-      .catch(console.error);
-  }
-
-  // creates a sample style object
-  createCustomObject(editorView: EditorView, mode: number) {
-    return {
-      styleName: this._styleNameToCreate,
-      mode: mode, //0 = new , 1- modify, 2- rename, 3- editall
-      styles: {},
-      // runtime: runtime,
-      editorView: editorView,
-      theme: UICommand.theme,
-    };
-  }
-}
-
-export const compareAttributes = (mark, style): boolean => {
-  if (mark.attrs[ATTR_OVERRIDDEN] !== undefined && mark.attrs[ATTR_OVERRIDDEN])
-    return false;
-
-  switch (mark.type.name) {
-    case MARKSTRONG:
-      return style[STRONG] !== undefined;
-    case MARKEM:
-      return style[EM] !== undefined;
-    case MARKTEXTCOLOR:
-      return mark.attrs['color'] === style[COLOR];
-    case MARKFONTSIZE:
-      return mark.attrs['pt'] == Number(style[FONTSIZE]);
-    case MARKFONTTYPE:
-      return mark.attrs['name'] === style[FONTNAME];
-    // FIX: strike through formatting not being respected on re-entry into doc editor mode.
-    case MARKSTRIKE:
-    case MARKSUPER:
-    case MARKSUB:
-      return false;
-    case MARKTEXTHIGHLIGHT:
-      return mark.attrs['highlightColor'] === style['textHighlight'];
-    case MARKUNDERLINE:
-      return style[UNDERLINE] !== undefined;
-    default:
-      return false;
-  }
-};
-
-export function compareMarkWithStyle(
-  mark: {
-    type: { name: string; create?: (attrs?: unknown) => unknown };
-    attrs: Record<string, unknown>;
-  },
-  style: Record<string, unknown> | null | undefined,
-  tr: Transform,
-  _startPos,
-  _endPos,
-  retObj: { modified: boolean }
-): Transform {
-  if (!style) return tr;
-  const overridden = !compareAttributes(mark, style);
-
-  if (
-    undefined !== mark.attrs[ATTR_OVERRIDDEN] &&
-    mark.attrs[ATTR_OVERRIDDEN] !== overridden &&
-    (tr as Transaction).selection
-  ) {
-    mark.attrs[ATTR_OVERRIDDEN] = overridden;
-    retObj.modified = true;
-  }
-
-  return tr;
-}
-
-export function getMarkByStyleName(styleName: string, schema: Schema): Mark[] {
-  const styleProp = getCustomStyleByName(styleName);
-  const marks: Mark[] = [];
-  if (!styleProp?.styles) {
-    return marks;
-  }
-
-  for (const property in styleProp.styles) {
-    const mark = createStyleMark(property, styleProp.styles[property], schema);
-    if (mark) {
-      marks.push(mark);
+    const { dispatch, state } = editorView;
+    const styles = getCustomStylesFromState(state);
+    const style = styles.find((obj) => styleName === obj.styleName);
+    if (!style) {
+      return;
     }
-  }
-
-  return marks;
-}
-
-function createStyleMark(property: string, value, schema: Schema): Mark | null {
-  switch (property) {
-    case STRONG:
-    case BOLDPARTIAL:
-      return value ? schema.marks[MARKSTRONG]?.create() : null;
-    case EM:
-      return value ? schema.marks[MARKEM]?.create() : null;
-    case COLOR:
-      return schema.marks[MARKTEXTCOLOR]?.create(
-        value ? { color: value } : null
-      );
-    case FONTSIZE:
-      return schema.marks[MARKFONTSIZE]?.create(value ? { pt: value } : null);
-    case FONTNAME:
-      return schema.marks[MARKFONTTYPE]?.create(value ? { name: value } : null);
-    case TEXTHL:
-      return schema.marks[MARKTEXTHIGHLIGHT]?.create(
-        value ? { highlightColor: value } : null
-      );
-    case UNDERLINE:
-      return schema.marks[MARKUNDERLINE]?.create();
-    default:
-      return null;
+    const tr = updateDocument(state, state.tr, styleName, style);
+    if (tr) {
+      dispatch(tr as Transaction);
+    }
   }
 }
 
 function getUpdatedAttrs(
   node: Node,
-  styleProp: Style,
+  _styleProp: Style,
   styleName: string
 ): Record<string, unknown> {
   const newattrs = { ...node.attrs };
 
-  if (!node?.attrs?.overriddenIndent) {
-    newattrs.indent = null;
-  }
+  // `indent` is a plain user-override attr now; keep it untouched.
   newattrs.styleName = styleName;
-  if (styleProp.styles.indentPosition) {
-    newattrs.indentPosition = styleProp.styles.indentPosition;
-    newattrs.hangingIndent = true;
-  }
 
   return newattrs;
 }
@@ -939,52 +693,23 @@ function applyCommandAttrs(
 ): Record<string, unknown> {
   if (!styleProp?.styles) return newattrs;
 
+  // `align`/`lineSpacing`/`indent`/`paragraphSpacing*` are plain
+  // per-paragraph override attrs now — preserve whatever the user set and
+  // let the resolved style render when an attr is unset. Do not copy style
+  // values into the attrs, or they would stick as stale overrides.
   if (element instanceof TextAlignCommand) {
-    newattrs.align = node?.attrs?.overriddenAlign
-      ? node.attrs.overriddenAlignValue
-      : styleProp.styles.align;
+    newattrs.align = node?.attrs?.align ?? null;
   } else if (element instanceof TextLineSpacingCommand) {
-    newattrs.lineSpacing = node?.attrs?.overriddenLineSpacing
-      ? node.attrs.overriddenLineSpacingValue
-      : getLineSpacingValue(styleProp.styles.lineHeight || '');
+    newattrs.lineSpacing = node?.attrs?.lineSpacing ?? null;
   } else if (element instanceof ParagraphSpacingCommand) {
     newattrs.paragraphSpacingAfter =
-      styleProp.styles.paragraphSpacingAfter || null;
+      node?.attrs?.paragraphSpacingAfter ?? null;
     newattrs.paragraphSpacingBefore =
-      styleProp.styles.paragraphSpacingBefore || null;
+      node?.attrs?.paragraphSpacingBefore ?? null;
   } else if (element instanceof IndentCommand) {
-    if (node?.attrs?.overriddenIndent) {
-      newattrs.indent = node.attrs.overriddenIndentValue;
-    } else if (styleProp.styles.isLevelbased) {
-      newattrs.indent = styleProp.styles.styleLevel;
-    } else {
-      newattrs.indent = styleProp.styles.indent;
-    }
+    newattrs.indent = node?.attrs?.indent ?? null;
   }
   return newattrs;
-}
-
-function executeStyleCommand(
-  element: UICommand,
-  state: EditorState,
-  tr: Transaction | Transform,
-  startPos: number,
-  endPos: number,
-  isTableColumnCell = false
-): Transaction | Transform {
-  const handler = isTableColumnCell
-    ? element.executeCustomStyleForTable
-    : element.executeCustom;
-
-  if (!handler || typeof handler !== 'function') {
-    return tr;
-  }
-
-  const returnVal: unknown = handler.call(element, state, tr, startPos, endPos);
-
-  return typeof returnVal === 'boolean'
-    ? tr
-    : (returnVal as Transaction | Transform);
 }
 
 type TableColumnCellStyleContext = {
@@ -1008,10 +733,9 @@ export function applyStyleForTableColumnCell(
     startPos,
   } = context;
   const loading = !styleProp;
-  tr = removeAllMarksExceptLinkForTableColumnCell(startPos, node, tr);
 
   if (loading || !opt) {
-    styleProp = getCustomStyleByName(styleName);
+    styleProp = getCustomStyleByName(styleName, state);
   }
 
   if (!styleProp?.styles) {
@@ -1028,22 +752,12 @@ export function applyStyleForTableColumnCell(
 
   for (const element of _commands) {
     newattrs = applyCommandAttrs(element, node, styleProp, newattrs);
-    tr = executeStyleCommand(
-      element,
-      state,
-      tr,
-      startPos,
-      startPos + node.nodeSize,
-      true
-    );
   }
   const originalSelectionPos = state.selection?.from;
-  const storedmarks = getMarkByStyleName(styleName, state.schema);
   newattrs.id = null === newattrs.id ? '' : null;
   if (isAllowedNode(node)) {
     tr = tr.setNodeMarkup(startPos, undefined, newattrs);
   }
-  (tr as Transaction).storedMarks = storedmarks;
   if (restoreSelection && originalSelectionPos) {
     (tr as Transaction).setSelection(
       TextSelection.create(tr.doc, originalSelectionPos)
@@ -1071,14 +785,18 @@ function applyStyleEx<T extends Transaction | Transform>(
 
   // Resolve styleProp early so we can detect no-ops before removing marks.
   if (loading || !opt) {
-    styleProp = getCustomStyleByName(styleName);
+    styleProp = getCustomStyleByName(styleName, state);
   }
 
   if (styleProp?.styles) {
     tr = applystyleExt(styleProp, styleName, state, tr, context, endPos);
   } else {
-    // No style — just remove marks (original behavior for clearing styles)
-    tr = removeAllMarksExceptLink(startPos, endPos, tr) as T;
+    // No style — attr-only write (ADR-0002). User-applied marks are
+    // preserved; clearing a style only changes `styleName`.
+    tr = _setNodeAttribute(state, tr, startPos, endPos, {
+      ...(context.node?.attrs ?? {}),
+      styleName,
+    }) as T;
   }
   return tr;
 }
@@ -1095,46 +813,33 @@ function applystyleExt<T extends Transaction | Transform>(
   const { node, startPos } = context;
   let newattrs = { ...node.attrs };
 
-  // Indent overriding not working on a paragraph where custom style is applied
-  if (!node?.attrs?.overriddenIndent) {
-    newattrs.indent = null;
-  }
-
+  // `indent`/`indentPosition` are handled by the plain-attr override model:
+  // the `indent` attr stays untouched (it only holds user overrides) and the
+  // style's `indentPosition` renders via padding-left/text-indent.
   newattrs.styleName = styleName;
-  if (styleProp.styles.indentPosition) {
-    newattrs.indentPosition = styleProp.styles.indentPosition;
-    newattrs.hangingIndent = true;
-  }
 
   // Phase 1: compute newattrs from style commands (attrs only, no marks yet)
   for (const element of _commands) {
     newattrs = applyCommandAttrs(element, node, styleProp, newattrs);
   }
 
-  // No-op check: if attrs are unchanged and marks already match, skip the
-  // entire remove-all-marks + re-add cycle. This is the biggest win on
-  // initial document load where nodes are already correctly styled.
-  const expectedMarks = getCachedMarksByStyleName(styleName, state.schema);
-  if (
-    shallowAttrsEqual(node.attrs, newattrs) &&
-    nodeAlreadyStyled(node, expectedMarks)
-  ) {
+  // ADR-0002: styles are rendered from the `styleName` paragraph attr and
+  // CSS — there is no mark strip/re-add cycle and no `storedMarks`
+  // juggling. If the attrs are unchanged there is nothing to do.
+  if (shallowAttrsEqual(node.attrs, newattrs)) {
     return tr;
   }
 
-  // Phase 2: remove existing marks and re-add style marks
-  // Issue fix: applied link is missing after applying a custom style.
-  tr = removeAllMarksExceptLink(startPos, endPos, tr) as T;
-
-  for (const element of _commands) {
-    tr = executeStyleCommand(element, state, tr, startPos, endPos) as T;
-  }
   const originalSelectionPos = state.selection?.from;
-  const storedmarks = expectedMarks;
   newattrs.id = null === newattrs.id ? '' : null;
 
-  tr = _setNodeAttribute(state, tr, startPos, endPos, newattrs) as T;
-  (tr as Transaction).storedMarks = storedmarks;
+  tr = _setNodeAttribute(
+    state,
+    tr,
+    startPos,
+    endPos,
+    newattrs
+  ) as T;
   if (state.selection && !state.selection.empty) {
     const newFrom = tr?.mapping?.map(state.selection.from);
     const newTo = tr?.mapping?.map(state.selection.to);
@@ -1162,31 +867,32 @@ function styleHasNumbering(style) {
 // Check for the style with previous numbering level exists
 function isValidHeirarchy(
   styleName /* New style to be applied */,
-  level: number
-) {
-  const styleLevel = level > 0 ? level : getStyleLevel(styleName);
+  level: number,
+  state: EditorState
+): boolean {
+  const styleLevel = level > 0 ? level : getStyleLevel(styleName, state);
   // to find if the previous level of this level present
   const previousLevel = styleLevel - 1;
-  return isPreviousLevelExists(previousLevel);
+  return isPreviousLevelExists(previousLevel, state);
 }
 
 // [FS] IRAD-1213 2020-02-23
 // Loop the whole document
 // if any heirachy misses return true and keep the object in a global object
 function hasMismatchHeirarchy(
-  _state: EditorState,
+  state: EditorState,
   tr: Transform,
   node /* The current node */,
   startPos: number,
   endPos: number,
   styleName? /* New style to be applied */
 ) {
-  const styleLevel = Number(getStyleLevel(styleName || ''));
-  const currentLevel = getStyleLevel(node.attrs?.styleName);
+  const styleLevel = Number(getStyleLevel(styleName || '', state));
+  const currentLevel = getStyleLevel(node.attrs?.styleName, state);
   resetHierarchyNodes();
   const attrs = { ...node.attrs };
   attrs['styleName'] = styleName;
-  collectHierarchyNodes(tr, startPos, endPos);
+  collectHierarchyNodes(state, tr, startPos, endPos);
 
   const hasNoSurroundingHierarchy =
     nodesBeforeSelection.length === 0 && nodesAfterSelection.length === 0;
@@ -1194,21 +900,23 @@ function hasMismatchHeirarchy(
     setNewElementObject(attrs, startPos, 0, false);
   }
 
-  const previousLevel = getLastHierarchyLevel(nodesBeforeSelection);
+  const previousLevel = getLastHierarchyLevel(nodesBeforeSelection, state);
   let hasHeirarchyBroken =
     evaluatePreviousHierarchy(
       attrs,
       startPos,
       styleLevel,
       previousLevel,
-      currentLevel
+      currentLevel,
+      state
     ) || hasNoSurroundingHierarchy;
 
   const afterHierarchyResult = evaluateNextHierarchy(
     attrs,
     endPos,
     styleLevel,
-    previousLevel
+    previousLevel,
+    state
   );
   if (afterHierarchyResult !== null) {
     hasHeirarchyBroken = afterHierarchyResult;
@@ -1223,6 +931,7 @@ function resetHierarchyNodes() {
 }
 
 function collectHierarchyNodes(
+  state: EditorState,
   tr: Transform,
   startPos: number,
   endPos: number
@@ -1232,7 +941,7 @@ function collectHierarchyNodes(
       return;
     }
 
-    const nodeStyleLevel = getStyleLevel(node.attrs.styleName);
+    const nodeStyleLevel = getStyleLevel(node.attrs.styleName, state);
     if (!nodeStyleLevel) {
       return;
     }
@@ -1245,12 +954,15 @@ function collectHierarchyNodes(
   });
 }
 
-function getLastHierarchyLevel(nodeArray: NodeWithPos[]): number | null {
+function getLastHierarchyLevel(
+  nodeArray: NodeWithPos[],
+  state: EditorState
+): number | null {
   if (!nodeArray.length) {
     return null;
   }
 
-  return Number(getStyleLevel(nodeArray.at(-1).node.attrs.styleName));
+  return Number(getStyleLevel(nodeArray.at(-1).node.attrs.styleName, state));
 }
 
 function evaluatePreviousHierarchy(
@@ -1258,7 +970,8 @@ function evaluatePreviousHierarchy(
   startPos: number,
   styleLevel: number,
   previousLevel: number | null,
-  currentLevel
+  currentLevel,
+  state: EditorState
 ): boolean {
   if (null === previousLevel && null == currentLevel) {
     if (styleLevel !== 1) {
@@ -1272,7 +985,7 @@ function evaluatePreviousHierarchy(
   if (levelDiff < 0) {
     const isAfter = nodesAfterSelection.length === 0;
     const previousSelectionLevel = isAfter
-      ? getLastHierarchyLevel(nodesBeforeSelection)
+      ? getLastHierarchyLevel(nodesBeforeSelection, state)
       : previousLevel;
     setNewElementObject(attrs, startPos, previousSelectionLevel, isAfter);
     return true;
@@ -1281,7 +994,7 @@ function evaluatePreviousHierarchy(
   if (levelDiff > 0) {
     const selectedLevel =
       selectedNodes.length !== 1 && selectedNodes[0]
-        ? Number(getStyleLevel(selectedNodes[0].node.attrs.styleName))
+        ? Number(getStyleLevel(selectedNodes[0].node.attrs.styleName, state))
         : previousLevel;
     setNewElementObject(attrs, startPos, selectedLevel, false);
   }
@@ -1293,14 +1006,15 @@ function evaluateNextHierarchy(
   attrs,
   endPos: number,
   styleLevel: number,
-  previousLevel: number | null
+  previousLevel: number | null,
+  state: EditorState
 ): boolean | null {
   if (!nodesAfterSelection.length) {
     return null;
   }
 
   const item = nodesAfterSelection[0];
-  const nextLevel = Number(getStyleLevel(item.node.attrs.styleName));
+  const nextLevel = Number(getStyleLevel(item.node.attrs.styleName, state));
   const levelDiff = styleLevel - nextLevel;
 
   if (styleLevel > 1 && levelDiff >= 0) {
@@ -1460,12 +1174,14 @@ function updateElementAfterSelection(
 } {
   let nextSelectedLevel = selectedLevel;
   let nextCounter = counter;
-  const subsequantLevel = Number(getStyleLevel(item.node.attrs.styleName));
+  const subsequantLevel = Number(
+    getStyleLevel(item.node.attrs.styleName, state)
+  );
 
   if (subsequantLevel !== 0 && selectedLevel !== subsequantLevel) {
     if (subsequantLevel - selectedLevel > 1) {
       const nextLevel = subsequantLevel - 1;
-      const style = getCustomStyleByLevel(nextLevel);
+      const style = getCustomStyleByLevel(nextLevel, state);
       if (style) {
         const newattrs = { ...item.node.attrs };
         newattrs.styleName = style.styleName;
@@ -1489,7 +1205,7 @@ function updateElementAfterSelection(
   }
 
   if (subsequantLevel !== 0 && nextCounter === 0 && nodeArrayLength === 0) {
-    const style = getCustomStyleByLevel(1);
+    const style = getCustomStyleByLevel(1, state);
     if (style) {
       const newattrs = { ...item.node.attrs };
       newattrs.styleName = style.styleName;
@@ -1505,7 +1221,7 @@ function updateElementAfterSelection(
   };
 }
 // check the styles with specified levels are defined
-function checkLevlsAvailable() {
+function checkLevlsAvailable(state: EditorState) {
   let isAvailable = true;
   if (MISSED_HEIRACHY_ELEMENT.attrs) {
     for (
@@ -1513,7 +1229,7 @@ function checkLevlsAvailable() {
       index < MISSED_HEIRACHY_ELEMENT.attrs.styleLevel;
       index++
     ) {
-      const styleLevel = getCustomStyleByLevel(index);
+      const styleLevel = getCustomStyleByLevel(index, state);
       if (!styleLevel) {
         isAvailable = false;
         break;
@@ -1542,7 +1258,7 @@ export function insertParagraph(
     // [FS] IRAD-1202 2021-02-15
     // Handle Numbering case for None styles.
     // Use the styleName to hold the style level.
-    const customStyle = getCustomStyleByLevel(index);
+    const customStyle = getCustomStyleByLevel(index, state);
     nodeAttrs = resetNodeAttrs(nodeAttrs, customStyle);
     const paragraphNode = paragraph.create(nodeAttrs, null, null);
     tr = tr.insert(startPos, Fragment.from(paragraphNode));
@@ -1559,8 +1275,6 @@ export function resetNodeAttrs(
   nodeAttrs.styleName = customStyle ? customStyle.styleName : '';
   nodeAttrs.indent = null;
   nodeAttrs.lineSpacing = null;
-  nodeAttrs.paddingBottom = null;
-  nodeAttrs.paddingTop = null;
   return nodeAttrs;
 }
 
@@ -1622,16 +1336,19 @@ export function addElementAfter(
     tr = element.tr;
     const { counter, level } = element;
     if (level === counter) {
-      tr = insertParagraph(nodeAttrs, startPos, tr, 1);
+      tr = insertParagraph(nodeAttrs, startPos, tr, 1, state);
     }
   }
   return tr;
 }
 
-export function getStyleLevel(styleName: string) {
+export function getStyleLevel(
+  styleName: string,
+  source?: CustomStyleSource
+) {
   let styleLevel = 0;
   if (undefined !== styleName && styleName) {
-    const styleProp = getCustomStyleByName(styleName);
+    const styleProp = getCustomStyleByName(styleName, source);
     if (
       styleProp?.styles?.styleLevel
       // FIX: show warning if we delete a custom style with bullet list which is already applied in doucment.
@@ -1656,11 +1373,7 @@ export function applyLatestStyle(
   context: ApplyStyleContext,
   style?: Style
 ): Transaction | Transform {
-  const { node, startPos } = context;
-  tr = applyStyleEx(style, styleName, state, tr, context);
-  // apply bold first word/sentence custom style
-  tr = applyLineStyle(state, tr, node, startPos);
-  return tr;
+  return applyStyleEx(style, styleName, state, tr, context);
 }
 
 function isAllowedNode(node) {
@@ -1679,6 +1392,11 @@ function _setNodeAttribute(
   to: number,
   attribute
 ) {
+  // Attribute writes require a Transaction; plain Transforms (mocks,
+  // non-dispatch pipelines) cannot setNodeMarkup — skip gracefully.
+  if (typeof (tr as Transaction).setNodeMarkup !== 'function') {
+    return tr;
+  }
   // Fast path: if the range covers a single allowed node, skip the
   // nodesBetween traversal and call setNodeMarkup directly.
   if (typeof tr.doc.nodeAt === 'function') {
@@ -1692,80 +1410,6 @@ function _setNodeAttribute(
       tr = tr.setNodeMarkup(startPos, undefined, attribute);
     }
   });
-  return tr;
-}
-
-export function removeAllMarksExceptLinkForTableColumnCell(
-  pos: number,
-  node: Node,
-  tr: Transform
-) {
-  if (node?.type.name !== 'paragraph') {
-    return tr;
-  }
-  // Batch mark removal: collect unique mark types, then issue one removeMark
-  // per type over the full paragraph range (instead of per-text-node-per-mark).
-  const from = pos + 1;
-  const to = pos + node.nodeSize - 1;
-  const markTypesToRemove = new Set<MarkType>();
-  node.forEach((child) => {
-    if (child.isText && child.marks?.length > 0) {
-      child.marks.forEach((mark) => {
-        if (
-          !mark.attrs[ATTR_OVERRIDDEN] &&
-          'link' !== mark.type.name &&
-          'override' !== mark.type.name
-        ) {
-          markTypesToRemove.add(mark.type);
-        }
-      });
-    }
-  });
-  markTypesToRemove.forEach((markType) => {
-    tr = tr.removeMark(from, to, markType);
-  });
-  return tr;
-}
-
-// [FS] IRAD-1087 2020-11-02
-// Issue fix: Missing the applied link after applying a style
-export function removeAllMarksExceptLink(
-  from: number,
-  to: number,
-  tr: Transform
-) {
-  // Batch mark removal: collect unique mark types, then issue one removeMark
-  // per type over the full range (instead of per-text-node-per-mark).
-  const markTypesToRemove = new Set<MarkType>();
-  tr?.doc.nodesBetween(from, to, (node) => {
-    if (node.marks?.length > 0) {
-      node.marks.forEach((mark) => {
-        if (
-          'link' !== mark.type.name &&
-          'override' !== mark.type.name &&
-          'spacer' !== mark.type.name &&
-          !mark.attrs[ATTR_OVERRIDDEN]
-        ) {
-          markTypesToRemove.add(mark.type);
-        }
-      });
-    }
-    return true;
-  });
-  markTypesToRemove.forEach((markType) => {
-    tr = tr.removeMark(from, to, markType);
-  });
-  return tr;
-}
-
-export function handleRemoveMarks(tr: Transform, tasks) {
-  for (const job of tasks) {
-    const { mark } = job;
-    if (!mark.attrs[ATTR_OVERRIDDEN]) {
-      const to = job.pos + job.node?.nodeSize;
-      tr = tr.removeMark(job.pos, to, mark.type);
-    }
-  }
   return tr;
 }
 
@@ -1856,157 +1500,6 @@ export function applyStyleToEachNode(
     });
   }
 
-  tr = applyLineStyle(state, tr, null, 0);
-  return tr;
-}
-// Fix: bold first sentence custom style not showing after reload editor.
-export function applyLineStyle(
-  state: EditorState,
-  tr: Transaction | Transform,
-  node: Node | null,
-  startPos: number
-): Transaction | Transform {
-  if (node) {
-    return applyBoldPartialStyleToNode(state, tr, node, startPos);
-  }
-
-  const { from, to } = getSelectionBounds(state.selection);
-  tr.doc.nodesBetween(from, to, (currentNode, pos) => {
-    tr = applyBoldPartialStyleToNode(state, tr, currentNode, pos);
-  });
-  return tr;
-}
-
-function getSelectionBounds(selection: Selection): {
-  from: number;
-  to: number;
-} {
-  if (selection instanceof CellSelection) {
-    const $anchor = selection.$anchorCell;
-    const $head = selection.$headCell;
-    const firstCell = $anchor.pos < $head.pos ? $anchor : $head;
-    const lastCell = $anchor.pos < $head.pos ? $head : $anchor;
-    return {
-      from: firstCell.pos,
-      to: lastCell.pos + lastCell.nodeAfter.nodeSize,
-    };
-  }
-
-  return {
-    from: selection?.$from.before(
-      selection.$from.depth === 0 ? 1 : selection.$from.depth
-    ),
-    to: selection?.$to?.end(),
-  };
-}
-
-function applyBoldPartialStyleToNode(
-  state: EditorState,
-  tr: Transaction | Transform,
-  node: Node | null,
-  pos: number
-): Transaction | Transform {
-  if (!node?.content || node.content.size <= 0 || !node.attrs?.styleName) {
-    return tr;
-  }
-
-  const styleProp = getCustomStyleByName(node.attrs.styleName);
-  if (!styleProp?.styles?.boldPartial) {
-    return tr;
-  }
-
-  if (!tr) {
-    tr = state.tr;
-  }
-
-  return addMarksToLine(tr, state, node, pos, styleProp.styles.boldSentence);
-}
-// add bold marks to node
-export function addMarksToLine(
-  tr: Transform,
-  state: EditorState,
-  node: Node,
-  pos: number,
-  boldSentence: boolean
-): Transform {
-  const markType = state.schema.marks[MARKSTRONG];
-  if (!markType) return tr;
-
-  const textContent = node.textContent;
-  if (!textContent) return tr;
-  let endIndex = -1;
-  if (boldSentence) {
-    // Get the index of the first sentence-ending character
-    const sentenceEndChars = ['.', '!', '?', '\n'];
-    endIndex = Math.min(
-      ...sentenceEndChars
-        .map((char) => textContent.indexOf(char))
-        .filter((index) => index !== -1)
-    );
-  } else {
-    // Get the index of the first space or sentence-ending character
-    endIndex = textContent.indexOf(' ');
-    if (endIndex === -1) {
-      endIndex = textContent.length;
-    }
-  }
-
-  // No valid sentence or word found
-  if (endIndex === -1 || endIndex === Infinity) return tr;
-  const firstSentence = textContent.slice(0, endIndex + (boldSentence ? 1 : 0));
-  const firstSentenceLen = firstSentence.length;
-
-  // Single-pass replacement for the original two-descendants traversal:
-  //   1) remove old bold marks from text children within the first sentence
-  //   2) once the child covering the end of the first sentence is reached,
-  //      add the new bold mark over the entire first sentence range
-  let cumulativeSize = 0;
-  let childNodePos = pos;
-  let stopTraversal = false;
-  node.descendants((child) => {
-    if (stopTraversal || !child.isText) {
-      return !stopTraversal;
-    }
-
-    // Stop if previous children already exceeded the first sentence length.
-    if (cumulativeSize > firstSentenceLen) {
-      stopTraversal = true;
-      return false;
-    }
-
-    cumulativeSize += child.nodeSize;
-    const mark = child.marks.find((m) => m.type === markType);
-
-    // Remove old bold mark if present and not overridden.
-    if (mark && !mark.attrs.overridden) {
-      tr = tr.removeMark(
-        childNodePos,
-        childNodePos + child.nodeSize + 1,
-        markType
-      );
-    }
-
-    childNodePos = pos + cumulativeSize;
-
-    // When we've covered the first sentence, add the new bold mark and stop.
-    if (firstSentenceLen <= cumulativeSize) {
-      if (!mark) {
-        tr = tr.addMark(pos, pos + firstSentenceLen + 1, markType.create());
-      } else if (!mark.attrs.overridden) {
-        tr = tr.addMark(
-          pos,
-          pos + firstSentenceLen + 1,
-          markType.create({ boldSentence: true })
-        );
-      }
-      // If mark is overridden, skip adding (preserve user override).
-      stopTraversal = true;
-      return false;
-    }
-
-    return true;
-  });
-
   return tr;
 }
 
@@ -2069,7 +1562,7 @@ export function isCustomStyleAlreadyApplied(
   const { doc } = editorState;
   doc.nodesBetween(0, doc.nodeSize - 2, (node) => {
     if (node.content && node.content.size > 0) {
-      const styleLevel = getStyleLevel(styleName);
+      const styleLevel = getStyleLevel(styleName, editorState);
       if (!found && 0 < styleLevel && node.attrs.styleName === styleName) {
         found = true;
       }
@@ -2095,7 +1588,7 @@ export function isLevelUpdated(
   // this custom style (with numbering) already applied in editor
   if (isCustomStyleAlreadyApplied(styleName, state)) {
     // now need to check if user edits the numbering level , if yes then block modify the style
-    const currentLevel = getStyleLevel(styleName);
+    const currentLevel = getStyleLevel(styleName, state);
     // [FS] IRAD-1496 2021-06-25
     // Fix: warning message not showing if deselect numbering and save
     if (

@@ -3,8 +3,8 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import type { LicitDocument, LicitNode } from '../models/licit-document';
-import { blankDocument, blankNode, textNode } from './licit-gen-json';
+import type { LicitDocument } from '../models/licit-document';
+import { attrsNode, blankDocument, blankNode, textNode } from './licit-gen-json';
 import { repairDoc } from './licit-repair';
 
 describe('Doc Repair', () => {
@@ -110,7 +110,7 @@ describe('Doc Repair', () => {
     const inputDoc: LicitDocument = blankDocument(
       {
         ...blankNode('table_header'),
-        attrs: {background: 'red', colwidth: [null]},
+        attrs: { background: 'red', colwidth: [null] },
         content: [],
       },
       {
@@ -135,18 +135,70 @@ describe('Doc Repair', () => {
     expect(horizontalRule.type).toBe('horizontalRule');
   });
 
-  it('keeps existing cell content and respects existing backgroundColor', () => {
+  it('fills empty cells emitted under the tiptap node names', () => {
     const inputDoc: LicitDocument = blankDocument(
       {
-        ...blankNode('table_cell'),
-        attrs: {
-          colwidth: [120],
-          background: 'blue',
-          backgroundColor: 'green',
-        },
-        content: [{...blankNode('paragraph'), content: [textNode('x')]}],
+        ...blankNode('tableCell'),
+        attrs: { colwidth: [null] },
+        content: [],
+      },
+      {
+        ...blankNode('tableHeader'),
+        content: [],
       }
     );
+
+    const result = repairDoc(inputDoc);
+    const [cell, header] = result.content;
+
+    expect(cell.type).toBe('tableCell');
+    expect(cell.attrs?.colwidth).toBeNull();
+    expect(cell.content?.length).toBe(1);
+    expect(cell.content?.[0]?.type).toBe('paragraph');
+
+    expect(header.type).toBe('tableHeader');
+    expect(header.content?.length).toBe(1);
+    expect(header.content?.[0]?.type).toBe('paragraph');
+  });
+
+  it('fills an empty tableRow with a blank cell', () => {
+    const inputDoc: LicitDocument = blankDocument({
+      ...blankNode('tableRow'),
+      content: [],
+    });
+
+    const result = repairDoc(inputDoc);
+    const row = result.content[0];
+
+    expect(row.content?.length).toBe(1);
+    expect(row.content?.[0]?.type).toBe('tableCell');
+    expect(row.content?.[0]?.content?.[0]?.type).toBe('paragraph');
+  });
+
+  it('fills an empty table with a blank row and cell', () => {
+    const inputDoc: LicitDocument = blankDocument({
+      ...blankNode('table'),
+      content: [],
+    });
+
+    const result = repairDoc(inputDoc);
+    const table = result.content[0];
+
+    expect(table.content?.length).toBe(1);
+    expect(table.content?.[0]?.type).toBe('tableRow');
+    expect(table.content?.[0]?.content?.[0]?.type).toBe('tableCell');
+  });
+
+  it('keeps existing cell content and respects existing backgroundColor', () => {
+    const inputDoc: LicitDocument = blankDocument({
+      ...blankNode('table_cell'),
+      attrs: {
+        colwidth: [120],
+        background: 'blue',
+        backgroundColor: 'green',
+      },
+      content: [{ ...blankNode('paragraph'), content: [textNode('x')] }],
+    });
 
     const result = repairDoc(inputDoc);
     const cell = result.content[0];
@@ -198,10 +250,7 @@ describe('Doc Repair', () => {
     const inputDoc = blankDocument(
       blankNode(
         'enhanced_table_figure',
-        blankNode(
-          'enhanced_table_figure_body',
-          blankNode('paragraph', image)
-        ),
+        blankNode('enhanced_table_figure_body', blankNode('paragraph', image)),
         blankNode('enhanced_table_figure_capco', textNode(' '))
       )
     );
@@ -227,7 +276,11 @@ describe('Doc Repair', () => {
     const body = result.content[0].content?.[0];
 
     expect(body?.content?.[0]?.type).toBe('enhanced_table_figure_table');
-    expect(body?.content?.[0]?.content?.[0]).toEqual(table);
+    // The empty table fixture is filled with a blank row by the
+    // empty-table repair.
+    const wrapped = body?.content?.[0]?.content?.[0];
+    expect(wrapped?.type).toBe('table');
+    expect(wrapped?.content?.[0]?.type).toBe('tableRow');
   });
 
   it('recovers displaced notes from legacy EIC body', () => {
@@ -290,10 +343,7 @@ describe('Doc Repair', () => {
         'enhanced_table_figure',
         blankNode(
           'enhanced_table_figure_body',
-          blankNode(
-            'enhanced_table_figure_table',
-            blankNode('table')
-          )
+          blankNode('enhanced_table_figure_table', blankNode('table'))
         ),
         blankNode('enhanced_table_figure_capco', textNode(' '))
       )
@@ -305,44 +355,58 @@ describe('Doc Repair', () => {
     expect(body?.content?.length).toBe(1);
   });
 
-  it('migrates legacy string marks bold/italic to strong/em', () => {
-    const inputDoc: LicitDocument = blankDocument(
-      blankNode('paragraph', {
-        ...textNode('bold text'),
-        marks: ['bold'] as unknown[],
-      } as unknown as LicitNode)
-    );
-
-    const result = repairDoc(inputDoc);
-    const text = result.content[0].content?.[0];
-    expect(text?.marks).toEqual(['strong']);
-  });
-
-  it('migrates legacy object marks {type: bold} to {type: strong}', () => {
-    const inputDoc: LicitDocument = blankDocument(
-      blankNode('paragraph', {
-        ...textNode('bold text'),
-        marks: [{ type: 'bold', attrs: { overridden: false } }],
-      } as unknown as LicitNode)
-    );
-
-    const result = repairDoc(inputDoc);
-    const text = result.content[0].content?.[0];
-    expect(text?.marks).toEqual([
-      { type: 'strong', attrs: { overridden: false } },
-    ]);
-  });
-
-  it('leaves non-legacy marks unchanged', () => {
+  // Mark name/format migration (bold/italic → combinedStyle, etc.) is the
+  // consuming app's job — repairDoc leaves marks untouched.
+  it('leaves marks unchanged', () => {
     const inputDoc: LicitDocument = blankDocument(
       blankNode('paragraph', {
         ...textNode('underlined'),
         marks: ['underline'],
-      } as unknown as LicitNode)
+      })
     );
 
     const result = repairDoc(inputDoc);
     const text = result.content[0].content?.[0];
     expect(text?.marks).toEqual(['underline']);
+  });
+
+  it('remints duplicated objectIds so all ids are unique', () => {
+    const inputDoc: LicitDocument = blankDocument(
+      attrsNode('paragraph', { objectId: 'dup-1' }, textNode()),
+      attrsNode('paragraph', { objectId: 'dup-1' }, textNode()),
+      attrsNode('paragraph', { objectId: 'uniq-1' }, textNode())
+    );
+
+    const result = repairDoc(inputDoc);
+    const ids = result.content.map((node) => node.attrs?.objectId);
+    expect(ids[0]).toBe('dup-1');
+    expect(ids[2]).toBe('uniq-1');
+    expect(ids[1]).toBeTruthy();
+    expect(ids[1]).not.toBe('dup-1');
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  it('remints duplicated objectIds on nested nodes', () => {
+    const inputDoc: LicitDocument = blankDocument(
+      attrsNode(
+        'section',
+        { objectId: 'sec-1' },
+        attrsNode('paragraph', { objectId: 'dup-2' }, textNode())
+      ),
+      attrsNode(
+        'section',
+        { objectId: 'sec-2' },
+        attrsNode('paragraph', { objectId: 'dup-2' }, textNode())
+      )
+    );
+
+    const result = repairDoc(inputDoc);
+    const first = result.content[0].content?.[0].attrs?.objectId;
+    const second = result.content[1].content?.[0].attrs?.objectId;
+    expect(first).toBe('dup-2');
+    expect(second).toBeTruthy();
+    expect(second).not.toBe('dup-2');
+    expect(result.content[0].attrs?.objectId).toBe('sec-1');
+    expect(result.content[1].attrs?.objectId).toBe('sec-2');
   });
 });

@@ -3,15 +3,17 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import ReactDOM from 'react-dom/client';
 import { Node } from '@tiptap/pm/model';
 import type { LicitDocument } from '../models/licit-document';
 import { blankDocument, blankNode } from './licit-gen-json';
 import { normalizeDoc, toSimpleJson } from './normalizer';
+import * as licitModule from '../../licit';
+import type { LicitProps } from '../../licit';
 
+import type { MockInstance } from 'vitest';
 describe('Doc Normalizer Utils', () => {
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   beforeAll(() => {
@@ -30,6 +32,8 @@ describe('Doc Normalizer Utils', () => {
         },
       ],
     };
+    // Editor never becomes ready → the timeout guard must fire.
+    mockCreateLicitEditor(() => undefined);
     await expect(normalizeDoc(inputDoc, [], 0)).rejects.toThrow(
       'Timeout. Licit Editor did not respond.'
     );
@@ -50,6 +54,23 @@ describe('Doc Normalizer Utils', () => {
     expect(doc).not.toBe(inputDoc);
   });
 
+  const mockCreateLicitEditor = (
+    invoke: (props: LicitProps) => void
+  ): MockInstance => {
+    const destroy = vi.fn();
+    return vi
+      .spyOn(licitModule, 'createLicitEditor')
+      .mockImplementation((_host: HTMLElement, props: LicitProps) => {
+        invoke(props);
+        return {
+          destroy,
+          editor: undefined,
+          handle: undefined,
+          update: vi.fn(),
+        };
+      });
+  };
+
   it('should resolve with the normalized document when editor becomes ready', async () => {
     const inputDoc: LicitDocument = {
       ...blankDocument(),
@@ -60,30 +81,18 @@ describe('Doc Normalizer Utils', () => {
       ],
     };
 
-    const unmount = jest.fn();
-    jest.spyOn(ReactDOM, 'createRoot').mockReturnValue({
-      render: jest.fn((element: {
-        props: {
-          children: {
-            props: {
-              onReady?: (licit: {editorView?: {state: {doc: Node}}}) => void;
-            };
-          };
-        };
-      }) => {
-        element.props.children.props.onReady?.({
-          editorView: {
-            state: {
-              doc: inputDoc as unknown as Node,
-            },
+    const spy = mockCreateLicitEditor((props) => {
+      props.onReady?.({
+        editorView: {
+          state: {
+            doc: inputDoc as unknown as Node,
           },
-        });
-      }),
-      unmount,
-    } as unknown as ReactDOM.Root);
+        },
+      } as Parameters<NonNullable<LicitProps['onReady']>>[0]);
+    });
 
     await expect(normalizeDoc(inputDoc, [], 1000)).resolves.toEqual(inputDoc);
-    expect(unmount).toHaveBeenCalled();
+    expect(spy).toHaveBeenCalled();
   });
 
   it('should reject when onReady is called without an editorView', async () => {
@@ -96,20 +105,9 @@ describe('Doc Normalizer Utils', () => {
       ],
     };
 
-    jest.spyOn(ReactDOM, 'createRoot').mockReturnValue({
-      render: jest.fn((element: {
-        props: {
-          children: {
-            props: {
-              onReady?: (licit: {editorView?: {state: {doc: Node}}}) => void;
-            };
-          };
-        };
-      }) => {
-        element.props.children.props.onReady?.({});
-      }),
-      unmount: jest.fn(),
-    } as unknown as ReactDOM.Root);
+    mockCreateLicitEditor((props) => {
+      props.onReady?.({} as Parameters<NonNullable<LicitProps['onReady']>>[0]);
+    });
 
     await expect(normalizeDoc(inputDoc, [], 1000)).rejects.toThrow(SyntaxError);
   });
@@ -124,27 +122,61 @@ describe('Doc Normalizer Utils', () => {
       ],
     };
 
-    jest.spyOn(ReactDOM, 'createRoot').mockReturnValue({
-      render: jest.fn((element: {
-        props: {
-          children: {
-            props: {
-              onReady?: (licit: {editorView?: {state: {doc: Node}}}) => void;
-            };
-          };
-        };
-      }) => {
-        element.props.children.props.onReady?.({
-          editorView: {
-            state: {
-              doc: inputDoc as unknown as Node,
-            },
+    mockCreateLicitEditor((props) => {
+      props.onReady?.({
+        editorView: {
+          state: {
+            doc: inputDoc as unknown as Node,
           },
-        });
-      }),
-      unmount: jest.fn(),
-    } as unknown as ReactDOM.Root);
+        },
+      } as Parameters<NonNullable<LicitProps['onReady']>>[0]);
+    });
 
     await expect(normalizeDoc(inputDoc)).resolves.toEqual(inputDoc);
+  });
+
+  it('should request strict content checking so invalid JSON cannot blank the document', async () => {
+    const inputDoc: LicitDocument = {
+      ...blankDocument(),
+      content: [
+        {
+          ...blankNode('paragraph'),
+        },
+      ],
+    };
+
+    let captured: LicitProps | undefined;
+    mockCreateLicitEditor((props) => {
+      captured = props;
+      props.onReady?.({
+        editorView: {
+          state: {
+            doc: inputDoc as unknown as Node,
+          },
+        },
+      } as Parameters<NonNullable<LicitProps['onReady']>>[0]);
+    });
+
+    await normalizeDoc(inputDoc);
+    expect(captured?.strictContent).toBe(true);
+  });
+
+  it('should reject when the editor throws on invalid content', async () => {
+    const inputDoc: LicitDocument = {
+      ...blankDocument(),
+      content: [
+        {
+          ...blankNode('paragraph'),
+        },
+      ],
+    };
+
+    mockCreateLicitEditor(() => {
+      throw new Error('[tiptap error]: Invalid JSON content');
+    });
+
+    await expect(normalizeDoc(inputDoc)).rejects.toThrow(
+      'Invalid JSON content'
+    );
   });
 });

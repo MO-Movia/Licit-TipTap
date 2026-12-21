@@ -3,14 +3,14 @@
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {GlossaryCommand} from './glossaryCommand';
-import type {IndexItem} from './types';
-import {GlossaryNodeSpec} from './glossaryNodeSpec';
-import {schema, builders} from 'prosemirror-test-builder';
-import {EditorState, TextSelection} from 'prosemirror-state';
-import {Schema} from 'prosemirror-model';
-import {EditorView} from 'prosemirror-view';
-import type {Transform} from 'prosemirror-transform';
+import { GlossaryCommand } from './glossaryCommand';
+import type { IndexItem } from './types';
+import { GlossaryNodeSpec } from './glossaryNodeSpec';
+import { schema, builders } from 'prosemirror-test-builder';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { Schema } from '@tiptap/pm/model';
+import { EditorView } from '@tiptap/pm/view';
+import type { Transform } from '@tiptap/pm/transform';
 
 describe('GlossaryCommand', () => {
   const runtime = {
@@ -29,7 +29,7 @@ describe('GlossaryCommand', () => {
 
   it('should deleteGlossaryNode', () => {
     const effSchema = buildSchema();
-    const {doc, p} = builders(effSchema, {p: {nodeType: 'paragraph'}});
+    const { doc, p } = builders(effSchema, { p: { nodeType: 'paragraph' } });
     const state = EditorState.create({
       doc: doc(p('term')),
       schema: effSchema,
@@ -41,14 +41,14 @@ describe('GlossaryCommand', () => {
 
   it('should executeWithUserInput using selection', () => {
     const effSchema = buildSchema();
-    const {doc, p} = builders(effSchema, {p: {nodeType: 'paragraph'}});
+    const { doc, p } = builders(effSchema, { p: { nodeType: 'paragraph' } });
     const state = EditorState.create({
       doc: doc(p('term')),
       schema: effSchema,
     });
 
     const dom = document.createElement('div');
-    const view = new EditorView({mount: dom}, {state});
+    const view = new EditorView({ mount: dom }, { state });
     const selection = TextSelection.create(view.state.doc, 1, 2);
     view.dispatch(view.state.tr.setSelection(selection));
 
@@ -65,13 +65,13 @@ describe('GlossaryCommand', () => {
 
   it('getSelectedText() returns the selected text in the editor view', () => {
     const effSchema = buildSchema();
-    const {doc, p} = builders(effSchema, {p: {nodeType: 'paragraph'}});
+    const { doc, p } = builders(effSchema, { p: { nodeType: 'paragraph' } });
     const state = EditorState.create({
       doc: doc(p('hello world')),
       schema: effSchema,
     });
     const dom = document.createElement('div');
-    const view = new EditorView({mount: dom}, {state});
+    const view = new EditorView({ mount: dom }, { state });
 
     const selection = TextSelection.create(view.state.doc, 1, 6);
     view.dispatch(view.state.tr.setSelection(selection));
@@ -83,7 +83,7 @@ describe('GlossaryCommand', () => {
 
   it('should wait for user input without runtime', async () => {
     const gm = new GlossaryCommand();
-    const mockState = {} as unknown as EditorState;
+    const mockState = {} as EditorState;
     expect(await gm.waitForUserInput(mockState)).toBeFalsy();
   });
 
@@ -99,8 +99,8 @@ describe('GlossaryCommand', () => {
 
   it('should execute custom', () => {
     const gm = new GlossaryCommand(runtime);
-    const mockState = {} as unknown as EditorState;
-    const mockTr = {} as unknown as Transform;
+    const mockState = {} as EditorState;
+    const mockTr = {} as Transform;
     expect(gm.executeCustom(mockState, mockTr)).toBe(mockTr);
   });
 

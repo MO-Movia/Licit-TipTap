@@ -3,12 +3,12 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState } from 'prosemirror-state';
-import { Transform } from 'prosemirror-transform';
-import { EditorView } from 'prosemirror-view';
+import { EditorState } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
+import { EditorView } from '@tiptap/pm/view';
 
 import { UICommand } from '../../core';
-import { Editor } from '@tiptap/react';
+import { Editor } from '@tiptap/core';
 
 class IndentLessCommand extends UICommand {
 
@@ -28,7 +28,7 @@ class IndentLessCommand extends UICommand {
     return this.getEditor().commands.outdent();
   };
 
-  waitForUserInput(_state: EditorState, _dispatch?: (tr: Transform) => void, _view?: EditorView, _event?: React.SyntheticEvent): Promise<PromiseConstructor> {
+  waitForUserInput(_state: EditorState, _dispatch?: (tr: Transform) => void, _view?: EditorView, _event?: Event): Promise<PromiseConstructor> {
     return Promise.resolve(null);
   }
   executeWithUserInput(_state: EditorState, _dispatch?: (tr: Transform) => void, _view?: EditorView, _inputs?: string): boolean {

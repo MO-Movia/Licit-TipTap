@@ -3,12 +3,17 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {createEditor, doc, p} from 'jest-prosemirror';
-import {PasteJSONPlugin} from './index';
-import {EditorView} from 'prosemirror-view';
-import {schema, builders} from 'prosemirror-test-builder';
-import {Fragment, Schema, Slice} from 'prosemirror-model';
-import {Plugin, PluginKey, EditorState, TextSelection} from 'prosemirror-state';
+import { createEditor, doc, p } from '../../test-utils/prosemirrorTestEnv';
+import { PasteJSONPlugin } from './index';
+import { EditorView } from '@tiptap/pm/view';
+import { schema, builders } from 'prosemirror-test-builder';
+import { Fragment, Schema, Slice } from '@tiptap/pm/model';
+import {
+  Plugin,
+  PluginKey,
+  EditorState,
+  TextSelection,
+} from '@tiptap/pm/state';
 
 class TestPlugin extends Plugin {
   constructor() {
@@ -27,7 +32,7 @@ describe('PasteJSONFPlugin', () => {
   it('should handle insert json', () => {
     const plugin = new PasteJSONPlugin();
     createEditor(doc('<cursor>', p('Hello World')), {
-      plugins: [plugin],
+      plugins: [plugin.pm],
     });
     expect(plugin).toBeDefined();
   });
@@ -45,32 +50,32 @@ describe('PasteJSONFPlugin', () => {
   it('insert method should insert JSON and add an empty line after reference', () => {
     const json = {
       type: 'paragraph',
-      content: [{type: 'text', text: 'Hello world'}],
+      content: [{ type: 'text', text: 'Hello world' }],
     };
     const mySchema = new Schema({
       nodes: schema.spec.nodes,
       marks: schema.spec.marks,
     });
-    const {doc, p} = builders(mySchema, {p: {nodeType: 'paragraph'}});
+    const { doc, p } = builders(mySchema, { p: { nodeType: 'paragraph' } });
     const state = EditorState.create({
       doc: doc(p('Hello World!!!!!!!!!!!!')),
       schema: mySchema,
-      plugins: [plugin],
+      plugins: [plugin.pm],
     });
     state.applyTransaction(state.tr.scrollIntoView());
     const dom = document.createElement('div');
 
     const view = new EditorView(
-      {mount: dom},
+      { mount: dom },
       {
         state: state,
       }
     );
     const selection = TextSelection.create(view.state.doc, 6, 12);
     const tr = view.state.tr.setSelection(selection);
-    view.dispatch = jest.fn();
+    view.dispatch = vi.fn();
     view.updateState(
-      view.state.reconfigure({plugins: [plugin, new TestPlugin()]})
+      view.state.reconfigure({ plugins: [plugin.pm, new TestPlugin()] })
     );
 
     view.dispatch(tr);
@@ -86,14 +91,14 @@ describe('PasteJSONFPlugin', () => {
     });
     const before = 'hello';
     const after = ' world';
-    const effSchema = plugin.getEffectiveSchema(mySchema);
+    const effSchema = mySchema;
     const state = EditorState.create({
       doc: doc(p(before, after)),
       schema: effSchema,
-      plugins: [plugin],
+      plugins: [plugin.pm],
     });
     plugin.spec.appendTransaction?.([], {} as unknown as EditorState, state);
-    expect(plugin.schema).toBeUndefined();
+    expect(plugin.schema).toBe(state.schema);
   });
 
   it('transformPasted method should replace slice', () => {
@@ -102,7 +107,7 @@ describe('PasteJSONFPlugin', () => {
       marks: schema.spec.marks,
     });
     const slice = new Slice(mySchema as unknown as Fragment, 0, 0);
-    Object.assign(slice.content, {childCount: -1});
+    Object.assign(slice.content, { childCount: -1 });
     plugin.slice = slice;
     const transformedSlice = plugin.props.transformPasted?.call(
       plugin,
@@ -119,7 +124,7 @@ describe('PasteJSONFPlugin', () => {
       marks: schema.spec.marks,
     });
     const slice = new Slice(mySchema as unknown as Fragment, 0, 0);
-    Object.assign(slice.content, {childCount: 1});
+    Object.assign(slice.content, { childCount: 1 });
     plugin.slice = slice;
     const transformedSlice = plugin.props.transformPasted?.call(
       plugin,
@@ -133,7 +138,7 @@ describe('PasteJSONFPlugin', () => {
   it('transformPastedText method should parse JSON and set the slice', () => {
     const text = JSON.stringify({
       type: 'paragraph',
-      content: [{type: 'text', text: 'Hello'}],
+      content: [{ type: 'text', text: 'Hello' }],
     });
     const transformedText = plugin.props.transformPastedText?.call(
       plugin,
@@ -148,7 +153,7 @@ describe('PasteJSONFPlugin', () => {
   it('insert method should conatin fragment type', () => {
     const json = {
       type: 'fragment',
-      content: [{type: 'text', text: 'Hello world!!!!!!'}],
+      content: [{ type: 'text', text: 'Hello world!!!!!!' }],
     };
 
     const mySchema = new Schema({
@@ -167,10 +172,10 @@ describe('PasteJSONFPlugin', () => {
           content: 'inline*',
           group: 'block',
           attrs: {
-            id: {default: ''},
+            id: { default: '' },
           },
           toDOM(node) {
-            return ['div', {'data-custom-id': node.attrs.id}, 0];
+            return ['div', { 'data-custom-id': node.attrs.id }, 0];
           },
           parseDOM: [
             {
@@ -194,7 +199,7 @@ describe('PasteJSONFPlugin', () => {
 
     const customDoc = mySchema.nodes.doc.create(
       null, // No attributes
-      mySchema.nodes.reference.create({id: 'my-custom-node'})
+      mySchema.nodes.reference.create({ id: 'my-custom-node' })
     );
 
     // Create an editor state with the custom document
@@ -207,15 +212,15 @@ describe('PasteJSONFPlugin', () => {
     const dom = document.createElement('div');
 
     const view = new EditorView(
-      {mount: dom},
+      { mount: dom },
       {
         state: state,
       }
     );
     plugin.schema = mySchema;
-    view.dispatch = jest.fn();
+    view.dispatch = vi.fn();
     plugin.insert(json, view);
-    const spyMockInsertPara = (plugin.insertParagraph = jest.fn());
+    const spyMockInsertPara = (plugin.insertParagraph = vi.fn());
     expect(spyMockInsertPara).not.toHaveBeenCalled();
   });
 
@@ -224,15 +229,15 @@ describe('PasteJSONFPlugin', () => {
       nodes: schema.spec.nodes,
       marks: schema.spec.marks,
     });
-    const {doc, p} = builders(mySchema, {p: {nodeType: 'paragraph'}});
+    const { doc, p } = builders(mySchema, { p: { nodeType: 'paragraph' } });
     const state = EditorState.create({
       doc: doc(p('Hello World!!')),
       schema: mySchema,
-      plugins: [plugin],
+      plugins: [plugin.pm],
     });
     const dom = document.createElement('div');
     const view = new EditorView(
-      {mount: dom},
+      { mount: dom },
       {
         state: state,
       }

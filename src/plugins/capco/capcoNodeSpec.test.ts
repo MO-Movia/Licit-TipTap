@@ -2,11 +2,11 @@
  * @license MIT
  * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 import { toHeadingDOM, toDOMFn } from './capcoNodeSpec';
-import { Node } from 'prosemirror-model';
+import { Node } from '@tiptap/pm/model';
 
 describe('capconodespec', () => {
   it('should handle toDOM', () => {

@@ -3,11 +3,11 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import ReactDOM from 'react-dom/client';
-import { Licit, LicitProps } from '../../licit';
-import type { Plugin } from '@tiptap/pm/state';
+import { createLicitEditor } from '../../licit';
+import type { LicitProps, LicitSession, PluginEntry } from '../../licit';
 import type { Node } from '@tiptap/pm/model';
-import React from 'react';
+import { migrateImportedMarks } from '../../import/transform.utils';
+import type { LicitDocumentJSON } from '../../import/licit-elements';
 import { LicitDocument } from '../models/licit-document';
 import { repairDoc } from './licit-repair';
 
@@ -22,42 +22,43 @@ import { repairDoc } from './licit-repair';
  */
 export async function normalizeDoc(
   doc: LicitDocument,
-  plugins: Plugin[] = [],
+  plugins: PluginEntry[] = [],
   timeout = 1000
 ): Promise<LicitDocument> {
   const div = document.createElement('div');
   div.hidden = true;
   document.body.appendChild(div);
-  let root: ReactDOM.Root | undefined;
+  let session: LicitSession | undefined;
   try {
     return await new Promise((resolve, reject) => {
       const props: LicitProps = {
-        data: repairDoc(doc),
+        data: repairDoc(
+          migrateImportedMarks(
+            structuredClone(doc) as unknown as LicitDocumentJSON
+          ) as LicitDocument
+        ),
         plugins,
         readOnly: false,
         disabled: false,
         embedded: false,
         height: '100vh',
         width: '100vw',
+        // Invalid input must surface as a rejection — never as a blank doc.
+        strictContent: true,
         onReady: (licit) => resolve(toSimpleJson(licit.editorView?.state.doc)),
       };
-      root = ReactDOM.createRoot(div, {
-        onRecoverableError: reject,
-      });
-      root.render(
-        React.createElement(
-          React.StrictMode,
-          null,
-          React.createElement(Licit, props)
-        )
-      );
+      try {
+        session = createLicitEditor(div, props);
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
       setTimeout(
         () => reject(new Error('Timeout. Licit Editor did not respond.')),
         timeout
       );
     });
   } finally {
-    root?.unmount();
+    session?.destroy();
     div.remove();
   }
 }

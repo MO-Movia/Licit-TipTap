@@ -3,22 +3,23 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { NodeSpec } from 'prosemirror-model';
-import ListItemNodeSpec from './specs/listItemNodeSpec';
-import { BULLET_LIST, LIST_ITEM, ORDERED_LIST } from '../commands';
-import OrderedListNodeSpec from './specs/orderedListNodeSpec';
-import OrderedMap from 'orderedmap';
-import BulletListNodeSpec from './specs/bulletListNodeSpec';
-import LandscapeSectionNodeSpec from './specs/landscapeSectionNodeSpec';
+import BulletListNode from './specs/bulletListNodeSpec';
+import OrderedListNode from './specs/orderedListNodeSpec';
+import ListItemNode from './specs/listItemNodeSpec';
+import LandscapeSectionNode from './specs/landscapeSectionNodeSpec';
+import BookmarkNode from './specs/bookmarkNodeSpec';
 
-const LANDSCAPE_SECTION = 'landscape_section';
-
-export function updateEditorNodes(
-  specNodes: OrderedMap<NodeSpec>
-): OrderedMap<NodeSpec> {
-  specNodes = specNodes.addToEnd(BULLET_LIST, BulletListNodeSpec);
-  specNodes = specNodes.addToEnd(ORDERED_LIST, OrderedListNodeSpec);
-  specNodes = specNodes.addToEnd(LIST_ITEM, ListItemNodeSpec);
-  specNodes = specNodes.addToEnd(LANDSCAPE_SECTION, LandscapeSectionNodeSpec);
-  return specNodes;
-}
+/**
+ * Licit node extensions in schema registration order.
+ *
+ * Order matters for schema parse precedence — this preserves the legacy
+ * `updateEditorNodes` `addToEnd` order:
+ * bullet_list, ordered_list, list_item, landscape_section, bookmark.
+ */
+export const LICIT_NODE_EXTENSIONS = [
+  BulletListNode,
+  OrderedListNode,
+  ListItemNode,
+  LandscapeSectionNode,
+  BookmarkNode,
+];

@@ -5,25 +5,25 @@
 
 import bindScrollHandler from './bindScrollHandler';
 
+import type { Mock } from 'vitest';
 describe('bindScrollHandler', () => {
   let target: HTMLElement;
-  let callback: jest.Mock;
+  let callback: Mock;
   let dispose: {
     dispose: () => void;
   }['dispose'];
 
   // Mocks for browser APIs
-  let mockRequestAnimationFrame: jest.Mock;
-  let mockCancelAnimationFrame: jest.Mock;
+  let mockRequestAnimationFrame: Mock;
+  let mockCancelAnimationFrame: Mock;
 
   beforeEach(() => {
     // Mock browser APIs
-    mockRequestAnimationFrame = jest
-    .fn((cb: FrameRequestCallback) => {
+    mockRequestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
       cb(0); // Execute callback immediately with a dummy timestamp
       return 5; // mock handle ID
     });
-    mockCancelAnimationFrame = jest.fn();
+    mockCancelAnimationFrame = vi.fn();
     global.requestAnimationFrame = mockRequestAnimationFrame;
     global.cancelAnimationFrame = mockCancelAnimationFrame;
 
@@ -42,12 +42,12 @@ describe('bindScrollHandler', () => {
 
     // Mocking the scrollable element style
     const styleMock = { overflow: 'auto' };
-    jest
-      .spyOn(window, 'getComputedStyle')
-      .mockReturnValue(styleMock as CSSStyleDeclaration);
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue(
+      styleMock as CSSStyleDeclaration
+    );
 
     // Create a callback mock function
-    callback = jest.fn();
+    callback = vi.fn();
 
     // Bind the scroll handler
     const scrollHandler = bindScrollHandler(target, callback);
@@ -55,7 +55,7 @@ describe('bindScrollHandler', () => {
   });
 
   afterEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('should debounce the scroll callback', () => {

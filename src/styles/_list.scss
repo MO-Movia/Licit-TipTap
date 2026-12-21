@@ -1,0 +1,279 @@
+@use 'sass:list';
+@use 'sass:string';
+@use 'config' as cfg;
+
+/// Builds the dotted chained-counter `content` value used by `x.x.x`
+/// numbered lists: `counter(ltt-counter-0, decimal) '.' counter(ltt-counter-1,
+/// decimal) '.' … counter(ltt-counter-<last>, decimal) ' '`.
+@function x-counter-chain($last) {
+  $tokens: ();
+
+  @for $i from 0 through $last {
+    $tokens: list.append(
+      $tokens,
+      string.unquote('counter(ltt-counter-#{$i}, decimal)')
+    );
+
+    @if $i == $last {
+      $tokens: list.append($tokens, "' '");
+    } @else {
+      $tokens: list.append($tokens, "'.'");
+    }
+  }
+
+  @return $tokens;
+}
+
+/// The shared inline-block marker box used by level-0 list counters.
+@mixin marker-box($margin-left: -24pt, $width: 24pt, $padding-left: null, $box-sizing: null) {
+  @if $box-sizing {
+    box-sizing: $box-sizing;
+  }
+
+  color: var(--ltt-list-style-color);
+  display: inline-block;
+  font-size: 1em;
+  left: -5px;
+  line-height: 1em;
+  margin-left: $margin-left;
+
+  @if $padding-left {
+    padding-left: $padding-left;
+  }
+
+  position: relative;
+  text-align: right;
+  top: 0;
+  width: $width;
+}
+
+/// Per-level `::before` subjects after `> li >` — preserved verbatim from the
+/// legacy stylesheet (the suffix genuinely differs per indent level).
+$decimal-suffix: (
+  1: 'p::before',
+  2: 'p::before',
+  3: '::before',
+  4: 'p::before',
+  5: 'p ::before',
+  6: '::before',
+);
+$xxx-suffix: (
+  1: 'p::before',
+  2: 'p::before',
+  3: '::before',
+  4: '::before',
+  5: '::before',
+  6: '::before',
+);
+$roman-suffix: (
+  1: '::before',
+  2: 'p::before',
+  3: 'p::before',
+  4: 'p::before',
+  5: 'p::before',
+  6: 'p::before',
+);
+$bracket-types: (
+  'lower_alpha_bracket_closed',
+  'lower_alpha_bracket',
+  'upper_alpha_bracket',
+  'num_bracket_closed',
+  'num_bracket'
+);
+$ul-glyphs: (
+  '\\2022': (6, 3, 0),
+  '\\25cb': (7, 4, 1),
+  '\\25a0': (5, 2),
+);
+
+@include cfg.scoped {
+  /* `counter-reset` is not cumulative: repeated declarations in the same
+   * rule override each other, so every counter must live in ONE
+   * declaration (only the last one would otherwise take effect). */
+  $names: ();
+
+  @for $i from 0 through 7 {
+    $names: list.append($names, string.unquote('ltt-counter-#{$i}'));
+  }
+
+  counter-reset: #{$names};
+
+  & .ProseMirror ol,
+  & .ProseMirror ul {
+    /*
+     * Use `column-span: all` and `display: flow-root` to force formatting context
+     * https://developer.mozilla.org/en-US/docs/Web/Guide/CSS/Block_formatting_context
+     */
+    column-span: all;
+    counter-reset: none;
+    display: flow-root;
+    list-style-type: none;
+    margin: 0;
+    margin-block: 0;
+    padding: 0;
+  }
+
+  // bullet indentation
+  & .ProseMirror li {
+    /* This assumes the space needed for 3 digits numbers */
+    display: block;
+    list-style-type: none;
+    margin: 0;
+    padding: 0;
+    position: relative;
+    zoom: 1;
+  }
+
+  & .ProseMirror li > p {
+    margin: 0;
+    margin-block: 0;
+    padding-left: 24pt;
+  }
+
+  // https://css-tricks.com/numbering-in-style/
+  & .ProseMirror ul li > p::before {
+    @include marker-box;
+  }
+
+  & .ProseMirror ol {
+    --ltt-counter-name: ltt-counter-0;
+    --ltt-list-style-type: decimal;
+    --ltt-counter-reset: 0;
+
+    counter-reset: none;
+  }
+
+  & .ProseMirror ol > li {
+    counter-increment: var(--ltt-counter-name);
+  }
+
+  & .ProseMirror ol:not([data-counter-reset='none']) {
+    counter-reset: var(--ltt-counter-name) var(--ltt-counter-reset);
+  }
+
+  & .ProseMirror ol[data-counter-reset='none'] {
+    counter-reset: none;
+  }
+
+  @each $level, $suffix in $decimal-suffix {
+    & .ProseMirror ol[type='decimal'][data-indent='#{$level}'] > li > #{$suffix} {
+      content: counter(ltt-counter-#{$level}, decimal) '. ';
+    }
+  }
+
+  // [FS] IRAD-1039 2020-08-27
+  // Ordered list x.x.x formatting fix
+  @each $level, $suffix in $xxx-suffix {
+    & .ProseMirror ol[type='x.x.x'][data-indent='#{$level}'] > li > #{$suffix} {
+      content: #{x-counter-chain($level)};
+      margin-left: -20px;
+    }
+  }
+
+  & .ProseMirror ol[type='x.x.x'][data-indent='0'] > li > p::before {
+    @include marker-box;
+
+    content: counter(ltt-counter-0, decimal) '. ';
+  }
+
+  @each $level in (6, 5, 4, 3, 2, 1) {
+    $sels: ();
+
+    @each $type in $bracket-types {
+      $suffix: 'p::before';
+
+      @if $type == 'num_bracket' and $level >= 3 {
+        $suffix: '::before';
+      }
+
+      $sels: list.append(
+        $sels,
+        "& .ProseMirror ol[type='#{$type}'][data-indent='#{$level}'] > li > #{$suffix}",
+        comma
+      );
+    }
+    #{$sels} {
+      content: counter(ltt-counter-#{$level}, decimal) '.';
+
+      @if $level > 1 {
+        margin-left: ($level - 1) * 20px;
+      }
+    }
+  }
+
+  & .ProseMirror ol[type='num_bracket'][data-indent='0'] > li > p::before {
+    @include marker-box;
+
+    content: counter(ltt-counter-0, decimal) ') ';
+  }
+
+  & .ProseMirror ol[type='num_bracket_closed'][data-indent='0'] > li > p::before {
+    @include marker-box;
+
+    content: '(' counter(ltt-counter-0, decimal) ') ';
+  }
+
+  & .ProseMirror ol[type='upper_alpha_bracket'][data-indent='0'] > li > p::before {
+    @include marker-box;
+
+    content: counter(ltt-counter-0, upper-alpha) ') ';
+  }
+
+  & .ProseMirror ol[type='upper_alpha_bracket'][data-indent='0'] > li > p::before,
+  & .ProseMirror ol[type='lower_alpha_bracket'][data-indent='0'] > li > p::before,
+  & .ProseMirror ol[type='lower_alpha_bracket_closed'][data-indent='0'] > li > p::before {
+    overflow: visible;
+    white-space: nowrap;
+  }
+
+  & .ProseMirror ol[type='lower_alpha_bracket'][data-indent='0'] > li > p::before {
+    @include marker-box(-26pt, 28pt, 20px, border-box);
+
+    content: counter(ltt-counter-0, lower-alpha) ') ';
+  }
+
+  & .ProseMirror ol[type='lower_alpha_bracket_closed'][data-indent='0'] > li > p::before {
+    @include marker-box(-28pt, 32pt, 20px, border-box);
+
+    content: '(' counter(ltt-counter-0, lower-alpha) ') ';
+  }
+
+  & .ProseMirror ol[type='decimal'][data-indent='0'] > li > p::before {
+    @include marker-box;
+
+    content: counter(ltt-counter-0, decimal) '. ';
+  }
+
+  @for $level from 6 through 0 {
+    & .ProseMirror ol[type='lower-alpha'][data-indent='#{$level}'] > li > p::before {
+      content: counter(ltt-counter-#{$level}, lower-alpha) '. ';
+    }
+  }
+
+  @each $level, $suffix in $roman-suffix {
+    & .ProseMirror ol[type='lower-roman'][data-indent='#{$level}'] > li > #{$suffix} {
+      content: counter(ltt-counter-#{$level}, lower-roman) '. ';
+    }
+  }
+
+  & .ProseMirror ol[type='lower-roman'][data-indent='0'] > li::before {
+    content: counter(ltt-counter-0, lower-roman) '. ';
+  }
+
+  // [FS] IRAD-947 2020-05-26
+  // Bullet list type changing fix
+  @each $glyph, $levels in $ul-glyphs {
+    $sels: ();
+
+    @each $level in $levels {
+      $sels: list.append(
+        $sels,
+        "& .ProseMirror ul[data-indent='#{$level}'] li > p::before",
+        comma
+      );
+    }
+    #{$sels} {
+      content: #{string.unquote("'#{$glyph}'")};
+    }
+  }
+}

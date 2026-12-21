@@ -3,15 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {
-  applyMark,
-  BULLET_LIST,
-  HEADING,
-  LIST_ITEM,
-  MARK_SPACER,
-  PARAGRAPH,
-} from '../../../commands';
-import { HAIR_SPACE_CHAR, SPACER_SIZE_TAB } from '../../specs/spacerMarkSpec';
+import { BULLET_LIST } from '../../../commands';
 import {
   CommandProps,
   Extension,
@@ -19,9 +11,8 @@ import {
   isList,
   KeyboardShortcutCommand,
 } from '@tiptap/core';
-import { EditorState, TextSelection, Transaction } from 'prosemirror-state';
-import { findParentNodeOfType } from 'prosemirror-utils';
-import { Fragment, Schema, Node as ProsemirrorNode } from 'prosemirror-model';
+import { TextSelection, Transaction } from '@tiptap/pm/state';
+import { Fragment, Node as ProsemirrorNode } from '@tiptap/pm/model';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -109,7 +100,7 @@ export const Indent = Extension.create<IndentOptions, never>({
               const listItem = $from.node(listItemDepth);
               const listItemPos = $from.before(listItemDepth);
 
-              const currentIndent = listNode.attrs.indent || 0;
+              const currentIndent = Number(listNode.attrs.indent) || 0;
 
               if (currentIndent >= this.options.maxIndentLevel) {
                 return false;
@@ -216,14 +207,9 @@ export const Indent = Extension.create<IndentOptions, never>({
           }
         }
 
-        // Otherwise, insert tab space
-        const { view } = this.editor;
-        const tr = insertTabSpace(state, state.tr, state.schema);
-
-        if (tr.docChanged) {
-          view.dispatch(tr);
-          return true;
-        }
+        // The legacy `spacer`/`mark-hanging-indent` marks have been
+        // removed (hanging indent is now style-driven), so Tab has no
+        // other inline behavior outside a list item.
         return false;
       },
       'Shift-Tab': outdent(false),
@@ -255,13 +241,17 @@ function setNodeIndentMarkup(
   if (!tr.doc) return tr;
   const node = tr.doc.nodeAt(pos);
   if (!node) return tr;
-  const indentVal = clamp((node.attrs.indent || 0) + delta, min, max);
+  // `indent` must stay a number: a string value would concatenate here
+  // (`'3' + 1 === '31'`) and then churn nodes with mixed JSON types.
+  const indentVal = clamp(
+    (Number(node.attrs.indent) || 0) + delta,
+    min,
+    max
+  );
   if (indentVal === node.attrs.indent) return tr;
   const nodeAttrs = {
     ...node.attrs,
     indent: indentVal,
-    overriddenIndent: 'true',
-    overriddenIndentValue: indentVal,
   };
   return tr.setNodeMarkup(pos, node.type, nodeAttrs, node.marks);
 }
@@ -321,65 +311,6 @@ const outdent: (outdentOnlyAtHead: boolean) => KeyboardShortcutCommand =
       }
       return false;
     };
-function insertTabSpace(
-  _state: EditorState,
-  tr: Transaction,
-  schema: Schema
-): Transaction {
-  const { selection } = tr;
-  if (!selection.empty || !(selection instanceof TextSelection)) {
-    return tr;
-  }
-
-  const markType = schema.marks[MARK_SPACER];
-  if (!markType) {
-    return tr;
-  }
-  const paragraph = schema.nodes[PARAGRAPH];
-  const heading = schema.nodes[HEADING];
-  const listItem = schema.nodes[LIST_ITEM];
-
-  const found =
-    (listItem && findParentNodeOfType(listItem)(selection)) ||
-    (paragraph && findParentNodeOfType(paragraph)(selection)) ||
-    (heading && findParentNodeOfType(heading)(selection));
-
-  if (!found) {
-    return tr;
-  }
-
-  const { to } = selection;
-
-  const textNode = schema.text(HAIR_SPACE_CHAR);
-  if (paragraphHasSpacerMark(found.node)) {
-    return tr;
-  }
-  tr = tr.insert(to, Fragment.from(textNode));
-  const attrs = {
-    size: SPACER_SIZE_TAB,
-  };
-
-  tr = tr.setSelection(TextSelection.create(tr.doc, to, to + 1));
-
-  tr = applyMark(tr, schema, markType, attrs) as Transaction;
-
-  tr = tr.setSelection(TextSelection.create(tr.doc, to + 1, to + 1));
-
-  return tr;
-}
-// Check if a paragraph node has a hanging indent mark applied to any of its text nodes
-// if yes, return true otherwise false, to avoid strange behavior with multiple hanging indent marks
-function paragraphHasSpacerMark(node) {
-  let found = false;
-  node.descendants((child) => {
-    if (child.isText && child.marks.some(m => m.type.name === 'mark-hanging-indent' && m.attrs.prefix === 1)) {
-      found = true;
-      return false; // stop traversal
-    }
-    return true;
-  });
-  return found;
-}
 function findListDepths($from) {
   let listDepth = -1;
   let listItemDepth = -1;
@@ -427,8 +358,6 @@ export function handleSingleItemIndent(
   tr.setNodeMarkup(listPos, null, {
     ...listNode.attrs,
     indent: newIndent,
-    overriddenIndent: true,
-    overriddenIndentValue: newIndent,
   });
 
   if (dispatch) {
@@ -471,8 +400,6 @@ export function createSplitLists(
     {
       ...listNode.attrs,
       indent: newIndent,
-      overriddenIndent: true,
-      overriddenIndentValue: newIndent,
       start: 1,
       following: null,
       counterReset: null,

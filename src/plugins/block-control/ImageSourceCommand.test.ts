@@ -3,9 +3,9 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { EditorState, Transaction } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
-import type { Schema } from 'prosemirror-model';
+import { EditorState, Transaction } from '@tiptap/pm/state';
+import { EditorView } from '@tiptap/pm/view';
+import type { Schema } from '@tiptap/pm/model';
 import {
   ImageSourceCommand,
   insertEnhancedImageFigure,
@@ -14,26 +14,35 @@ import {
   showCursorPlaceholder,
   hideCursorPlaceholder,
 } from './CursorPlaceholderPlugin';
-import { createPopUp } from '../../commands';
 
-jest.mock('prosemirror-model');
-jest.mock('prosemirror-state');
-jest.mock('prosemirror-view');
-jest.mock('./CursorPlaceholderPlugin');
-jest.mock('../../commands');
+import type { Mock } from 'vitest';
+vi.mock('@tiptap/pm/model');
+vi.mock('@tiptap/pm/state');
+vi.mock('@tiptap/pm/view');
+vi.mock('./CursorPlaceholderPlugin');
+
+const mockPromptImageUrl = vi.fn((_req?: unknown) =>
+  Promise.resolve('test-value')
+);
+
+vi.mock('../../licit/uiHost', () =>
+  mockModule(() => ({
+    getUiHost: () => ({ promptImageUrl: mockPromptImageUrl }),
+  }))
+);
 
 describe('insertEnhancedImageFigure', () => {
   let mockTr: Transaction;
   type MockSchema = {
-    text: jest.Mock;
+    text: Mock;
     nodes: {
-      enhanced_table_figure?: { create: jest.Mock };
-      enhanced_table_figure_body?: { create: jest.Mock };
-      enhanced_table_figure_image?: { create: jest.Mock };
-      image?: { create: jest.Mock };
-      enhanced_table_figure_capco?: { create: jest.Mock };
-      paragraph?: { create: jest.Mock; createAndFill: jest.Mock };
-      text?: jest.Mock;
+      enhanced_table_figure?: { create: Mock };
+      enhanced_table_figure_body?: { create: Mock };
+      enhanced_table_figure_image?: { create: Mock };
+      image?: { create: Mock };
+      enhanced_table_figure_capco?: { create: Mock };
+      paragraph?: { create: Mock; createAndFill: Mock };
+      text?: Mock;
     };
   };
   let mockSchema: MockSchema;
@@ -46,37 +55,37 @@ describe('insertEnhancedImageFigure', () => {
         from: 10,
         to: 10,
       },
-      insert: jest.fn().mockReturnThis(),
-      setSelection: jest.fn().mockReturnThis(),
+      insert: vi.fn().mockReturnThis(),
+      setSelection: vi.fn().mockReturnThis(),
     } as unknown as Transaction;
 
     mockSchema = {
       nodes: {
         enhanced_table_figure: {
-          create: jest.fn().mockReturnValue({
+          create: vi.fn().mockReturnValue({
             nodeSize: 5,
           }),
         },
         enhanced_table_figure_body: {
-          create: jest.fn().mockReturnValue({ type: 'body' }),
+          create: vi.fn().mockReturnValue({ type: 'body' }),
         },
         enhanced_table_figure_image: {
-          create: jest.fn().mockReturnValue({
+          create: vi.fn().mockReturnValue({
             type: { name: 'enhanced_table_figure_image' },
           }),
         },
         image: {
-          create: jest.fn().mockReturnValue({ type: { name: 'image' } }),
+          create: vi.fn().mockReturnValue({ type: { name: 'image' } }),
         },
         enhanced_table_figure_capco: {
-          create: jest.fn().mockReturnValue({ type: 'capco' }),
+          create: vi.fn().mockReturnValue({ type: 'capco' }),
         },
         paragraph: {
-          create: jest.fn().mockReturnValue({ type: { name: 'paragraph' } }),
-          createAndFill: jest.fn().mockReturnValue({}),
+          create: vi.fn().mockReturnValue({ type: { name: 'paragraph' } }),
+          createAndFill: vi.fn().mockReturnValue({}),
         },
       },
-      text: jest.fn().mockReturnValue({ type: 'text' }),
+      text: vi.fn().mockReturnValue({ type: 'text' }),
     };
   });
 
@@ -105,14 +114,10 @@ describe('insertEnhancedImageFigure', () => {
     );
     expect(
       mockSchema.nodes.enhanced_table_figure_image.create
-    ).toHaveBeenCalledWith(
-      {},
-      imageNode
-    );
-    expect(mockSchema.nodes.enhanced_table_figure_body.create).toHaveBeenCalledWith(
-      {},
-      imagePayload
-    );
+    ).toHaveBeenCalledWith({}, imageNode);
+    expect(
+      mockSchema.nodes.enhanced_table_figure_body.create
+    ).toHaveBeenCalledWith({}, imagePayload);
   });
 
   it('should return unchanged transaction if selection is not collapsed', () => {
@@ -176,7 +181,9 @@ describe('insertEnhancedImageFigure', () => {
       expect.objectContaining({ type: { name: 'image' } })
     );
 
-    expect(mockSchema.nodes.enhanced_table_figure_body?.create).toHaveBeenCalledWith(
+    expect(
+      mockSchema.nodes.enhanced_table_figure_body?.create
+    ).toHaveBeenCalledWith(
       {},
       expect.objectContaining({
         type: { name: 'enhanced_table_figure_image' },
@@ -189,7 +196,7 @@ describe('ImageSourceCommand', () => {
   let command: ImageSourceCommand;
   let mockState: EditorState;
   let mockView: EditorView;
-  let mockDispatch: jest.Mock;
+  let mockDispatch: Mock;
 
   beforeEach(() => {
     command = new ImageSourceCommand();
@@ -198,25 +205,26 @@ describe('ImageSourceCommand', () => {
         from: 10,
         to: 10,
       },
-      schema: {},
+      schema: {
+        nodes: {
+          enhanced_table_figure: { name: 'enhanced_table_figure' },
+        },
+      },
       tr: {},
     } as unknown as EditorState;
 
     mockView = {
       state: mockState,
-      dispatch: jest.fn(),
-      focus: jest.fn(),
+      dispatch: vi.fn(),
+      focus: vi.fn(),
       runtime: {},
     } as unknown as EditorView;
 
-    mockDispatch = jest.fn();
+    mockDispatch = vi.fn();
 
     // Reset mocks
-    (showCursorPlaceholder as jest.Mock).mockReturnValue({});
-    (hideCursorPlaceholder as jest.Mock).mockReturnValue({});
-    (createPopUp as jest.Mock).mockReturnValue({
-      close: jest.fn(),
-    });
+    (showCursorPlaceholder as Mock).mockReturnValue({});
+    (hideCursorPlaceholder as Mock).mockReturnValue({});
   });
 
   describe('isEnabled', () => {
@@ -240,8 +248,8 @@ describe('ImageSourceCommand', () => {
   });
 
   describe('waitForUserInput', () => {
-    it('should return immediately if popup exists', async () => {
-      command._popUp = { close: jest.fn(), update: jest.fn() };
+    it('should return immediately if a prompt is pending', async () => {
+      command._pending = true;
       const result = await command.waitForUserInput(
         mockState,
         mockDispatch,
@@ -250,21 +258,15 @@ describe('ImageSourceCommand', () => {
       expect(result).toBeUndefined();
     });
 
-    it('should show cursor placeholder and create popup', async () => {
-      const promise = command.waitForUserInput(
+    it('should show cursor placeholder and prompt via the host', async () => {
+      const result = await command.waitForUserInput(
         mockState,
         mockDispatch,
         mockView
       );
 
       expect(showCursorPlaceholder).toHaveBeenCalledWith(mockState);
-      expect(createPopUp).toHaveBeenCalled();
-
-      // Simulate popup close
-      const onClose = (createPopUp as jest.Mock).mock.calls[0][2].onClose;
-      onClose('test-value');
-
-      const result = await promise;
+      expect(mockPromptImageUrl).toHaveBeenCalled();
       expect(result).toBe('test-value');
     });
   });

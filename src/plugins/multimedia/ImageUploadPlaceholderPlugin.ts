@@ -3,8 +3,8 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {Plugin, PluginKey, EditorState, TextSelection} from 'prosemirror-state';
-import {Decoration, DecorationSet, EditorView} from 'prosemirror-view';
+import {Plugin, PluginKey, EditorState, TextSelection} from '@tiptap/pm/state';
+import {Decoration, DecorationSet, EditorView} from '@tiptap/pm/view';
 import {uuid} from './ui/uuid';
 
 const IMAGE = 'image';
@@ -157,10 +157,10 @@ export class ImageUploadPlaceholderPlugin extends Plugin {
           if (action?.add) {
             const el = document.createElement('div');
             el.title = TITLE;
-            el.className = 'molm-czi-image-upload-placeholder';
+            el.className = 'molm-ltt-image-upload-placeholder';
             for (let i = 0; i < 3; i++) {
               const child = document.createElement('div');
-              child.className = 'molm-czi-image-upload-placeholder-child';
+              child.className = 'molm-ltt-image-upload-placeholder-child';
               el.appendChild(child);
             }
 

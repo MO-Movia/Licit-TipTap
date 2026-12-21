@@ -3,7 +3,7 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import { Fragment } from 'prosemirror-model';
+import { Fragment } from '@tiptap/pm/model';
 
 /**
  * Function that takes the reference id and returns a Promise that

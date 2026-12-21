@@ -4,11 +4,10 @@
  */
 
 import { IndentCommand } from './IndentCommand';
-import { EditorState, TextSelection } from 'prosemirror-state';
-import { Schema } from 'prosemirror-model';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { Schema } from '@tiptap/pm/model';
 import { schema } from 'prosemirror-test-builder';
-import { Transform } from 'prosemirror-transform';
-import { MARK_EM } from './MarkNames';
+import { Transform } from '@tiptap/pm/transform';
 
 describe('IndentCommand', () => {
   let schema1;
@@ -37,28 +36,76 @@ describe('IndentCommand', () => {
     expect(test).toBeDefined();
   });
   it('should handle execute when trx.docChanged is false', () => {
-    const test = command.execute({ schema: schema1, selection: {}, tr: { setSelection: () => { return {}; } } } as unknown as EditorState);
+    const test = command.execute({
+      schema: schema1,
+      selection: {},
+      tr: {
+        setSelection: () => {
+          return {};
+        },
+      },
+    } as unknown as EditorState);
     expect(test).toBeDefined();
   });
   it('should handle execute when trx.docChanged is true', () => {
     const test = command.execute({
-      schema: {nodes:{'blockquote':null,'heading':null,'paragraph':null}}, selection: {},
-      tr: { setSelection: () => { return { doc: {nodeAt:()=>{return undefined;},nodesBetween:()=>{return {};}}, selection: {$from:{before:()=>{return 0;}}} }; } }
+      schema: { nodes: { blockquote: null, heading: null, paragraph: null } },
+      selection: {},
+      tr: {
+        setSelection: () => {
+          return {
+            doc: {
+              nodeAt: () => {
+                return undefined;
+              },
+              nodesBetween: () => {
+                return {};
+              },
+            },
+            selection: {
+              $from: {
+                before: () => {
+                  return 0;
+                },
+              },
+            },
+          };
+        },
+      },
     } as unknown as EditorState);
     expect(test).toBeDefined();
-       const test1 = command.execute({
-      schema: {nodes:{'blockquote':null,'heading':null,'paragraph':null}},
-      tr: { setSelection: () => { return { doc: {nodeAt:()=>{return {attrs:{indent:1}};},
-      nodesBetween:()=>{return {};}}, selection: {$from:{before:()=>{return 0;}}} }; } },
-      selection:{$head:{parent:{attrs:{indent:1}}}}
+    const test1 = command.execute({
+      schema: { nodes: { blockquote: null, heading: null, paragraph: null } },
+      tr: {
+        setSelection: () => {
+          return {
+            doc: {
+              nodeAt: () => {
+                return { attrs: { indent: 1 } };
+              },
+              nodesBetween: () => {
+                return {};
+              },
+            },
+            selection: {
+              $from: {
+                before: () => {
+                  return 0;
+                },
+              },
+            },
+          };
+        },
+      },
+      selection: { $head: { parent: { attrs: { indent: 1 } } } },
     } as unknown as EditorState);
     expect(test1).toBeDefined();
   });
 
   it('should handle executecustom', () => {
-    jest
-      .spyOn(TextSelection, 'create')
-      .mockReturnValue({} as unknown as TextSelection);
+    vi.spyOn(TextSelection, 'create').mockReturnValue(
+      {} as unknown as TextSelection
+    );
     const state = {
       selection: {
         node: null,
@@ -66,7 +113,7 @@ describe('IndentCommand', () => {
         head: 0,
       },
       plugins: [],
-      schema: { marks: { em: MARK_EM } },
+      schema: { marks: { em: 'em' } },
       tr: {
         doc: {
           nodeAt: () => {
@@ -93,7 +140,9 @@ describe('IndentCommand', () => {
     expect(result).toBeDefined();
   });
   it('should resolve waitForUserInput with undefined', async () => {
-    await expect(command.waitForUserInput({} as EditorState)).resolves.toBeUndefined();
+    await expect(
+      command.waitForUserInput({} as EditorState)
+    ).resolves.toBeUndefined();
   });
   it('should return false for executeWithUserInput', () => {
     expect(command.executeWithUserInput({} as EditorState)).toBe(false);

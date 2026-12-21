@@ -7,41 +7,45 @@ import createEditorKeyMap from './createEditorKeyMap';
 import * as EditorCommands from './editorCommands';
 import * as EditorKeyMap from './editorKeyMap';
 
-jest.mock('./editorCommands', () => ({
-  LIST_SPLIT: {
-    execute: jest.fn(),
-  },
-  STRONG: {
-    execute: jest.fn(),
-  },
-  EM: {
-    execute: jest.fn(),
-  },
-  UNDERLINE: {
-    execute: jest.fn(),
-  },
-  STRIKE: {
-    execute: jest.fn(),
-  },
-}));
+vi.mock('./editorCommands', () =>
+  mockModule(() => ({
+    LIST_SPLIT: {
+      execute: vi.fn(),
+    },
+    STRONG: {
+      execute: vi.fn(),
+    },
+    EM: {
+      execute: vi.fn(),
+    },
+    UNDERLINE: {
+      execute: vi.fn(),
+    },
+    STRIKE: {
+      execute: vi.fn(),
+    },
+  }))
+);
 
-jest.mock('./editorKeyMap', () => ({
-  KEY_SPLIT_LIST_ITEM: {
-    common: 'Enter',
-  },
-  KEY_TOGGLE_BOLD: {
-    common: 'Ctrl-B',
-  },
-  KEY_TOGGLE_ITALIC: {
-    common: 'Ctrl-I',
-  },
-  KEY_TOGGLE_UNDERLINE: {
-    common: 'Ctrl-U',
-  },
-  KEY_TOGGLE_STRIKETHROUGH: {
-    common: 'Ctrl-Shift-S',
-  },
-}));
+vi.mock('./editorKeyMap', () =>
+  mockModule(() => ({
+    KEY_SPLIT_LIST_ITEM: {
+      common: 'Enter',
+    },
+    KEY_TOGGLE_BOLD: {
+      common: 'Ctrl-B',
+    },
+    KEY_TOGGLE_ITALIC: {
+      common: 'Ctrl-I',
+    },
+    KEY_TOGGLE_UNDERLINE: {
+      common: 'Ctrl-U',
+    },
+    KEY_TOGGLE_STRIKETHROUGH: {
+      common: 'Ctrl-Shift-S',
+    },
+  }))
+);
 
 describe('createEditorKeyMap', () => {
   it('should return the correct key map with the proper function bound', () => {
@@ -91,7 +95,9 @@ describe('createEditorKeyMap', () => {
     const keyMap = createEditorKeyMap();
 
     expect(keyMap).toHaveProperty(EditorKeyMap.KEY_TOGGLE_STRIKETHROUGH.common);
-    expect(keyMap[EditorKeyMap.KEY_TOGGLE_STRIKETHROUGH.common]).toBe(mockExecute);
+    expect(keyMap[EditorKeyMap.KEY_TOGGLE_STRIKETHROUGH.common]).toBe(
+      mockExecute
+    );
     expect(mockExecute).toHaveBeenCalledTimes(0);
   });
 });

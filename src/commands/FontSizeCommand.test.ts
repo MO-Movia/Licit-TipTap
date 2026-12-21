@@ -3,20 +3,23 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {FontSizeCommand} from './FontSizeCommand';
-import {EditorState, TextSelection} from 'prosemirror-state';
-import {MARK_FONT_SIZE, MARK_FONT_TYPE} from './MarkNames';
-import {Schema, Node} from 'prosemirror-model';
-import {schema} from 'prosemirror-test-builder';
-import {Transform} from 'prosemirror-transform';
+import { FontSizeCommand } from './FontSizeCommand';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { MARK_FONT_SIZE, MARK_FONT_TYPE } from './MarkNames';
+import { Schema, Node } from '@tiptap/pm/model';
+import { schema } from 'prosemirror-test-builder';
+import { Transform } from '@tiptap/pm/transform';
 import * as applymark from './applyMark';
 import * as ismarkcommandenabled from './isTextStyleMarkCommandEnabled';
 import findActiveFontSize from './findActiveFontSize';
 
-jest.mock('./findActiveFontSize', () => ({
-  __esModule: true,
-  default: jest.fn(),
-}));
+import type { Mock } from 'vitest';
+vi.mock('./findActiveFontSize', () =>
+  mockModule(() => ({
+    __esModule: true,
+    default: vi.fn(),
+  }))
+);
 
 describe('FontSizeCommand', () => {
   let plugin!: FontSizeCommand;
@@ -48,18 +51,17 @@ describe('FontSizeCommand', () => {
       head: 0,
     },
     plugins: [],
-    schema: {marks: {'mark-font-size': MARK_FONT_SIZE}},
+    schema: { marks: { 'mark-font-size': MARK_FONT_SIZE } },
     tr: {
       doc: {
         nodeAt: (_x) => {
-          return {isAtom: true, isLeaf: true, isText: false};
+          return { isAtom: true, isLeaf: true, isText: false };
         },
-        resolve:()=>{
-          return {pos:0};
+        resolve: () => {
+          return { pos: 0 };
         },
-        nodesBetween:()=>{}
+        nodesBetween: () => {},
       },
-
     },
   } as unknown as EditorState;
 
@@ -70,9 +72,9 @@ describe('FontSizeCommand', () => {
     expect(test).toBe(false);
   });
   it('should call when execute function return true', () => {
-    jest
-      .spyOn(applymark, 'applyMark')
-      .mockReturnValue({docChanged: true} as unknown as Transform);
+    vi.spyOn(applymark, 'applyMark').mockReturnValue({
+      docChanged: true,
+    } as unknown as Transform);
 
     const test = plugin.execute(state, (_x) => {
       return '';
@@ -81,7 +83,7 @@ describe('FontSizeCommand', () => {
   });
 
   it('should call when execute function return true (case 2)', () => {
-    jest.spyOn(applymark, 'applyMark').mockReturnValue({
+    vi.spyOn(applymark, 'applyMark').mockReturnValue({
       docChanged: false,
       storedMarksSet: true,
     } as unknown as Transform);
@@ -93,9 +95,9 @@ describe('FontSizeCommand', () => {
   });
 
   it('should handle executecustom', () => {
-    jest
-      .spyOn(TextSelection, 'create')
-      .mockReturnValue({} as unknown as TextSelection);
+    vi.spyOn(TextSelection, 'create').mockReturnValue(
+      {} as unknown as TextSelection
+    );
     const state = {
       selection: {
         node: null,
@@ -103,11 +105,11 @@ describe('FontSizeCommand', () => {
         head: 0,
       },
       plugins: [],
-      schema: {marks: {'mark-font-type': MARK_FONT_TYPE}},
+      schema: { marks: { 'mark-font-type': MARK_FONT_TYPE } },
       tr: {
         doc: {
           nodeAt: (_x) => {
-            return {isAtom: true, isLeaf: true, isText: false};
+            return { isAtom: true, isLeaf: true, isText: false };
           },
         },
       },
@@ -124,9 +126,9 @@ describe('FontSizeCommand', () => {
 
   it('should handle when pt is undefined', () => {
     plugin._pt = undefined;
-    jest
-      .spyOn(TextSelection, 'create')
-      .mockReturnValue({} as unknown as TextSelection);
+    vi.spyOn(TextSelection, 'create').mockReturnValue(
+      {} as unknown as TextSelection
+    );
     const state = {
       selection: {
         node: null,
@@ -134,11 +136,11 @@ describe('FontSizeCommand', () => {
         head: 0,
       },
       plugins: [],
-      schema: {marks: {'mark-font-size': MARK_FONT_SIZE}},
+      schema: { marks: { 'mark-font-size': MARK_FONT_SIZE } },
       tr: {
         doc: {
           nodeAt: (_x) => {
-            return {isAtom: true, isLeaf: true, isText: false};
+            return { isAtom: true, isLeaf: true, isText: false };
           },
         },
       },
@@ -154,7 +156,7 @@ describe('FontSizeCommand', () => {
   });
 
   it('should call when executeCustom function return false', () => {
-    const mock = jest.spyOn(
+    const mock = vi.spyOn(
       ismarkcommandenabled,
       'isTextStyleMarkCommandEnabled'
     );
@@ -181,7 +183,7 @@ describe('FontSizeCommand', () => {
         to: 0,
       },
       plugins: [],
-      schema: {marks: {'mark-font-size': undefined}},
+      schema: { marks: { 'mark-font-size': undefined } },
     } as unknown as EditorState;
 
     const test = plugin.isEnabled(state);
@@ -193,7 +195,7 @@ describe('FontSizeCommand', () => {
 describe('FontSizeCommand (group 2)', () => {
   let schema1;
   let command: FontSizeCommand;
-  let dispatch: jest.Mock;
+  let dispatch: Mock;
 
   beforeEach(() => {
     schema1 = new Schema({
@@ -201,36 +203,52 @@ describe('FontSizeCommand (group 2)', () => {
       marks: schema.spec.marks,
     });
     command = new FontSizeCommand(14);
-    dispatch = jest.fn();
+    dispatch = vi.fn();
   });
 
   it('should enable the command when text style mark is enabled', () => {
-    const state = EditorState.create({schema: schema1});
+    const state = EditorState.create({ schema: schema1 });
     const isEnabled = command.isEnabled(state);
     expect(isEnabled).toBe(false);
   });
 
   it('should apply the font size mark to the current selection', () => {
-    const state = EditorState.create({schema: schema1});
+    const state = EditorState.create({ schema: schema1 });
     command.execute(state, dispatch);
     const transform = new Transform(schema as unknown as Node);
     expect(dispatch).not.toHaveBeenCalledWith(expect.any(transform));
   });
   it('execute without dispatch', () => {
-    const state = EditorState.create({schema: schema1});
+    const state = EditorState.create({ schema: schema1 });
     const test = command.execute(state);
     expect(test).toBeDefined();
   });
   it('should be active', () => {
-    (findActiveFontSize as jest.Mock).mockReturnValue('14');
-    expect(command.isActive(EditorState.create({schema: schema1}))).toBeTruthy();
+    (findActiveFontSize as Mock).mockReturnValue('14');
+    expect(
+      command.isActive(EditorState.create({ schema: schema1 }))
+    ).toBeTruthy();
   });
   it('should handle isActive return value cases', () => {
     expect(command.isActive(undefined)).toBeFalsy();
     command._pt = 0;
-    expect(command.isActive(EditorState.create({schema: schema1}))).toBeFalsy();
+    expect(
+      command.isActive(EditorState.create({ schema: schema1 }))
+    ).toBeFalsy();
   });
   it('should not render label', () => {
     expect(command.renderLabel()).toBeNull();
+  });
+  it('renders the active font size as the live label', () => {
+    (findActiveFontSize as Mock).mockReturnValue('14');
+    expect(
+      command.renderLabel(EditorState.create({ schema: schema1 }))
+    ).toBe('14');
+  });
+  it('renders no label for mixed sizes', () => {
+    (findActiveFontSize as Mock).mockReturnValue('Mixed');
+    expect(
+      command.renderLabel(EditorState.create({ schema: schema1 }))
+    ).toBeNull();
   });
 });

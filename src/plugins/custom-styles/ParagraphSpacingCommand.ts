@@ -9,10 +9,10 @@ import {
   EditorState,
   TextSelection,
   Transaction,
-} from 'prosemirror-state';
+} from '@tiptap/pm/state';
 import { BLOCKQUOTE, HEADING, LIST_ITEM, PARAGRAPH } from './NodeNames';
-import { Schema } from 'prosemirror-model';
-import { Transform } from 'prosemirror-transform';
+import { Schema } from '@tiptap/pm/model';
+import { Transform } from '@tiptap/pm/transform';
 
 export function setParagraphSpacing(
   tr: Transform,
@@ -52,7 +52,10 @@ export function setParagraphSpacing(
       nodeType === listItem ||
       nodeType === blockquote
     ) {
-      const paragraphSpacing = node.attrs.paragraphSpacing || null;
+      const paragraphSpacing =
+        (isAfter
+          ? node.attrs.paragraphSpacingAfter
+          : node.attrs.paragraphSpacingBefore) || null;
       if (paragraphSpacing !== paragraphSpacingValue) {
         tasks.push({
           node,

@@ -3,8 +3,8 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import {PluginKey} from 'prosemirror-state';
-import type {EditorView} from 'prosemirror-view';
+import {PluginKey} from '@tiptap/pm/state';
+import type {EditorView} from '@tiptap/pm/view';
 
 export const GLOSSARY_PLUGIN_KEY = new PluginKey('GlossaryPlugin');
 export const GLOSSARY = 'glossary';

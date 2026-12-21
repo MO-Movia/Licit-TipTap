@@ -3,29 +3,37 @@
  * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import type { MarkSpec } from 'prosemirror-model';
+import { Mark } from '@tiptap/core';
+import type { DOMOutputSpec } from '@tiptap/pm/model';
+import { MARK_SUB, MARK_SUPER } from '../../commands/MarkNames';
 
-const TextSuperMarkSpec: MarkSpec = {
-  attrs: {
-    overridden: { default: false },
+function toDOM(): DOMOutputSpec {
+  return ['sup', 0];
+}
+
+// TipTap Mark Definition
+const TextSuperMark = Mark.create({
+  name: MARK_SUPER,
+
+  // Super and sub are mutually exclusive — toggling one removes the
+  // other instead of stacking both marks on the same text.
+  excludes: MARK_SUB,
+
+  parseHTML() {
+    return [
+      {
+        tag: 'sup',
+      },
+      {
+        style: 'vertical-align',
+        getAttrs: (value) => (value === 'sup' ? {} : null),
+      },
+    ];
   },
-  parseDOM: [
-    {
-      tag: 'sup',
-      getAttrs: (dom: HTMLElement) => {
-        const _overridden = dom.getAttribute('overridden');
-        return { overridden: _overridden === 'true' };
-      }
-    },
 
-    {
-      style: 'vertical-align',
-      getAttrs: (value) => (value === 'sup' ? { overridden: true } : null),
-    },
-  ],
-  toDOM(mark) {
-    return ['sup', { overridden: mark.attrs.overridden }, 0];
+  renderHTML() {
+    return toDOM();
   },
-};
+});
 
-export default TextSuperMarkSpec;
+export default TextSuperMark;

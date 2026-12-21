@@ -12,14 +12,14 @@ import {
   isPlugin,
   getSingletonInstance,
 } from './CursorPlaceholderPlugin';
-import { EditorState, Transaction } from 'prosemirror-state';
-import { Decoration } from 'prosemirror-view';
-jest.mock('prosemirror-state');
-jest.mock('prosemirror-view');
-jest.mock('prosemirror-transform');
+import { EditorState, Transaction } from '@tiptap/pm/state';
+import { Decoration } from '@tiptap/pm/view';
+vi.mock('@tiptap/pm/state');
+vi.mock('@tiptap/pm/view');
+vi.mock('@tiptap/pm/transform');
 
 // Mock Decoration.widget
-jest.spyOn(Decoration, 'widget').mockImplementation((pos, element, spec) => {
+vi.spyOn(Decoration, 'widget').mockImplementation((pos, element, spec) => {
   return { pos, element, spec } as unknown as Decoration;
 });
 describe('CursorPlaceholderPlugin', () => {
@@ -37,8 +37,8 @@ describe('CursorPlaceholderPlugin', () => {
           empty: false,
           from: 10,
         },
-        deleteSelection: jest.fn().mockReturnThis(),
-        setMeta: jest.fn().mockReturnThis(),
+        deleteSelection: vi.fn().mockReturnThis(),
+        setMeta: vi.fn().mockReturnThis(),
         mapping: {},
         doc: {},
       },
@@ -47,11 +47,13 @@ describe('CursorPlaceholderPlugin', () => {
     mockTr = mockEditorState.tr;
 
     // Mock Decoration
-    jest.spyOn(Decoration, 'widget').mockImplementation(() => ({} as unknown as Decoration));
+    vi.spyOn(Decoration, 'widget').mockImplementation(
+      () => ({}) as unknown as Decoration
+    );
   });
 
   afterEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   describe('specFinder', () => {
@@ -73,8 +75,8 @@ describe('CursorPlaceholderPlugin', () => {
     });
 
     it('should return position when decoration exists', () => {
-      getSingletonInstance().getState = jest.fn().mockReturnValue({
-        find: jest.fn().mockReturnValue([{ from: 10 }]),
+      getSingletonInstance().getState = vi.fn().mockReturnValue({
+        find: vi.fn().mockReturnValue([{ from: 10 }]),
       });
       const result = findCursorPlaceholderPos(mockEditorState);
       expect(result).toBe(10);
@@ -82,8 +84,8 @@ describe('CursorPlaceholderPlugin', () => {
 
     it('should return null when no decoration exists', () => {
       const plugin = getSingletonInstance();
-      plugin.getState = jest.fn().mockReturnValue({
-        find: jest.fn().mockReturnValue([]),
+      plugin.getState = vi.fn().mockReturnValue({
+        find: vi.fn().mockReturnValue([]),
       });
       const result = findCursorPlaceholderPos(mockEditorState);
       expect(result).toBeNull();
@@ -97,7 +99,9 @@ describe('CursorPlaceholderPlugin', () => {
     });
 
     it('should return true when tr.selection is null', () => {
-      const result = isPlugin({}, { selection: null } as unknown as Transaction);
+      const result = isPlugin({}, {
+        selection: null,
+      } as unknown as Transaction);
       expect(result).toBe(true);
     });
 
@@ -115,8 +119,8 @@ describe('CursorPlaceholderPlugin', () => {
 
     it('should delete selection when not empty and no existing placeholder', () => {
       const plugin = getSingletonInstance();
-      plugin.getState = jest.fn().mockReturnValue({
-        find: jest.fn().mockReturnValue([]),
+      plugin.getState = vi.fn().mockReturnValue({
+        find: vi.fn().mockReturnValue([]),
       });
       const result = showCursorPlaceholder(mockEditorState);
       expect(mockTr.deleteSelection).toHaveBeenCalled();
@@ -125,8 +129,8 @@ describe('CursorPlaceholderPlugin', () => {
 
     it('should add placeholder meta when no existing placeholder', () => {
       const plugin = getSingletonInstance();
-      getSingletonInstance().getState = jest.fn().mockReturnValue({
-        find: jest.fn().mockReturnValue([]),
+      getSingletonInstance().getState = vi.fn().mockReturnValue({
+        find: vi.fn().mockReturnValue([]),
       });
       const result = showCursorPlaceholder(mockEditorState);
       expect(mockTr.setMeta).toHaveBeenCalledWith(plugin, {
@@ -137,8 +141,8 @@ describe('CursorPlaceholderPlugin', () => {
 
     it('should return unchanged transaction when placeholder already exists', () => {
       const plugin = getSingletonInstance();
-      plugin.getState = jest.fn().mockReturnValue({
-        find: jest.fn().mockReturnValue([{ from: 10 }]),
+      plugin.getState = vi.fn().mockReturnValue({
+        find: vi.fn().mockReturnValue([{ from: 10 }]),
       });
       const result = showCursorPlaceholder(mockEditorState);
       expect(mockTr.setMeta).not.toHaveBeenCalled();
@@ -154,8 +158,8 @@ describe('CursorPlaceholderPlugin', () => {
 
     it('should add remove meta when placeholder exists', () => {
       const plugin = getSingletonInstance();
-      plugin.getState = jest.fn().mockReturnValue({
-        find: jest.fn().mockReturnValue([{ from: 10 }]),
+      plugin.getState = vi.fn().mockReturnValue({
+        find: vi.fn().mockReturnValue([{ from: 10 }]),
       });
       const result = hideCursorPlaceholder(mockEditorState);
       expect(mockTr.setMeta).toHaveBeenCalledWith(plugin, { remove: {} });
@@ -164,8 +168,8 @@ describe('CursorPlaceholderPlugin', () => {
 
     it('should return unchanged transaction when no placeholder exists', () => {
       const plugin = getSingletonInstance();
-      plugin.getState = jest.fn().mockReturnValue({
-        find: jest.fn().mockReturnValue([]),
+      plugin.getState = vi.fn().mockReturnValue({
+        find: vi.fn().mockReturnValue([]),
       });
       const result = hideCursorPlaceholder(mockEditorState);
       expect(mockTr.setMeta).not.toHaveBeenCalled();
@@ -174,15 +178,15 @@ describe('CursorPlaceholderPlugin', () => {
   });
 
   describe('resetInstance', () => {
-  it('should reset the singleton instance', () => {
-    // Create a new instance to set the singleton
-    const plugin = getSingletonInstance();
-    
-    // Reset the instance
-    resetInstance();
-    
-    // Verify it's now null
-    expect(getSingletonInstance()).not.toBe(plugin);
+    it('should reset the singleton instance', () => {
+      // Create a new instance to set the singleton
+      const plugin = getSingletonInstance();
+
+      // Reset the instance
+      resetInstance();
+
+      // Verify it's now null
+      expect(getSingletonInstance()).not.toBe(plugin);
+    });
   });
-});
 });

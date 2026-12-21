@@ -1,33 +1,40 @@
 /**
  * @license MIT
- * @copyright Copyright 2025 Modus Operandi Inc. All Rights Reserved.
+ * @copyright Copyright 2026 Modus Operandi Inc. All Rights Reserved.
  */
 
-import LinkMarkSpec from './linkMarkSpec';
-import {Attrs, Mark} from 'prosemirror-model';
+import LinkMark from './linkMarkSpec';
+import { MARK_LINK } from '../../commands/MarkNames';
+import type { Attrs, Mark, DOMOutputSpec } from '@tiptap/pm/model';
 
-describe('LinkMarkSpec', () => {
+const parseRules = LinkMark.config.parseHTML?.call(LinkMark.config) ?? [];
+const renderHTML = (mark: Mark): DOMOutputSpec =>
+  LinkMark.config.renderHTML?.call(LinkMark.config, {
+    mark,
+    HTMLAttributes: {},
+  }) as DOMOutputSpec;
+
+describe('LinkMark', () => {
   describe('Structure and Defaults', () => {
     it('should have the correct default attributes', () => {
-      expect(LinkMarkSpec.attrs).toEqual({
-        href: {default: null},
-        rel: {default: 'noopener noreferrer nofollow'},
-        selectionId: {
-          default: null,
-        },
-        target: {default: 'blank'},
-        title: {default: null},
-      });
+      const attrs = LinkMark.config.addAttributes?.call(LinkMark.config);
+      expect(attrs?.href?.default).toBeNull();
+      expect(attrs?.rel?.default).toBe('noopener noreferrer nofollow');
+      expect(attrs?.selectionId?.default).toBeNull();
+      expect(attrs?.target?.default).toBe('blank');
+      expect(attrs?.title?.default).toBeNull();
     });
 
     it('should be non-inclusive', () => {
-      expect(LinkMarkSpec.inclusive).toBe(false);
+      expect(LinkMark.config.inclusive).toBe(false);
+    });
+
+    it('is registered under the link mark name', () => {
+      expect(LinkMark.name).toBe(MARK_LINK);
     });
   });
 
-  describe('parseDOM', () => {
-    const parseRules = LinkMarkSpec.parseDOM ?? [];
-
+  describe('parseHTML', () => {
     it('should extract href, title, target, and selectionId correctly for normal links', () => {
       const mockElement = document.createElement('a');
       mockElement.setAttribute('href', 'https://example.com');
@@ -77,7 +84,7 @@ describe('LinkMarkSpec', () => {
     });
   });
 
-  describe('toDOM', () => {
+  describe('renderHTML', () => {
     it('should return correct DOM structure with href and title attributes', () => {
       const mockMark = {
         attrs: {
@@ -86,19 +93,28 @@ describe('LinkMarkSpec', () => {
         },
       } as unknown as Mark;
 
-      const result = LinkMarkSpec.toDOM?.(mockMark, false);
+      const result = renderHTML(mockMark);
       expect(result).toEqual([
         'a',
-        {href: 'https://example.com', title: 'Example Link'},
+        {
+          href: 'https://example.com',
+          title: 'Example Link',
+          onclick: 'return false',
+        },
         0,
       ]);
+      // The mark's own attrs must not be mutated.
+      expect(mockMark.attrs).toEqual({
+        href: 'https://example.com',
+        title: 'Example Link',
+      });
     });
 
     it('should return correct DOM structure even if attributes are empty', () => {
-      const mockMark = {attrs: {}} as unknown as Mark;
+      const mockMark = { attrs: {} } as unknown as Mark;
 
-      const result = LinkMarkSpec.toDOM?.(mockMark, false);
-      expect(result).toEqual(['a', {}, 0]);
+      const result = renderHTML(mockMark);
+      expect(result).toEqual(['a', { onclick: 'return false' }, 0]);
     });
   });
 });
